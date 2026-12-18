@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -185,17 +184,14 @@ fun FlightsScreen(
                 .padding(bottom = 112.dp)
         ) {
             // Top bar with SkyPulse title + semi-transparent Liquid Glass Settings Gear button
-            // Gear center aligns with the exact vertical center of the SkyPulse title
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = sidePad, end = sidePad, top = 4.dp, bottom = 8.dp)
+                    .padding(start = sidePad, end = sidePad, top = 4.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "SkyPulse",
                         fontSize = if (isCompact) 22.sp else 24.sp,
@@ -203,62 +199,62 @@ fun FlightsScreen(
                         color = TextPrimary,
                         letterSpacing = (-0.5).sp
                     )
+                    Text(
+                        text = if (activeLiveFlight != null) {
+                            val liveSurface = if (isSamsung && supportsPromoted) "LIVE IN NOW BAR" else "LIVE TRACKING"
+                            "$liveSurface • ${activeLiveFlight.flightNumber}"
+                        } else {
+                            "$deviceLabel • LIVE"
+                        },
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.sp,
+                        color = if (activeLiveFlight != null) EmeraldPulse else TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
-                    val gearInteraction = remember { MutableInteractionSource() }
-                    Box {
-                        Surface(
-                            onClick = onOpenSettings,
-                            interactionSource = gearInteraction,
-                            shape = CircleShape,
-                            color = Color.Transparent,
-                            border = BorderStroke(1.dp, glassBorder),
-                            shadowElevation = 6.dp,
+                Spacer(Modifier.width(10.dp))
+
+                val gearInteraction = remember { MutableInteractionSource() }
+                Box {
+                    Surface(
+                        onClick = onOpenSettings,
+                        interactionSource = gearInteraction,
+                        shape = CircleShape,
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, glassBorder),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .size(42.dp)
+                            .bouncyPress(gearInteraction, pressedScale = 0.90f)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(42.dp)
-                                .bouncyPress(gearInteraction, pressedScale = 0.90f)
+                                .fillMaxSize()
+                                .background(glassFill, CircleShape)
                         ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(glassFill, CircleShape)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Settings,
-                                    contentDescription = "Settings",
-                                    tint = TextPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        if (hasAvailableUpdate) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 2.dp, end = 2.dp)
-                                    .size(9.dp)
-                                    .clip(CircleShape)
-                                    .background(EmeraldPulse)
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "Settings",
+                                tint = TextPrimary,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
+                    if (hasAvailableUpdate) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 2.dp, end = 2.dp)
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(EmeraldPulse)
+                        )
+                    }
                 }
-
-                Text(
-                    text = if (activeLiveFlight != null) {
-                        val liveSurface = if (isSamsung && supportsPromoted) "LIVE IN NOW BAR" else "LIVE TRACKING"
-                        "$liveSurface • ${activeLiveFlight.flightNumber}"
-                    } else {
-                        "$deviceLabel • LIVE"
-                    },
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.sp,
-                    color = if (activeLiveFlight != null) EmeraldPulse else TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.offset(y = (-6).dp)
-                )
             }
 
             // Open interactive window showing the live black MapLibre map (tap to expand full-screen)

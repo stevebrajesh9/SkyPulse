@@ -2,7 +2,6 @@
 
 A matte-black, 120 Hz Android flight tracker built for **Android 14+ (API 34+)** with enhanced **Android 16/17 Live Updates & Samsung Now Bar** support. Features a real GPU-rendered black vector map, iOS 26/27-inspired Liquid Glass slide-to-select navigation, offline boarding pass / PDF scanning, and hybrid time + live GPS tracking on **\$0/month** infrastructure.
 
-> **Architecture & Deep Dive:** See [DESIGN.md](DESIGN.md) for the full frontend, domain/telemetry pipeline, security model, and UI motion specification.  
 > **Version History:** See [CHANGELOG.md](CHANGELOG.md) for release notes and implementation context.
 
 ---

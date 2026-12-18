@@ -12,6 +12,13 @@ Newest entries are at the top. Format: **what changed** — *why*.
 
 ---
 
+## [3.1.3] – 2026-12-18
+
+### Flights Header Polish
+- **Restored balanced Settings gear alignment on Flights screen** (`FlightsScreen.kt`) — *kept the raised `SkyPulse` title and permanent top status-bar fade gradient while restoring the Settings gear icon's vertical centering against the `SkyPulse` + device subtitle block.*
+
+---
+
 ## [3.1.2] – 2026-12-18
 
 ### Curved Remaining Path, Flights Header Alignment & Full Route Date Picker

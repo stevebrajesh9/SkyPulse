@@ -14,3 +14,5 @@ local.properties
 *.keystore
 keystore.properties
 local-deploy.ps1
+DESIGN.md
+*.docx

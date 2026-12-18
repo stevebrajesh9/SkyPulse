@@ -1,0 +1,232 @@
+package com.skypulse.flighttracker.live
+
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import com.skypulse.flighttracker.SkyPulseApplication
+import com.skypulse.flighttracker.model.Flight
+import com.skypulse.flighttracker.model.FlightClock
+import com.skypulse.flighttracker.model.FlightStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+
+/** What the Now Bar is currently showing. The flight itself is always read from the repository. */
+data class LiveSession(val flightId: String, val simulating: Boolean, val simProgress: Int?)
+
+/**
+ * Quota-smart tiered polling plan for an active live flight:
+ * keeps an entire 10-hour flight to ~8–12 AirLabs calls (~80–120 flights/month on the free 1,000 tier)
+ * while still refreshing airborne GPS/altitude/speed every 10 min via free OpenSky ADS-B.
+ */
+data class TelemetryPollCadence(
+    val airLabsIntervalMs: Long,
+    val freeRadarIntervalMs: Long?
+)
+
+object TelemetryPollPolicy {
+    private const val MIN = 60_000L
+    private const val HOUR = 60 * MIN
+
+    fun cadenceFor(flight: Flight, nowMs: Long): TelemetryPollCadence? {
+        if (flight.cancelled) return null
+        val dep = FlightClock.effectiveDeparture(flight)
+        val arr = FlightClock.effectiveArrival(flight)
+        if (nowMs < dep - 3 * HOUR || nowMs > arr + 30 * MIN) return null
+
+        return when {
+            // T-3h to T-1h: early gate/terminal/delay check every 30m
+            nowMs < dep - 1 * HOUR -> TelemetryPollCadence(airLabsIntervalMs = 30 * MIN, freeRadarIntervalMs = null)
+            // T-1h to T+15m: boarding & departure window every 15m
+            nowMs <= dep + 15 * MIN -> TelemetryPollCadence(airLabsIntervalMs = 15 * MIN, freeRadarIntervalMs = 10 * MIN)
+            // Final approach & baggage belt window (Arr-45m to Arr+30m): every 15m
+            nowMs >= arr - 45 * MIN -> TelemetryPollCadence(airLabsIntervalMs = 15 * MIN, freeRadarIntervalMs = 10 * MIN)
+            // Mid-flight cruise: free OpenSky GPS every 10m + AirLabs ETA check once per hour
+            else -> TelemetryPollCadence(airLabsIntervalMs = 60 * MIN, freeRadarIntervalMs = 10 * MIN)
+        }
+    }
+}
+
+/**
+ * Foreground service keeping the active flight pinned in the Samsung Now Bar & Lock Screen.
+ * Starts automatically at T-3h via [FlightLiveScheduler] and stops cleanly 30 min after landing.
+ */
+class LiveFlightService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var job: Job? = null
+
+    private val app get() = application as SkyPulseApplication
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopTracking()
+            return START_NOT_STICKY
+        }
+
+        val flightId = intent?.getStringExtra(EXTRA_FLIGHT_ID)
+        val simulate = intent?.action == ACTION_START_SIMULATION
+
+        val known = flightId?.let { id -> app.repository.flights.value.firstOrNull { it.id == id } }
+        val first = if (known != null) {
+            LiveFlightNotificationManager.buildLiveNotification(this, FlightClock.resolve(known, System.currentTimeMillis()))
+        } else {
+            LiveFlightNotificationManager.buildPlaceholder(this)
+        }
+        startForeground(LiveFlightNotificationManager.NOTIFICATION_ID, first, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+
+        if (flightId == null) {
+            stopTracking()
+            return START_NOT_STICKY
+        }
+        begin(flightId, simulate)
+        return START_REDELIVER_INTENT
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopTracking()
+    }
+
+    private fun begin(flightId: String, simulate: Boolean) {
+        job?.cancel()
+        job = scope.launch {
+            try {
+                app.awaitReady()
+                if (simulate) runSimulation(flightId) else runPinned(flightId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                stopTracking()
+            }
+        }
+    }
+
+    private suspend fun runPinned(flightId: String) {
+        val repo = app.repository
+        _session.value = LiveSession(flightId, simulating = false, simProgress = null)
+
+        val ticker = flow {
+            while (true) {
+                emit(System.currentTimeMillis())
+                delay(TICK_MS)
+            }
+        }
+        var lastSignature = ""
+        var lastAirLabsSync = 0L
+        var lastFreeRadarSync = 0L
+
+        combine(repo.flights, ticker) { list, now -> list.firstOrNull { it.id == flightId } to now }
+            .collect { (raw, now) ->
+                if (raw == null) {
+                    stopTracking()
+                    return@collect
+                }
+                val resolved = FlightClock.resolve(raw, now)
+                val sig = LiveFlightNotificationManager.signature(resolved)
+                if (sig != lastSignature) {
+                    lastSignature = sig
+                    LiveFlightNotificationManager.post(this, resolved)
+                }
+
+                if (resolved.status == FlightStatus.LANDED && now > FlightClock.effectiveArrival(raw) + AUTO_STOP_AFTER_LANDING_MS) {
+                    stopTracking()
+                    return@collect
+                }
+
+                val settings = repo.settings.value
+                val cadence = TelemetryPollPolicy.cadenceFor(raw, now)
+                if (settings.autoSyncLiveNotification && cadence != null) {
+                    if (now - lastAirLabsSync >= cadence.airLabsIntervalMs) {
+                        lastAirLabsSync = now
+                        lastFreeRadarSync = now
+                        scope.launch {
+                            val result = app.telemetry.syncFlight(raw, settings)
+                            if (result.liveMatchFound) repo.updateFlight(result.updatedFlight)
+                        }
+                    } else if (cadence.freeRadarIntervalMs != null && now - lastFreeRadarSync >= cadence.freeRadarIntervalMs) {
+                        lastFreeRadarSync = now
+                        scope.launch {
+                            val result = app.telemetry.syncAirbornePositionFree(raw)
+                            if (result.liveMatchFound) repo.updateFlight(result.updatedFlight)
+                        }
+                    }
+                }
+            }
+    }
+
+    private suspend fun runSimulation(flightId: String) {
+        val repo = app.repository
+        val start = repo.flights.value.firstOrNull { it.id == flightId } ?: run { stopTracking(); return }
+        val startProgress = FlightClock.resolve(start, System.currentTimeMillis()).progressPercent
+        var progress = if (startProgress in 1..94) startProgress else 8
+
+        while (true) {
+            val raw = repo.flights.value.firstOrNull { it.id == flightId } ?: run { stopTracking(); return }
+            _session.value = LiveSession(flightId, simulating = true, simProgress = progress)
+            LiveFlightNotificationManager.post(this, FlightClock.resolve(raw, System.currentTimeMillis(), simProgress = progress))
+            if (progress >= 100) {
+                delay(8_000L)
+                stopTracking()
+                return
+            }
+            delay(SIM_TICK_MS)
+            progress = (progress + 3).coerceAtMost(100)
+        }
+    }
+
+    private fun stopTracking() {
+        job?.cancel()
+        _session.value = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        LiveFlightNotificationManager.cancel(this)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        _session.value = null
+        super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_START_PINNED = "com.skypulse.flighttracker.ACTION_START_PINNED"
+        const val ACTION_START_SIMULATION = "com.skypulse.flighttracker.ACTION_START_SIMULATION"
+        const val ACTION_STOP = "com.skypulse.flighttracker.ACTION_STOP"
+        const val EXTRA_FLIGHT_ID = "extra_flight_id"
+
+        private const val TICK_MS = 30_000L
+        private const val SIM_TICK_MS = 2_000L
+        private const val AUTO_STOP_AFTER_LANDING_MS = 30 * 60_000L
+
+        private val _session = MutableStateFlow<LiveSession?>(null)
+        val session: StateFlow<LiveSession?> = _session.asStateFlow()
+
+        fun startLiveNowBar(context: Context, flightId: String, simulate: Boolean = false) {
+            val intent = Intent(context, LiveFlightService::class.java).apply {
+                action = if (simulate) ACTION_START_SIMULATION else ACTION_START_PINNED
+                putExtra(EXTRA_FLIGHT_ID, flightId)
+            }
+            context.startForegroundService(intent)
+        }
+
+        fun stopLiveNowBar(context: Context) {
+            context.stopService(Intent(context, LiveFlightService::class.java))
+            LiveFlightNotificationManager.cancel(context)
+            _session.value = null
+        }
+    }
+}

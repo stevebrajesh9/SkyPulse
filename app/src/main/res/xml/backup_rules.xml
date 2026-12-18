@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Allow-list only the flight logbook. Secrets (skypulse_key_v1.bin) and settings are excluded by omission. -->
+    <include domain="file" path="skypulse_flights_v2.json" />
+</full-backup-content>

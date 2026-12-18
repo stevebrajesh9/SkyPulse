@@ -1,0 +1,827 @@
+package com.skypulse.flighttracker
+
+import com.skypulse.flighttracker.data.AirLabsQuotaSnapshot
+import com.skypulse.flighttracker.data.AirportDirectory
+import com.skypulse.flighttracker.data.AppUpdateManager
+import com.skypulse.flighttracker.data.FlightArcGeometry
+import com.skypulse.flighttracker.data.FlightFactory
+import com.skypulse.flighttracker.data.FlightRepository
+import com.skypulse.flighttracker.data.FlightTelemetryService
+import com.skypulse.flighttracker.data.InMemorySecretStore
+import com.skypulse.flighttracker.data.UpdateManifest
+import com.skypulse.flighttracker.data.WorldLandDirectory
+import com.skypulse.flighttracker.live.FlightLiveScheduler
+import com.skypulse.flighttracker.live.TelemetryPollPolicy
+import com.skypulse.flighttracker.model.AppSettings
+import com.skypulse.flighttracker.model.DataProviderMode
+import com.skypulse.flighttracker.model.FlightClock
+import com.skypulse.flighttracker.model.FlightStatus
+import com.skypulse.flighttracker.model.LiveFix
+import com.skypulse.flighttracker.ticket.TicketTextExtractor
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.test.runTest
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.BeforeClass
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import kotlin.math.abs
+
+class SkyPulseUnitTests {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    companion object {
+        @JvmStatic
+        @BeforeClass
+        fun loadBundledAirports() {
+            val candidates = listOf(
+                File("src/main/assets/airports.json"),
+                File("app/src/main/assets/airports.json")
+            )
+            val file = candidates.firstOrNull { it.exists() }
+                ?: error("Could not find bundled airports.json for tests")
+            file.inputStream().use { AirportDirectory.load(it) }
+        }
+    }
+
+    // ------------------------------------------------------------------ Airports & Geometry
+
+    @Test
+    fun airportDirectory_loadsWorldwideAndIndianAirports() {
+        assertTrue("Expected >7000 airports, got ${AirportDirectory.size}", AirportDirectory.size > 7000)
+        for (code in listOf("LHR", "JFK", "SIN", "BLR", "DEL", "AMD", "PNQ", "GOI", "TRV", "SYD", "LAX")) {
+            assertNotNull("Expected airport $code to be present", AirportDirectory.findByIata(code))
+        }
+        assertNull(AirportDirectory.findByIata("ZZZ"))
+    }
+
+    @Test
+    fun greatCircleDistanceAndCallsignConversion_areAccurate() {
+        val lhr = AirportDirectory.findByIata("LHR")!!
+        val jfk = AirportDirectory.findByIata("JFK")!!
+        val km = AirportDirectory.distanceKm(lhr, jfk)
+        assertTrue("Expected ~5540 km for LHR-JFK, got $km", km in 5450.0..5650.0)
+
+        assertEquals("BAW117", AirportDirectory.toIcaoCallsign("BA 117"))
+        assertEquals("SIA322", AirportDirectory.toIcaoCallsign("SQ322"))
+        assertEquals("IGO502", AirportDirectory.toIcaoCallsign("6E 502"))
+    }
+
+    @Test
+    fun greatCirclePath_unwrapsAcrossInternationalDateLine() {
+        val syd = AirportDirectory.findByIata("SYD")!! // +151°
+        val lax = AirportDirectory.findByIata("LAX")!! // -118°
+        val path = AirportDirectory.greatCirclePath(syd, lax, 48)
+        assertEquals(49, path.size)
+        for (i in 1 until path.size) {
+            val deltaLon = abs(path[i].second - path[i - 1].second)
+            assertTrue("Date-line jump detected: deltaLon=$deltaLon", deltaLon < 20.0)
+        }
+    }
+
+    @Test
+    fun worldLandDirectory_loadsCoastlinesWithConformalMercatorScale() {
+        val candidates = listOf(
+            File("src/main/assets/world_land.json"),
+            File("app/src/main/assets/world_land.json")
+        )
+        val file = candidates.firstOrNull { it.exists() }
+            ?: error("Could not find bundled world_land.json for tests")
+        file.inputStream().use { WorldLandDirectory.load(it) }
+
+        assertTrue("Expected >100 land polygons, got ${WorldLandDirectory.landPolygons.size}", WorldLandDirectory.landPolygons.size > 100)
+        // At the equator, 1 degree of longitude and 1 degree of latitude must map to identical Mercator distances (1:1 conformal).
+        val dx = abs(WorldLandDirectory.lonToMercatorX(1.0) - WorldLandDirectory.lonToMercatorX(0.0))
+        val dy = abs(WorldLandDirectory.latToMercatorY(1.0) - WorldLandDirectory.latToMercatorY(0.0))
+        assertTrue("Expected 1:1 conformal Mercator scale at equator, dx=$dx dy=$dy", abs(dx - dy) < 0.0002f)
+    }
+
+    // ------------------------------------------------------------------ Ticket Parsing (BCBP & OCR)
+
+    @Test
+    fun parseIataBcbpBoardingPass_extractsFlightRouteSeatAndPnr() {
+        val sampleBcbp = "M1SMITH/ALEX          ESKYP9X LHRJFKBA 0117 351Y014A0023 100"
+        val today = LocalDate.of(2026, 12, 17)
+        val result = TicketTextExtractor.parseIataBcbp(sampleBcbp, today = today)
+
+        assertNotNull(result)
+        assertEquals("BA 117", result!!.flightNumber)
+        assertEquals("LHR", result.originIata)
+        assertEquals("JFK", result.destinationIata)
+        assertEquals(LocalDate.of(2026, 12, 17), result.flightDate)
+        assertEquals("14A", result.seat)
+        assertEquals("SKYP9X", result.bookingRef)
+        assertTrue(result.parsedFromBarcode)
+    }
+
+    @Test
+    fun parseIataBcbp_resolvesJanuaryDateInDecemberToNextYear() {
+        // Day 005 = Jan 5. When scanned on Dec 20, 2026, it must resolve to 2027-01-05, not 2026-01-05.
+        val sampleBcbp = "M1SMITH/ALEX          ESKYP9X SINLHRSQ 0322 005Y019K0023 100"
+        val result = TicketTextExtractor.parseIataBcbp(sampleBcbp, today = LocalDate.of(2026, 12, 20))
+        assertNotNull(result)
+        assertEquals(LocalDate.of(2027, 1, 5), result!!.flightDate)
+    }
+
+    @Test
+    fun extractFromOcrText_ignoresAircraftAndStopwords() {
+        val sampleTicketText = """
+            SINGAPORE AIRLINES E-TICKET RECEIPT FOR THE NEW DAY
+            Booking Reference: SGP26U
+            Flight: SQ 322    Aircraft: A350
+            Route: SIN -> LHR
+            Date: 21 DEC 2026
+            Seat: 19K
+        """.trimIndent()
+
+        val result = TicketTextExtractor.extractFromOcrText(sampleTicketText, today = LocalDate.of(2026, 12, 17))
+
+        assertEquals("SQ 322", result.flightNumber)
+        assertEquals("SIN", result.originIata)
+        assertEquals("LHR", result.destinationIata)
+        assertEquals(LocalDate.of(2026, 12, 21), result.flightDate)
+        assertEquals("19K", result.seat)
+        assertEquals("SGP26U", result.bookingRef)
+    }
+
+    // ------------------------------------------------------------------ FlightFactory & FlightClock
+
+    @Test
+    fun flightFactory_createsScheduledFlightWithRealTimeZones() {
+        val sin = AirportDirectory.findByIata("SIN")!!
+        val lhr = AirportDirectory.findByIata("LHR")!!
+        val depDate = LocalDate.of(2027, 1, 15)
+        val created = FlightFactory.create(
+            flightNumber = "sq0322",
+            origin = sin,
+            destination = lhr,
+            date = depDate,
+            departureLocal = LocalTime.of(23, 45),
+            arrivalLocal = LocalTime.of(5, 55)
+        )
+        assertEquals("SQ 322", created.flightNumber)
+        assertEquals("Singapore Airlines", created.airlineName)
+        // SIN->LHR is ~14h 10m (850 min) across +8 -> 0 UTC
+        assertTrue("Expected ~850m duration, got ${created.durationMinutes}", created.durationMinutes in 820..880)
+
+        // Far before departure -> SCHEDULED, 0% progress, 0 ft
+        val before = FlightClock.resolve(created, created.departureEpochMs - 24 * 3_600_000L)
+        assertEquals(FlightStatus.SCHEDULED, before.status)
+        assertEquals(0, before.progressPercent)
+        assertEquals(0, before.altitudeFeet)
+        assertFalse(before.isPast)
+
+        // 20 min before departure -> BOARDING
+        val boarding = FlightClock.resolve(created, created.departureEpochMs - 20 * 60_000L)
+        assertEquals(FlightStatus.BOARDING, boarding.status)
+
+        // Mid-flight -> IN_FLIGHT ~46% (paced at 92% of real elapsed schedule)
+        val mid = FlightClock.resolve(created, (created.departureEpochMs + created.arrivalEpochMs) / 2)
+        assertEquals(FlightStatus.IN_FLIGHT, mid.status)
+        assertTrue("Expected ~46% conservative progress, got ${mid.progressPercent}", mid.progressPercent in 43..48)
+
+        // After arrival -> LANDED & isPast
+        val after = FlightClock.resolve(created, created.arrivalEpochMs + 60_000L)
+        assertEquals(FlightStatus.LANDED, after.status)
+        assertEquals(100, after.progressPercent)
+        assertTrue(after.isPast)
+    }
+
+    @Test
+    fun flightClock_usesFreshLiveFixAndIgnoresStaleOne() {
+        val lhr = AirportDirectory.findByIata("LHR")!!
+        val jfk = AirportDirectory.findByIata("JFK")!!
+        val baseNow = Instant.parse("2026-12-17T12:00:00Z").toEpochMilli()
+        val flight = FlightFactory.create(
+            flightNumber = "BA 117",
+            origin = lhr,
+            destination = jfk,
+            date = LocalDate.of(2026, 12, 17),
+            departureLocal = LocalTime.of(10, 0),
+            arrivalLocal = LocalTime.of(13, 0)
+        )
+
+        val fresh = flight.copy(live = LiveFix(50.0, -30.0, 36000, 490, onGround = false, progressPercent = 63, atEpochMs = baseNow - 60_000L))
+        val resolvedFresh = FlightClock.resolve(fresh, baseNow)
+        assertEquals(63, resolvedFresh.progressPercent)
+        assertEquals(36000, resolvedFresh.altitudeFeet)
+        assertEquals(490, resolvedFresh.speedKnots)
+
+        val stale = flight.copy(live = LiveFix(50.0, -30.0, 36000, 490, onGround = false, progressPercent = 63, atEpochMs = baseNow - 30 * 60_000L))
+        val resolvedStale = FlightClock.resolve(stale, baseNow)
+        assertEquals(0, resolvedStale.altitudeFeet)
+    }
+
+    @Test
+    fun flightClock_conservativeTimePacingAndForwardLiveAdvance() {
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val sin = AirportDirectory.findByIata("SIN")!!
+        val flight = FlightFactory.create("SQ 509", blr, sin, LocalDate.of(2026, 12, 18), LocalTime.of(10, 0), LocalTime.of(15, 0))
+        val dep = flight.departureEpochMs
+        val arr = flight.arrivalEpochMs
+
+        // 1) Right before arrival without live fix: conservative 92% pacing stays below 100% (~91%)
+        val almostThere = FlightClock.resolve(flight, arr - 60_000L)
+        assertTrue(
+            "Expected conservative progress in 88..${FlightClock.MAX_ESTIMATED_PROGRESS}, got ${almostThere.progressPercent}",
+            almostThere.progressPercent in 88..FlightClock.MAX_ESTIMATED_PROGRESS
+        )
+        assertFalse(almostThere.isPast)
+
+        // 2) Live fix at 40% (30 min into BLR->SIN 2h30m flight) -> advances smoothly at 92% of remaining rate
+        val fixTime = dep + 30 * 60_000L
+        val withFix = flight.copy(live = LiveFix(12.0, 82.0, 37000, 480, onGround = false, progressPercent = 40, atEpochMs = fixTime))
+        val atFix = FlightClock.resolve(withFix, fixTime)
+        assertEquals(40, atFix.progressPercent)
+        assertEquals(0.0, atFix.liveAdvanceFraction, 1e-6)
+
+        val oneHourLater = FlightClock.resolve(withFix, fixTime + 60 * 60_000L)
+        assertTrue("Expected dead-reckoned progress > 40, got ${oneHourLater.progressPercent}", oneHourLater.progressPercent in 60..75)
+        assertTrue("Expected positive liveAdvanceFraction", oneHourLater.liveAdvanceFraction > 0.4)
+    }
+
+    // ------------------------------------------------------------------ Repository safety & stats
+
+    @Test
+    fun repository_deletingAllFlightsDoesNotReseedDemoOnRestart() = runTest {
+        val dir = tempFolder.newFolder("repo_empty")
+        val secrets = InMemorySecretStore()
+        val now = Instant.parse("2026-12-17T12:00:00Z").toEpochMilli()
+
+        val repo1 = FlightRepository(dir, secrets, seedDemoOnFirstLaunch = true) { now }
+        repo1.initialize()
+        assertTrue("Debug first launch should seed demo flights", repo1.flights.value.isNotEmpty())
+
+        for (f in repo1.flights.value) {
+            repo1.deleteFlight(f.id)
+        }
+        assertTrue(repo1.flights.value.isEmpty())
+
+        // Simulate app restart
+        val repo2 = FlightRepository(dir, secrets, seedDemoOnFirstLaunch = true) { now }
+        repo2.initialize()
+        assertTrue("Empty user list must stay empty after restart", repo2.flights.value.isEmpty())
+    }
+
+    @Test
+    fun repository_releaseFirstLaunchStartsCleanlyEmpty() = runTest {
+        val dir = tempFolder.newFolder("repo_release_empty")
+        val repo = FlightRepository(dir, InMemorySecretStore(), seedDemoOnFirstLaunch = false)
+        repo.initialize()
+        assertTrue("Release first launch must have zero pre-added flights", repo.flights.value.isEmpty())
+    }
+
+    @Test
+    fun repository_corruptFileIsBackedUpNotSilentlyReplacedWithDemo() = runTest {
+        val dir = tempFolder.newFolder("repo_corrupt")
+        File(dir, "skypulse_flights_v2.json").writeText("{not valid json!!!")
+        val repo = FlightRepository(dir, InMemorySecretStore()) { 123456L }
+        repo.initialize()
+
+        assertTrue(repo.flights.value.isEmpty())
+        assertTrue(File(dir, "skypulse_flights_v2.json.corrupt-123456").exists())
+        assertNotNull(repo.notice.value)
+    }
+
+    @Test
+    fun repository_apiKeyStoredInSecretStoreOnlyNeverInJson() = runTest {
+        val dir = tempFolder.newFolder("repo_secret")
+        val secrets = InMemorySecretStore()
+        val repo = FlightRepository(dir, secrets)
+        repo.initialize()
+
+        repo.updateSettings(AppSettings(providerMode = DataProviderMode.AIRLABS, apiKey = "super-secret-free-key"))
+        val rawSettingsJson = File(dir, "skypulse_settings_v2.json").readText()
+        assertFalse("API key must never be written to plain JSON", rawSettingsJson.contains("super-secret-free-key"))
+        assertEquals("super-secret-free-key", secrets.read())
+
+        val repo2 = FlightRepository(dir, secrets)
+        repo2.initialize()
+        assertEquals("super-secret-free-key", repo2.settings.value.apiKey)
+    }
+
+    @Test
+    fun repository_autoSeedsDefaultApiKeyOnceAndRespectsUserOverride() = runTest {
+        val dir = tempFolder.newFolder("repo_autoseed")
+        val secrets = InMemorySecretStore()
+        val repo1 = FlightRepository(dir, secrets, defaultApiKey = "seeded-airlabs-key")
+        repo1.initialize()
+
+        assertEquals(DataProviderMode.AIRLABS, repo1.settings.value.providerMode)
+        assertEquals("seeded-airlabs-key", repo1.settings.value.apiKey)
+        assertEquals("seeded-airlabs-key", secrets.read())
+        assertFalse(File(dir, "skypulse_settings_v2.json").readText().contains("seeded-airlabs-key"))
+
+        // If user switches back to OpenSky and clears the key, restart must NOT re-seed it
+        repo1.updateSettings(repo1.settings.value.copy(providerMode = DataProviderMode.OPENSKY, apiKey = ""))
+        val repo2 = FlightRepository(dir, secrets, defaultApiKey = "seeded-airlabs-key")
+        repo2.initialize()
+        assertEquals(DataProviderMode.OPENSKY, repo2.settings.value.providerMode)
+        assertEquals("", repo2.settings.value.apiKey)
+    }
+
+    @Test
+    fun repository_concurrentAddsAndUndoPreserveAllFlights() = runTest {
+        val dir = tempFolder.newFolder("repo_concurrent")
+        val repo = FlightRepository(dir, InMemorySecretStore())
+        repo.initialize()
+        val initialCount = repo.flights.value.size
+        val sin = AirportDirectory.findByIata("SIN")!!
+        val lhr = AirportDirectory.findByIata("LHR")!!
+
+        val jobs = (1..10).map { i ->
+            async {
+                repo.addFlight(
+                    FlightFactory.create("SQ $i", sin, lhr, LocalDate.of(2027, 2, i), LocalTime.of(10, 0), null)
+                )
+            }
+        }
+        jobs.awaitAll()
+        assertEquals(initialCount + 10, repo.flights.value.size)
+
+        val target = repo.flights.value.first()
+        val removed = repo.deleteFlight(target.id)
+        assertNotNull(removed)
+        assertEquals(initialCount + 9, repo.flights.value.size)
+
+        repo.restoreFlight(removed!!.first, removed.second)
+        assertEquals(initialCount + 10, repo.flights.value.size)
+    }
+
+    @Test
+    fun passportStats_countsCompletedFlightsOnly() {
+        val lhr = AirportDirectory.findByIata("LHR")!!
+        val jfk = AirportDirectory.findByIata("JFK")!!
+        val past = FlightFactory.create("BA 117", lhr, jfk, LocalDate.of(2025, 1, 1), LocalTime.of(10, 0), LocalTime.of(13, 0))
+        val stats = FlightRepository.computePassportStats(completed = listOf(past), upcomingCount = 3)
+        assertEquals(1, stats.totalFlights)
+        assertEquals(3, stats.upcomingFlights)
+        assertTrue(stats.totalDistanceKm in 5450.0..5650.0)
+    }
+
+    // ------------------------------------------------------------------ Telemetry Service
+
+    @Test
+    fun telemetryService_skipsNetworkOutsideTrackingWindowAndParsesOpenSky() = runTest {
+        val lhr = AirportDirectory.findByIata("LHR")!!
+        val jfk = AirportDirectory.findByIata("JFK")!!
+        val flight = FlightFactory.create("BA 117", lhr, jfk, LocalDate.of(2026, 12, 17), LocalTime.of(14, 0), LocalTime.of(17, 0))
+        val midNow = (flight.departureEpochMs + flight.arrivalEpochMs) / 2
+
+        var requestsMade = 0
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                requestsMade++
+                val body = """
+                    {"time":1700000000,"states":[
+                      ["40093e","BAW117  ","United Kingdom",1700000000,1700000000,-35.0,51.0,11000.0,false,250.0,270.0,0.0,null,11200.0,null,false,0]
+                    ]}
+                """.trimIndent()
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        // 1) Far future -> zero network requests made (quota saved)
+        val futureSvc = FlightTelemetryService(mockClient, nowMs = { flight.departureEpochMs - 24 * 3_600_000L })
+        val skipped = futureSvc.syncFlight(flight, AppSettings(providerMode = DataProviderMode.OPENSKY))
+        assertFalse(skipped.liveMatchFound)
+        assertEquals(0, requestsMade)
+
+        // 2) Inside window -> parses OpenSky match accurately
+        val activeSvc = FlightTelemetryService(mockClient, nowMs = { midNow })
+        val synced = activeSvc.syncFlight(flight, AppSettings(providerMode = DataProviderMode.OPENSKY))
+        assertTrue(synced.liveMatchFound)
+        assertEquals(1, requestsMade)
+        val syncedLive = synced.updatedFlight.live
+        assertNotNull(syncedLive)
+        assertTrue(syncedLive!!.altitudeFeet in 36000..37500)
+        assertTrue(syncedLive.speedKnots in 480..495)
+    }
+
+    @Test
+    fun telemetryService_handlesOpenSky429AndAirLabsErrorsGracefully() = runTest {
+        val lhr = AirportDirectory.findByIata("LHR")!!
+        val jfk = AirportDirectory.findByIata("JFK")!!
+        val flight = FlightFactory.create("BA 117", lhr, jfk, LocalDate.of(2026, 12, 17), LocalTime.of(14, 0), LocalTime.of(17, 0))
+        val midNow = (flight.departureEpochMs + flight.arrivalEpochMs) / 2
+
+        var openSkyCalls = 0
+        val client429 = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                openSkyCalls++
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(429)
+                    .message("Too Many Requests")
+                    .header("X-Rate-Limit-Retry-After-Seconds", "600")
+                    .body("".toResponseBody("text/plain".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val svc = FlightTelemetryService(client429, nowMs = { midNow })
+        val first = svc.syncFlight(flight, AppSettings(providerMode = DataProviderMode.OPENSKY))
+        assertFalse(first.liveMatchFound)
+        assertTrue(first.message.contains("rate limit", ignoreCase = true))
+
+        // Second call during backoff must not hit the network
+        val second = svc.syncFlight(flight, AppSettings(providerMode = DataProviderMode.OPENSKY))
+        assertFalse(second.liveMatchFound)
+        assertEquals(1, openSkyCalls)
+
+        // AirLabs 200 payload test
+        val airLabsClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val body = """
+                    {"response":{"dep_terminal":"5","dep_gate":"B36","arr_baggage":"4","delayed":20,"status":"en-route","lat":51.0,"lng":-35.0,"alt":10972,"speed":900,"reg_number":"G-STBN"}}
+                """.trimIndent()
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+        val airLabsSvc = FlightTelemetryService(airLabsClient, nowMs = { midNow })
+        val airLabsRes = airLabsSvc.syncFlight(flight, AppSettings(providerMode = DataProviderMode.AIRLABS, apiKey = "free-key"))
+        assertTrue(airLabsRes.liveMatchFound)
+        assertEquals("B36", airLabsRes.updatedFlight.gate)
+        assertEquals(20, airLabsRes.updatedFlight.delayMinutes)
+        assertEquals("G-STBN", airLabsRes.updatedFlight.tailNumber)
+        assertNotNull(airLabsRes.updatedFlight.live)
+    }
+
+    @Test
+    fun telemetryService_searchByRouteParsesAirLabsSchedules() = runTest {
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val sin = AirportDirectory.findByIata("SIN")!!
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val body = """
+                    {"response":[
+                      {"flight_iata":"SQ509","airline_iata":"SQ","dep_iata":"BLR","arr_iata":"SIN","dep_time":"2026-12-18 11:50","arr_time":"2026-12-18 19:05","dep_terminal":"2","dep_gate":"C4","duration":285,"status":"scheduled"},
+                      {"flight_iata":"6E1457","airline_iata":"6E","dep_iata":"BLR","arr_iata":"SIN","dep_time":"2026-12-18 10:20","arr_time":"2026-12-18 17:45","duration":295,"status":"scheduled"}
+                    ]}
+                """.trimIndent()
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val svc = FlightTelemetryService(mockClient)
+        val result = svc.searchByRoute(blr, sin, LocalDate.of(2026, 12, 18), apiKey = "test-key")
+        assertTrue(result.isSuccess)
+        val flights = result.getOrThrow()
+        assertEquals(2, flights.size)
+        // Sorted by departure time: 6E 1457 (10:20) then SQ 509 (11:50)
+        assertEquals("6E 1457", flights[0].flightNumber)
+        assertEquals("SQ 509", flights[1].flightNumber)
+        assertEquals("C4", flights[1].gate)
+        assertEquals(LocalTime.of(11, 50), flights[1].departureLocal)
+    }
+
+    @Test
+    fun liveSchedulerAndPollPolicy_triggerAtThreeHoursAndScaleWithPhase() {
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val sin = AirportDirectory.findByIata("SIN")!!
+        val flight = FlightFactory.create("SQ 509", blr, sin, LocalDate.of(2026, 12, 18), LocalTime.of(11, 50), LocalTime.of(19, 5))
+        val dep = flight.departureEpochMs
+        val arr = flight.arrivalEpochMs
+
+        // 5h before departure -> scheduled for T-3h, not immediate
+        val before = FlightLiveScheduler.computeNextTrigger(listOf(flight), dep - 5 * 3_600_000L)
+        assertNotNull(before)
+        assertEquals(dep - 3 * 3_600_000L, before!!.triggerAtMs)
+        assertFalse(before.startImmediately)
+        assertNull(TelemetryPollPolicy.cadenceFor(flight, dep - 5 * 3_600_000L))
+
+        // 2h before departure -> startImmediately = true, 30m AirLabs cadence
+        val preBoard = FlightLiveScheduler.computeNextTrigger(listOf(flight), dep - 2 * 3_600_000L)
+        assertTrue(preBoard!!.startImmediately)
+        assertEquals(30 * 60_000L, TelemetryPollPolicy.cadenceFor(flight, dep - 2 * 3_600_000L)!!.airLabsIntervalMs)
+
+        // 30m before departure -> 15m boarding cadence
+        assertEquals(15 * 60_000L, TelemetryPollPolicy.cadenceFor(flight, dep - 30 * 60_000L)!!.airLabsIntervalMs)
+
+        // Mid-cruise -> 60m AirLabs + 10m free OpenSky ADS-B
+        val cruise = TelemetryPollPolicy.cadenceFor(flight, (dep + arr) / 2)!!
+        assertEquals(60 * 60_000L, cruise.airLabsIntervalMs)
+        assertEquals(10 * 60_000L, cruise.freeRadarIntervalMs)
+
+        // Final 20m approach -> 15m AirLabs cadence
+        assertEquals(15 * 60_000L, TelemetryPollPolicy.cadenceFor(flight, arr - 20 * 60_000L)!!.airLabsIntervalMs)
+    }
+
+    @Test
+    fun flight_boardingTime_defaultsTo45MinBeforeEffectiveDepartureAndRespectsDelayAndOverride() {
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val sin = AirportDirectory.findByIata("SIN")!!
+        val flight = FlightFactory.create(
+            flightNumber = "SQ 509",
+            origin = blr,
+            destination = sin,
+            date = LocalDate.of(2026, 12, 18),
+            departureLocal = LocalTime.of(15, 0),
+            arrivalLocal = LocalTime.of(22, 15)
+        )
+        assertFalse(flight.hasExplicitBoardingTime)
+        assertEquals("14:15", flight.boardingTime)
+
+        // Delay of 30m shifts derived boarding time by 30m
+        val delayed = flight.copy(delayMinutes = 30)
+        assertEquals("14:45", delayed.boardingTime)
+
+        // Explicit boarding pass time overrides derived calculation
+        val overridden = delayed.copy(boardingTimeOverride = "14:30")
+        assertTrue(overridden.hasExplicitBoardingTime)
+        assertEquals("14:30", overridden.boardingTime)
+    }
+
+    @Test
+    fun ticketTextExtractor_extractsBoardingTimeFromOcrFormats() {
+        assertEquals("14:20", TicketTextExtractor.extractBoardingTime("GATE C4\nBOARDING TIME: 14:20\nSEAT 12A"))
+        assertEquals("14:20", TicketTextExtractor.extractBoardingTime("Boarding 2:20 PM at Gate 5"))
+        assertEquals("08:35", TicketTextExtractor.extractBoardingTime("BRD 0835 HRS\nFLIGHT SQ 509"))
+
+        // Must not false-match on "BOARDING PASS" / "BOARDING GROUP" / year 2026
+        assertNull(TicketTextExtractor.extractBoardingTime("BOARDING PASS\n2026\nBOARDING GROUP 2"))
+    }
+
+    @Test
+    fun telemetryService_airLabsSyncParsesArrivalGateAndBaggage() = runTest {
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val sin = AirportDirectory.findByIata("SIN")!!
+        val flight = FlightFactory.create("SQ 509", blr, sin, LocalDate.of(2026, 12, 18), LocalTime.of(11, 50), LocalTime.of(19, 5))
+        val midNow = (flight.departureEpochMs + flight.arrivalEpochMs) / 2
+
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val body = """
+                    {"response":{
+                      "flight_iata":"SQ509",
+                      "dep_terminal":"2",
+                      "dep_gate":"C4",
+                      "arr_terminal":"3",
+                      "arr_gate":"A12",
+                      "arr_baggage":"42",
+                      "aircraft_icao":"B78X",
+                      "reg_number":"9V-SCA",
+                      "status":"en-route",
+                      "lat":8.5,
+                      "lng":90.2,
+                      "alt":11200.0,
+                      "speed":890.0
+                    }}
+                """.trimIndent()
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val svc = FlightTelemetryService(mockClient, nowMs = { midNow })
+        val result = svc.syncFlight(flight, AppSettings(providerMode = DataProviderMode.AIRLABS, apiKey = "test-key"))
+        assertTrue(result.liveMatchFound)
+        assertEquals("2", result.updatedFlight.terminal)
+        assertEquals("C4", result.updatedFlight.gate)
+        assertEquals("3", result.updatedFlight.arrivalTerminal)
+        assertEquals("A12", result.updatedFlight.arrivalGate)
+        assertEquals("42", result.updatedFlight.baggageBelt)
+        assertEquals("B78X", result.updatedFlight.aircraftType)
+        assertEquals("9V-SCA", result.updatedFlight.tailNumber)
+    }
+
+    @Test
+    fun airportDirectory_coordinateGreatCircleOverloadMatchesEndpointsAndMidpoint() {
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val sin = AirportDirectory.findByIata("SIN")!!
+
+        val start = AirportDirectory.interpolateGreatCircle(blr.lat, blr.lon, sin.lat, sin.lon, 0.0)
+        assertEquals(blr.lat, start.first, 1e-4)
+        assertEquals(blr.lon, start.second, 1e-4)
+
+        val end = AirportDirectory.interpolateGreatCircle(blr.lat, blr.lon, sin.lat, sin.lon, 1.0)
+        assertEquals(sin.lat, end.first, 1e-4)
+        assertEquals(sin.lon, end.second, 1e-4)
+
+        val mid = AirportDirectory.interpolateGreatCircle(blr.lat, blr.lon, sin.lat, sin.lon, 0.5)
+        assertTrue(mid.first in minOf(blr.lat, sin.lat)..maxOf(blr.lat, sin.lat))
+        assertTrue(mid.second in minOf(blr.lon, sin.lon)..maxOf(blr.lon, sin.lon))
+    }
+
+    @Test
+    fun flightArcGeometry_liveCurvePassesThroughAircraftWithSmoothTangent() {
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val sin = AirportDirectory.findByIata("SIN")!!
+        val now = Instant.parse("2026-12-18T07:00:00Z").toEpochMilli()
+        val flight = FlightFactory.create("SQ 509", blr, sin, LocalDate.of(2026, 12, 18), LocalTime.of(11, 50), LocalTime.of(19, 5))
+            .copy(
+                live = LiveFix(11.6, 83.4, 39000, 490, onGround = false, progressPercent = 18, atEpochMs = now),
+                progressPercent = 18
+            )
+
+        val arc = FlightArcGeometry.buildRouteArc(flight)
+        assertEquals(blr.lat, arc.flown.first().first, 1e-4)
+        assertEquals(blr.lon, arc.flown.first().second, 1e-4)
+        assertEquals(11.6, arc.flown.last().first, 1e-4)
+        assertEquals(83.4, arc.flown.last().second, 1e-4)
+        assertEquals(11.6, arc.remaining.first().first, 1e-4)
+        assertEquals(83.4, arc.remaining.first().second, 1e-4)
+        assertEquals(sin.lat, arc.remaining.last().first, 1e-4)
+        assertEquals(sin.lon, arc.remaining.last().second, 1e-4)
+
+        val inBearing = FlightArcGeometry.initialBearingDeg(
+            arc.flown[arc.flown.lastIndex - 1].first, arc.flown[arc.flown.lastIndex - 1].second,
+            arc.flown.last().first, arc.flown.last().second
+        )
+        val outBearing = FlightArcGeometry.initialBearingDeg(
+            arc.remaining[0].first, arc.remaining[0].second,
+            arc.remaining[1].first, arc.remaining[1].second
+        )
+        val diff = abs(((outBearing - inBearing + 540.0) % 360.0) - 180.0)
+        assertTrue("Expected smooth C1 tangent at livePos, diff=$diff", diff < 2.0)
+    }
+
+    @Test
+    fun flightArcGeometry_scheduledRouteHasSubtleNaturalBowAndContinuousSplit() {
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val sin = AirportDirectory.findByIata("SIN")!!
+        val flight = FlightFactory.create("SQ 509", blr, sin, LocalDate.of(2026, 12, 18), LocalTime.of(11, 50), LocalTime.of(19, 5))
+            .copy(progressPercent = 35)
+
+        val arc = FlightArcGeometry.buildRouteArc(flight)
+        assertTrue(arc.flown.size >= 2 && arc.remaining.size >= 2)
+        assertEquals(arc.aircraftPos.first, arc.flown.last().first, 1e-5)
+        assertEquals(arc.aircraftPos.second, arc.flown.last().second, 1e-5)
+        assertEquals(arc.aircraftPos.first, arc.remaining.first().first, 1e-5)
+        assertEquals(arc.aircraftPos.second, arc.remaining.first().second, 1e-5)
+
+        // Subtle bow should keep the curve gracefully off the straight chord midpoint
+        val chordLatAt35 = blr.lat + 0.35 * (sin.lat - blr.lat)
+        assertTrue("Expected gentle poleward bow above straight chord", abs(arc.aircraftPos.first - chordLatAt35) > 0.2)
+    }
+
+    @Test
+    fun appUpdateManager_detectsNewerGitHubReleaseAndVerifiesSha256() = runTest {
+        val payloadBytes = "fake-skypulse-apk-bytes".toByteArray()
+        val digestHex = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(payloadBytes)
+            .joinToString("") { "%02x".format(it) }
+
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val url = chain.request().url.toString()
+                if (url.endsWith("/releases/latest")) {
+                    val json = """
+                        {
+                          "tag_name": "v3.1.0",
+                          "body": "Smoother map glide.\nversionCode: 7\nSHA-256: $digestHex",
+                          "assets": [
+                            {"name": "SkyPulse-v3.1.0-arm64-v8a.apk", "browser_download_url": "https://example.test/SkyPulse-v3.1.0-arm64-v8a.apk"}
+                          ]
+                        }
+                    """.trimIndent()
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(json.toResponseBody("application/json".toMediaType()))
+                        .build()
+                } else {
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(payloadBytes.toResponseBody("application/vnd.android.package-archive".toMediaType()))
+                        .build()
+                }
+            }
+            .build()
+
+        val mgr = AppUpdateManager(
+            githubRepo = "example/SkyPulse",
+            currentVersionName = "3.0.0",
+            currentVersionCode = 6,
+            apiBaseUrl = "https://api.example.test",
+            manifestClient = mockClient,
+            downloadClient = mockClient
+        )
+        val manifest = mgr.checkForUpdate().getOrThrow()
+        assertNotNull(manifest)
+        assertEquals("3.1.0", manifest!!.versionName)
+        assertEquals(7, manifest.versionCode)
+        assertEquals(digestHex, manifest.sha256)
+
+        assertTrue(AppUpdateManager.isNewerVersion("3.1.0", null, "3.0.0", 6))
+        assertFalse(AppUpdateManager.isNewerVersion("3.0.0", 6, "3.0.0", 6))
+        assertFalse(AppUpdateManager.isNewerVersion("2.9.9", 5, "3.0.0", 6))
+
+        val cacheDir = tempFolder.newFolder("apk_cache")
+        val okFile = mgr.downloadAndVerifyApk(cacheDir, manifest) {}.getOrThrow()
+        assertTrue(okFile.exists())
+
+        val badManifest = UpdateManifest(7, "3.1.0", "https://example.test/app.apk", sha256 = "0000badsha", notes = "")
+        val badResult = mgr.downloadAndVerifyApk(cacheDir, badManifest) {}
+        assertTrue(badResult.isFailure)
+    }
+
+    @Test
+    fun flightArcGeometry_deadReckoningAndSmoothInterpolationHelpers() {
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val sin = AirportDirectory.findByIata("SIN")!!
+        val now = Instant.parse("2026-12-18T07:00:00Z").toEpochMilli()
+        val flight = FlightFactory.create("SQ 509", blr, sin, LocalDate.of(2026, 12, 18), LocalTime.of(11, 50), LocalTime.of(19, 5))
+            .copy(
+                live = LiveFix(11.6, 83.4, 39000, 490, onGround = false, progressPercent = 18, atEpochMs = now),
+                progressPercent = 42,
+                liveAdvanceFraction = 0.30
+            )
+
+        val driftedArc = FlightArcGeometry.buildRouteArc(flight)
+        assertTrue("Expected aircraftPos to advance east of liveLon 83.4, got ${driftedArc.aircraftPos.second}", driftedArc.aircraftPos.second > 84.0)
+        assertEquals(driftedArc.aircraftPos.first, driftedArc.flown.last().first, 1e-4)
+        assertEquals(driftedArc.aircraftPos.second, driftedArc.flown.last().second, 1e-4)
+        assertEquals(driftedArc.aircraftPos.first, driftedArc.remaining.first().first, 1e-4)
+
+        val midArc = FlightArcGeometry.buildRouteArcThroughPosition(flight, 8.0, 90.0)
+        assertEquals(8.0, midArc.aircraftPos.first, 1e-4)
+        assertEquals(90.0, midArc.aircraftPos.second, 1e-4)
+
+        // Date-line-safe interpolation: 175 -> -175 at t=0.5 should cross 180
+        val dlMid = FlightArcGeometry.interpolatePositionDateLineSafe(10.0 to 175.0, 10.0 to -175.0, 0.5)
+        assertEquals(180.0, abs(dlMid.second), 0.1)
+
+        // Shortest-angle bearing interpolation: 350 -> 10 at t=0.5 should be 0
+        val brgMid = FlightArcGeometry.interpolateBearingDeg(350.0, 10.0, 0.5)
+        assertEquals(0.0, brgMid, 0.1)
+    }
+
+    @Test
+    fun telemetryAndRepository_tracksAirLabsMonthlyQuotaAndResetsOnNewMonth() = runTest {
+        var clockNow = Instant.parse("2026-12-18T10:00:00Z").toEpochMilli()
+        val dir = tempFolder.newFolder("quota_repo")
+        val repo = FlightRepository(dir, InMemorySecretStore(), nowMs = { clockNow })
+        repo.initialize()
+
+        repo.recordAirLabsUsage(AirLabsQuotaSnapshot(monthlyLimit = 1000, remaining = 985))
+        assertEquals("2026-12", repo.settings.value.airLabsQuotaMonth)
+        assertEquals(15, repo.settings.value.airLabsRequestsUsed)
+        assertEquals(985, repo.settings.value.airLabsRemainingFromApi)
+
+        // Fallback local increment when API does not return remaining
+        repo.recordAirLabsUsage(AirLabsQuotaSnapshot())
+        assertEquals(16, repo.settings.value.airLabsRequestsUsed)
+
+        // Month rollover resets counter
+        clockNow = Instant.parse("2027-01-02T10:00:00Z").toEpochMilli()
+        repo.recordAirLabsUsage(AirLabsQuotaSnapshot())
+        assertEquals("2027-01", repo.settings.value.airLabsQuotaMonth)
+        assertEquals(1, repo.settings.value.airLabsRequestsUsed)
+    }
+
+    @Test
+    fun liveNotificationManager_signatureAndApiLevelSupport() {
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val sin = AirportDirectory.findByIata("SIN")!!
+        val flight = FlightFactory.create("SQ 509", blr, sin, LocalDate.of(2026, 12, 18), LocalTime.of(11, 50), LocalTime.of(19, 5))
+        val sig = com.skypulse.flighttracker.live.LiveFlightNotificationManager.signature(flight)
+        assertTrue(sig.contains(flight.status.name))
+        assertFalse(com.skypulse.flighttracker.live.LiveFlightNotificationManager.supportsPromotedLiveUpdates())
+    }
+}

@@ -1,0 +1,117 @@
+# SkyPulse Changelog
+
+Every change to the project is logged here with the reason (context) behind it.
+Newest entries are at the top. Format: **what changed** — *why*.
+
+## Project context
+
+- Android app (Kotlin, Jetpack Compose) that tracks flights, renders them on an offline OLED world map, scans boarding passes/e-tickets offline (ML Kit barcode + OCR), and pins live progress to the Samsung Now Bar / Lock Screen via Android Live Updates (`Notification.ProgressStyle`).
+- **Target devices:** Samsung Galaxy S26 Ultra and Galaxy S25 Ultra, both running Android 17 / One UI 9.0 (`arm64-v8a` only; 32-bit ARM and x86/x86_64 emulator binaries stripped).
+- **Cost rule ($0):** 100% free data sources only — OpenSky Network anonymous ADS-B (no key) and optional AirLabs free tier (1,000 req/month). Paid-only / cleartext-HTTP providers (AviationStack, Flightradar24) are excluded.
+- **Build note:** Requires JDK 21 (`JAVA_HOME`). `gradlew.bat` auto-detects `%LOCALAPPDATA%\Programs\temurin-21` or Android Studio JBR if `JAVA_HOME` is unset.
+
+---
+
+## [3.0.0] – 2026-12-18
+
+### Public Release, Hybrid Dead-Reckoning, Smooth Map Glide, Android 14+ Support & iOS 27 Liquid Glass Icon
+- **Single public-safe release architecture & Android 14+ (`minSdk = 34`) support** (`app/build.gradle.kts`, `LiveFlightNotificationManager.kt`, `FlightLiveScheduler.kt`) — *removed build-time personal API key seeding (`DEFAULT_AIRLABS_API_KEY = ""`) and private update server config, switched OTA updates to GitHub Releases (`BuildConfig.GITHUB_REPO`), lowered `minSdk` to `34` (Android 14+) with graceful `setProgress` notification fallback on API 34–35 and `Notification.ProgressStyle` on API 36+, and made `FlightsScreen` / bottom bar layouts responsive for 360dp–390dp phones.*
+- **Hybrid 92% time-based pacing & live GPS dead-reckoning** (`FlightClock.kt`, `FlightArcGeometry.kt`, `SkyPulseViewModel.kt`) — *tightened `clockTicker` to 15s, paced time-based progress at 92% (capped at 98% until arrival) so real GPS fixes advance forward rather than snapping backward, and anchored live fixes to dead-reckon smoothly forward along the remaining C1-continuous Cubic Hermite spline between polls.*
+- **Smooth A → B map animation** (`SkyPulseMapView.kt`, `FlightArcGeometry.kt`) — *interpolates aircraft coordinates (date-line-safe), shortest-angle bearing, and flown/remaining GeoJSON trail endpoints over 750–1500 ms with 16 ms frame throttling instead of snapping instantaneously.*
+- **iOS 27 Liquid Glass adaptive app icon** (`ic_launcher_background.xml`, `ic_launcher_foreground.xml`, `ic_launcher_monochrome.xml`) — *redesigned adaptive & Material You monochrome launcher icons with an obsidian-sapphire backdrop, translucent specular glass lens, emerald/cyan arc, and pearl-white jet silhouette.*
+- **GitHub Releases OTA updater & AirLabs quota meter** (`AppUpdateManager.kt`, `FlightTelemetryService.kt`, `FlightRepository.kt`, `SettingsScreen.kt`) — *queries GitHub `/releases/latest` with semver comparison and SHA-256 verification; added AirLabs API key entry (Keystore AES-256-GCM), `airlabs.co` link, and monthly quota tracking (`request.key.limits_by_month` + local monthly counter fallback).*
+- **Compact Settings redesign, S25 Ultra diagnostic fix & empty-state onboarding** (`SettingsScreen.kt`, `FlightsScreen.kt`, `MainActivity.kt`) — *grouped Settings into 5 compact sections, fixed false-negative One UI live notification checks via `canPostPromoted` ground truth, made Samsung Now Bar card conditional on Samsung devices, and added dual-arrow onboarding inside `EmptyFlightsGuidanceBanner` when no API key is set.*
+- **Pre-public repo hygiene, MIT `LICENSE`, `README.md` & 31 unit tests** (`SkyPulseUnitTests.kt`, `README.md`, `DESIGN.md`, `LICENSE`) — *scrubbed personal paths/hostnames, added MIT license, rewrote `README.md` for public users, and expanded unit tests to 31.*
+
+---
+
+## [2.1.0] – 2026-12-18
+
+### Clean Release First Launch, T−3h Auto Live Updates, Semi-Transparent Liquid Glass & Map/Settings Polish
+- **Zero pre-added flights in Release builds & clean empty-state guidance** (`FlightRepository.kt`, `SkyPulseApplication.kt`, `FlightsScreen.kt`) — *`FlightRepository` now takes `seedDemoOnFirstLaunch = BuildConfig.DEBUG`, so Release installs start completely clean with zero sample flights while Debug builds keep demos for rapid UI testing. Replaced the empty-state button pill with a clean `"To get started, search your flight"` card and a softly swaying organic curved bezier arrow pointing directly toward the separated circular Search pill.*
+- **Moved `Now Bar` & `Sim Live` testing controls to the bottom of Settings** (`FlightsScreen.kt`, `SettingsScreen.kt`, `MainActivity.kt`) — *removed debug-style `Now Bar` and `Sim Live` buttons from the main Flights boarding card, replacing them with a subtle `"Live tracking starts 3h before departure"` status line + `Refresh` button. Placed `Now Bar`, `Sim Live`, and `Load Sample Flights` cleanly inside a **LIVE PREVIEW & TESTING** section at the very bottom of Settings.*
+- **Automatic T−3h Live Notification scheduler & quota-smart real-time polling** (`FlightLiveScheduler.kt`, `LiveFlightService.kt`, `FlightTelemetryService.kt`, `AndroidManifest.xml`, `SkyPulseApplication.kt`) — *automatically schedules `AlarmManager.setAndAllowWhileIdle` (surviving reboots via `RECEIVE_BOOT_COMPLETED`) to activate the Samsung Now Bar Live Update 3 hours before departure whenever `Auto Live Updates (3h Before)` is enabled. Added `TelemetryPollPolicy` tiered polling (local clock ticks every 30s; AirLabs every 30m at T−3h..T−1h, 15m at T−1h..T+15m, 60m during cruise supplemented by zero-credit OpenSky ADS-B every 10m via `syncAirbornePositionFree`, 15m during approach/landing, and automatic stop 30m after landing) to keep live data fresh within the 1,000 req/month free tier.*
+- **Apple semi-transparent Liquid Glass pills** (`Color.kt`, `MainActivity.kt`, `FlightsScreen.kt`, `MapScreen.kt`) — *switched the 3-tab slide-to-select pill, separated circular Search pill, top-right Settings gear, and Map pills to calibrated semi-transparent specular glass (`~68–74%` alpha with subtle vertical light sheen and bright top rim border) so the dark vector map subtly shows through.*
+- **Permanent Samsung-style top status-bar gradient on Map + top/bottom scroll fades in Settings** (`MapScreen.kt`, `SettingsScreen.kt`) — *added an always-on vertical black fade at the top of the Map screen (`statusBars + 26.dp`, matching ~3/4 of the `SkyPulse` title clearance above the header) and matching smooth top/bottom scroll fade overlays inside the Settings sheet.*
+- **Slightly slower, silkier Apple sheet opening motion** (`AppleSheet.kt`) — *tuned sheet open/close springs (`dampingRatio = 0.90f, stiffness = 235f` open; `stiffness = 340f` close) for a calmer, weightier presentation.*
+- **Expanded unit tests & verified live on Galaxy S26 Ultra (`SM-S948B`, Android 17 / One UI 9.0)** (`SkyPulseUnitTests.kt`) — *20/20 unit tests passing (including Release empty first launch, `FlightLiveScheduler.computeNextTrigger`, and `TelemetryPollPolicy.cadenceFor`), `lintDebug` & `lintVitalRelease` 0 errors, `app-release.apk` is 35.21 MB (`arm64-v8a` only), live screenshots verified on device with zero crashes.*
+- **Added `README.md`, `DESIGN.md`, and GitHub Release `v2.1.0` with `arm64-v8a` APK** (`README.md`, `DESIGN.md`) — *documented full Samsung One UI 9.0 Now Bar setup (`Live notifications for all apps`, Battery Unrestricted, Good Lock QuickStar note, local build & AirLabs `local.properties` guide), authored complete frontend/backend architecture & design specs in `DESIGN.md` with Mermaid diagrams, and published `SkyPulse-v2.1.0-arm64-v8a.apk` on GitHub Releases.*
+
+---
+
+## [2.0.0] – 2026-12-17
+
+### Flighty Pure Obsidian Redesign, Real Black Vector Map, iOS 26 Liquid Glass Pill & Live Search
+- **Integrated MapLibre Native Android (`13.8.0`) + CARTO Dark Matter black vector map** (`SkyPulseMapView.kt`, `build.gradle.kts`, `libs.versions.toml`, `proguard-rules.pro`) — *replaces the flat custom canvas on device with a real 120 Hz GPU-rendered matte-black vector map (\$0 forever, no API key / no billing card) featuring real city/country/ocean/airport labels, 3D tilt, date-line-safe GeoJSON great-circle arcs, custom crisp airplane/IATA bitmaps, and automatic OpenFreeMap Dark fallback. Keeping one persistent map underneath Flights & Map completely eliminates the `SharedTransitionLayout` card-slicing and missing-HUD glitches (`ss 225816` & `ss 225819`).*
+- **Built Apple iOS 26/27 Liquid Glass bottom bar with slide-to-select + separate circular Search pill** (`MainActivity.kt`) — *removed Settings from the bottom pill (now 3 tabs: `Flights`, `Map`, `Passport`), added a separated circular Liquid Glass Search button (`🔍`), implemented continuous horizontal drag-to-scrub across tabs with Liquid Glass lens magnification & haptic ticks, optically centered icons/labels with `includeFontPadding = false`, and added smooth top & bottom vertical black fade gradients across scrollable screens.*
+- **Replaced top-right Add button with circular Settings Gear & removed Flight Data Source picker** (`FlightsScreen.kt`, `SettingsScreen.kt`, `FlightTelemetryService.kt`) — *Settings opens cleanly via the top-right Gear icon in an Apple-style sheet; telemetry automatically uses the pre-configured AirLabs free key with silent fallback to OpenSky ADS-B.*
+- **Built custom Apple zero-bounce presentation sheet & Flighty live Flight Search** (`AppleSheet.kt`, `AddFlightSheet.kt`, `SkyPulseViewModel.kt`, `FlightTelemetryService.kt`) — *replaced Material 3's buggy `ModalBottomSheet` (fixing the two-stage slow top-edge creep and infinite scroll-down bounce glitch) with a single-spring iOS sheet + subtle background scale-down (`0.948f`). Added live AirLabs Search by Flight Number and Search by Route + Date (with 1-tap add), Return Flight shortcut, offline boarding-pass/PDF scan, and manual entry fallback.*
+- **Adopted Flighty pure obsidian matte black palette & custom SkyPulse app icon** (`Color.kt`, `ic_launcher_foreground.xml`, `ic_launcher_background.xml`, `FlightsScreen.kt`, `PassportScreen.kt`) — *pure `#000000` canvas, `#121214` cards, `#28282D` hairlines, vivid amber gate badge pill (`↗ B36`), tabular numerals (`tnum`), and a custom matte-black aviation icon replacing the default green Android robot.*
+- **Hardened Samsung Now Bar Live Updates** (`LiveFlightNotificationManager.kt`, `SettingsScreen.kt`) — *added `setWhen`, `setShowWhen(true)`, `CATEGORY_TRANSPORT`, app badge `largeIcon`, `hasPromotableCharacteristics()` check, and One UI "Live notifications for all apps" diagnostic in Settings.*
+- **Verified builds & tests:** *17/17 unit tests passing, `lintDebug` & `lintVitalRelease` 0 errors, `app-release.apk` is 35.21 MB (`arm64-v8a` only — even with full MapLibre Native included).*
+
+---
+
+## [1.2.3] – 2026-12-17
+
+### Galaxy S26 Ultra Hardware Verification Fixes
+- **Added ML Kit & Firebase `ComponentRegistrar` ProGuard keep rules** (`app/proguard-rules.pro`) — *live release-APK testing on `SM-S948B` caught R8 stripping `VisionCommonRegistrar.<init>()` at startup; keeping registrar constructors eliminates the warning and keeps offline barcode/OCR ticket scanning working in minified release builds.*
+- **Added `navigationBarsPadding()` and tightened map spacing on Flights screen** (`FlightsScreen.kt`) — *improves bottom flight carousel clearance above the floating glass nav bar on tall 20:9 displays.*
+- **Verified live on Galaxy S26 Ultra (`SM-S948B`, Android 17 / One UI 9.0, `arm64-v8a`):** *R8 release APK installed & launched cleanly, 120 Hz active, `Notification.ProgressStyle` accepted with `PROMOTED_ONGOING` flag in Samsung Now Bar, AirLabs free key auto-seeded into Keystore, zero crashes.*
+
+---
+
+## [1.2.1] – 2026-12-17
+
+### Pre-configured AirLabs Free Key & Compose Previews
+- **Auto-seeded AirLabs API key from gitignored `local.properties`** (`app/build.gradle.kts`, `FlightModels.kt`, `FlightRepository.kt`, `SkyPulseApplication.kt`) — *reads `airlabs.api.key` at build time into `BuildConfig.DEFAULT_AIRLABS_API_KEY` (kept 100% out of git) and seeds it once into Android Keystore AES-256-GCM on first launch with `DataProviderMode.AIRLABS` enabled, so neither phone needs manual entry while still respecting any future user changes.*
+- **Added Jetpack Compose `@Preview` screens for all 4 tabs and verified live renders** (`ui/SkyPulsePreviews.kt`, `LiveFlightNotificationManager.kt`, `WorldRouteMapCanvas.kt`, `gradlew.bat`) — *renders Flights, Global Map, Passport, and Settings at Galaxy Ultra dimensions (`412×915 dp`) in Antigravity's Android Compose Preview pane; made `NotificationManager` checks null-safe for preview layoutlib, hid parked aircraft icons on completed flights in All Routes map view so airport pins stay uncluttered, and added a portable Temurin-21 / Android Studio JBR auto-detect fallback to `gradlew.bat`.*
+- **Added unit test for one-time API key auto-seeding** (`SkyPulseUnitTests.kt`) — *16/16 unit tests passing, `lintDebug` & `lintVitalRelease` clean.*
+
+---
+
+## [1.2.0] – 2026-12-17
+
+### Conformal Global Map & Flowy Compose Shared-Element Motion
+*Inspired by Android Developers' "Advanced layout animations in Compose (Shared elements)" (`PR6rz1QUkAM`).*
+
+- **Fixed severe vertical map distortion with true 1:1 Web Mercator projection + Natural Earth 110m coastlines** (`WorldLandDirectory.kt`, `assets/world_land.json`, `WorldRouteMapCanvas.kt`) — *the old projection multiplied longitude by width/360 and latitude by height×1.15/180, stretching continents 2×–5× vertically on tall phones and drawing 10-vertex jagged shapes. The map now loads 119 real-world continent & island polygons (55 KB offline asset), uses one uniform pixel scale for X and Y (1:1 conformal aspect ratio), wraps seamlessly across ±180°, pinch-zooms around the user's fingers, double-taps or taps "Recenter" to spring-fit, and draws legible pill-backed IATA badges.*
+- **Created unified spring physics system (`SkyPulseMotion`)** (`ui/theme/Motion.kt`) — *tuned for 120 Hz LTPO OLED screens with flowy spatial springs (`spatialSpring`, `gentleSpring`, `snappySpring`) and subtle bounce, plus a `Modifier.bouncyPress` micro-interaction.*
+- **Added `SharedTransitionLayout` map morphing & smooth directional page transitions** (`MainActivity.kt`, `FlightsScreen.kt`, `MapScreen.kt`) — *wrapped navigation in `SharedTransitionLayout` + `AnimatedContent` so switching between Flights and Map morphs the globe seamlessly via `sharedBounds`, tapping the Flights map window expands straight into the Global Map, and switching across other tabs slides directionally with gentle spring bounce and depth scaling.*
+- **Upgraded static/snapping UI elements to flowy animated motion** (`MainActivity.kt`, `FlightsScreen.kt`, `MapScreen.kt`, `PassportScreen.kt`, `SettingsScreen.kt`, `WorldRouteMapCanvas.kt`) — *physically gliding bouncy indicator capsule in the floating glass nav bar; smooth spring camera & aircraft progress glide along the great-circle curve with dual staggered radar waves; `AnimatedContent` + `animateContentSize` boarding card swaps; spring-animated progress bar & Passport lifetime stat counters; `animateItem` logbook placement; bouncy toast banner; and smooth expand/collapse for the AirLabs API key field.*
+- **Added Mercator conformal scale & coastline asset unit test** (`SkyPulseUnitTests.kt`) — *15/15 unit tests passing, `lintDebug` / `lintVitalRelease` clean, release APK verified.*
+
+---
+
+## [1.1.0] – 2026-12-17
+
+### Phase 4 – Tests, Lint & Build Verification
+- **Expanded unit test suite from 3 to 14 tests** (`SkyPulseUnitTests.kt`) — *covers airport asset loading (~7,900 airports), Date Line unwrapping, BCBP December→January year rollover, OCR stopword filtering, `FlightClock` state transitions and stale live-fix expiry, repository empty-list persistence, corrupt-file backup, Keystore secret isolation, concurrent mutations + undo, completed-only passport stats, and mocked OpenSky/AirLabs telemetry + HTTP 429 backoff.*
+- **Verified `testDebugUnitTest`, `assembleDebug`, `assembleRelease` (R8 + `shrinkResources`), and `lintDebug` / `lintVitalRelease`** — *caught and fixed redundant `<exclude>` rules in backup XMLs; zero lint errors, zero compiler warnings.*
+- **Verified APK ABI stripping** — *confirmed both debug and release APKs contain only `lib/arm64-v8a/` (no `armeabi-v7a`, `x86`, or `x86_64`). Release APK shrunk to 21.36 MB.*
+
+### Phase 3 – S26 / S25 Ultra Polish, ABI Trimming & Release Hardening
+- **Restricted native ABIs to `arm64-v8a` and locales to `en`; enabled R8 minification & resource shrinking; raised `minSdk` to 36** (`app/build.gradle.kts`, `proguard-rules.pro`) — *removes unused 32-bit ARM and x86/x86_64 libraries from ML Kit and AndroidX, cutting release APK size dramatically for the S26 Ultra & S25 Ultra.*
+- **Added `proguard-rules.pro` and optional `keystore.properties` release signing config** — *keeps `kotlinx.serialization` serializers intact under R8 and allows personal sideload builds without committing secrets.*
+- **Removed hardcoded `"Galaxy S26 Ultra"` strings across UI and banners** (`FlightsScreen.kt`, `SettingsScreen.kt`, `SkyPulseViewModel.kt`) — *displays actual `Build.MODEL` dynamically so both S26 Ultra and S25 Ultra show accurate device info.*
+- **Optimised `WorldRouteMapCanvas` for 120 Hz LTPO displays and fixed Date Line rendering** (`WorldRouteMapCanvas.kt`, `MapScreen.kt`) — *memoises unwrapped great-circle paths, wraps landmass copies across ±180° so trans-Pacific routes render cleanly, and isolates the infinite radar pulse to a tiny overlay `Canvas` so static continents/arcs aren't redrawn at 120 Hz. "Active Only" toggle in `MapScreen` now genuinely filters to the active flight.*
+- **Preserved UI state and fixed navigation/intents** (`MainActivity.kt`, `AddFlightSheet.kt`, `MapScreen.kt`) — *switched tab, sheet, filter, and form fields to `rememberSaveable`; wired `MainActivity.onCreate` and `onNewIntent` to select `flight_id` when tapping the Now Bar; enabled `enableOnBackInvokedCallback` with `BackHandler` to return to Flights tab; moved `windowSoftInputMode="adjustResize"` onto `<activity>`.*
+- **Proportional map sizing on Flights screen** (`FlightsScreen.kt`) — *replaced rigid `410.dp` height / `215.dp` spacer with `BoxWithConstraints` proportions so display zoom and large font scaling work cleanly on both phones; properly displays `CANCELLED` pills and hides empty inbound notes.*
+- **Delete confirmation + Undo banner; repeatable banner IDs** (`PassportScreen.kt`, `MainActivity.kt`, `SkyPulseViewModel.kt`) — *prevents accidental logbook deletion and ensures identical repeated status messages still re-show.*
+- **Live Settings diagnostics & Samsung battery guidance** (`SettingsScreen.kt`, `LiveFlightNotificationManager.kt`) — *refreshes notification & promoted-Live-Update permission states automatically on `ON_RESUME`, masks the AirLabs key with a show/hide toggle, wires up the `autoSyncLiveNotification` switch, and adds a shortcut to App Battery Settings to prevent One UI's Sleeping Apps from killing long-haul tracking.*
+- **Hardened offline ticket scanner** (`TicketScanner.kt`) — *downsamples high-megapixel camera photos (max 2400 px) to prevent OOM, preserves PDF aspect ratio uniformly, scans up to 3 PDF pages (not just page 1), and always closes ML Kit clients and recycles bitmaps in `finally`.*
+
+### Phase 2 – Real Time-Zone Model, Worldwide Airports & Accurate Stats
+- **Replaced free-text dates/times with UTC epoch instants + airport IANA time zones (`FlightClock`)** (`FlightModels.kt`, `FlightClock.kt`, `FlightFactory.kt`, `DemoFlights.kt`, `LegacyMigration.kt`) — *flights now start `SCHEDULED` (no fake 42% / 37,000 ft defaults), transition automatically through `SCHEDULED → BOARDING → DEPARTED → IN_FLIGHT → APPROACH → LANDED`, and automatically migrate v1 user flights on first launch.*
+- **Bundled ~7,900 worldwide airports with IANA time zones** (`assets/airports.json`, `AirportDirectory.kt`) — *replaces the 75-airport list and removes the silent Sahara fallback (`25°N, 10°E`); `AddFlightBottomSheet` now validates IATA codes and provides live city/code autocomplete chips.*
+- **Fixed Passport stats to count completed flights only** (`FlightRepository.kt`, `PassportScreen.kt`) — *upcoming and active flights no longer inflate lifetime distance, flight hours, countries, or airport stamps.*
+- **Fixed BCBP Julian date rollover and OCR airport stopwords** (`TicketTextExtractor.kt`) — *resolves Julian day-of-year to the nearest date across `(year-1, year, year+1)` (fixes Dec→Jan rollover), returns consistent `LocalDate?`, and filters common 3-letter English/ticket stopwords so the larger airport database doesn't cause false route matches.*
+
+### Phase 1 – Stability, Live Now Bar & Free Telemetry Fixes
+- **Made `FlightRepository` crash-safe and fixed empty-list re-seeding** (`FlightRepository.kt`, `SkyPulseApplication.kt`) — *serialises mutations with a `Mutex`, writes atomically via temp file + rename, backs up corrupt JSON (`*.corrupt-<timestamp>`) with a user notice instead of silently overwriting, seeds demo flights only on first launch, and keeps user flights when restoring samples.*
+- **Moved API key into Android Keystore (`SecretStore`) and locked down cloud backup** (`SecretStore.kt`, `data_extraction_rules.xml`, `backup_rules.xml`) — *encrypts the optional AirLabs key with AES-256-GCM in a separate file excluded from cloud backup and device transfer.*
+- **Hardened `LiveFlightService` and made pinned Now Bar mode genuinely live** (`LiveFlightService.kt`, `LiveFlightNotificationManager.kt`, `AndroidManifest.xml`) — *calls `startForeground()` immediately on every path (`START_REDELIVER_INTENT`), switches from `dataSync` (6 h cap) to `specialUse` with `onTimeout()` implemented, uses `stopService()` to stop cleanly, auto-stops after landing, ticks real clock progress every 30 s, and optionally refreshes free radar telemetry while pinned. Shared repository in `SkyPulseApplication` fixes stale UI after radar sync.*
+- **Free-only telemetry with quota protection** (`FlightTelemetryService.kt`) — *removed cleartext `http://` AviationStack provider, uses local expected-position bounding boxes (split across ±180° when needed) instead of full-world OpenSky pulls, skips lookups outside `[-3h, +1h]` of the flight window, backs off on HTTP 429, and redacts any API key from error strings.*
+
+### 0.0 – Baseline (audit start)
+- **Initialized git repository (`SkyPulse`) and `CHANGELOG.md`** — *captured exact pre-audit baseline before modifying code.*

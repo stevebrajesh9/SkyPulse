@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Translucent iOS 27 Liquid Glass lens disc inside the 66dp adaptive safe zone -->
+    <path android:pathData="M54,25 A29,29 0 1,1 53.99,25 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="66"
+                android:endY="83"
+                android:startX="38"
+                android:startY="25"
+                android:type="linear">
+                <item android:color="#2EFFFFFF" android:offset="0.0" />
+                <item android:color="#121E293B" android:offset="0.45" />
+                <item android:color="#1A090D16" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Crisp top-left glass specular rim highlight -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,25 A29,29 0 1,1 53.99,25 Z"
+        android:strokeWidth="1.2">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="74"
+                android:endY="78"
+                android:startX="34"
+                android:startY="26"
+                android:type="linear">
+                <item android:color="#78FFFFFF" android:offset="0.0" />
+                <item android:color="#2438BDF8" android:offset="0.52" />
+                <item android:color="#12FFFFFF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Inner subtle radar orbit ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,32.5 A21.5,21.5 0 1,1 53.99,32.5 Z"
+        android:strokeWidth="0.9"
+        android:strokeColor="#38BDF8"
+        android:strokeAlpha="0.22" />
+    <!-- Flown emerald arc (origin -> mid) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M31,67 Q41,51 54,46"
+        android:strokeWidth="2.4"
+        android:strokeColor="#30D158"
+        android:strokeAlpha="0.90"
+        android:strokeLineCap="round" />
+    <!-- Remaining cyan arc (mid -> destination) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,46 Q66,41.5 77,43"
+        android:strokeWidth="2.2"
+        android:strokeColor="#38BDF8"
+        android:strokeAlpha="0.88"
+        android:strokeLineCap="round" />
+    <!-- Origin & destination luminous nodes -->
+    <path
+        android:fillColor="#30D158"
+        android:pathData="M31,67 m-2.2,0 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M77,43 m-2.0,0 a2.0,2.0 0 1,0 4.0,0 a2.0,2.0 0 1,0 -4.0,0" />
+    <!-- Soft shadow beneath jet silhouette -->
+    <path
+        android:fillColor="#40000000"
+        android:pathData="M72.2,39.4 L58.2,46.6 L46.9,37.6 L43.1,39.8 L51.1,50.2 L40.9,55.4 L35.3,52.6 L32.7,54.2 L37.3,59.2 L35.3,64.6 L38.3,66.2 L43.7,61.4 L53.9,56.4 L58.9,68.6 L62.7,66.2 L61.7,52.8 L74.7,45.8 C76.6,44.8 77.3,42.6 76.2,40.9 C75.3,39.4 73.7,38.7 72.2,39.4 Z" />
+    <!-- Crisp swept-wing jet silhouette with pearl-white specular gradient -->
+    <path
+        android:pathData="M71.5,38.0 L57.5,45.2 L46.2,36.2 L42.4,38.4 L50.4,48.8 L40.2,54.0 L34.6,51.2 L32.0,52.8 L36.6,57.8 L34.6,63.2 L37.6,64.8 L43.0,60.0 L53.2,55.0 L58.2,67.2 L62.0,64.8 L61.0,51.4 L74.0,44.4 C75.9,43.4 76.6,41.2 75.5,39.5 C74.6,38.0 73.0,37.3 71.5,38.0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="68"
+                android:endY="66"
+                android:startX="42"
+                android:startY="36"
+                android:type="linear">
+                <item android:color="#FFFFFF" android:offset="0.0" />
+                <item android:color="#EAF4FF" android:offset="0.65" />
+                <item android:color="#C7E2FF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

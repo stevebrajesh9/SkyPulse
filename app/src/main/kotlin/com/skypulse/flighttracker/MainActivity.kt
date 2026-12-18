@@ -1,0 +1,778 @@
+package com.skypulse.flighttracker
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Flight
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.skypulse.flighttracker.data.AppUpdateState
+import com.skypulse.flighttracker.model.Flight
+import com.skypulse.flighttracker.ui.SkyPulseViewModel
+import com.skypulse.flighttracker.ui.StatusBanner
+import com.skypulse.flighttracker.ui.components.AddFlightBottomSheet
+import com.skypulse.flighttracker.ui.components.AppleSheetOverlay
+import com.skypulse.flighttracker.ui.components.SkyPulseMapView
+import com.skypulse.flighttracker.ui.screens.FlightsScreen
+import com.skypulse.flighttracker.ui.screens.MapScreen
+import com.skypulse.flighttracker.ui.screens.PassportScreen
+import com.skypulse.flighttracker.ui.screens.SettingsScreen
+import com.skypulse.flighttracker.ui.theme.CardBorderSubtle
+import com.skypulse.flighttracker.ui.theme.CardGlassDark
+import com.skypulse.flighttracker.ui.theme.CyanRadar
+import com.skypulse.flighttracker.ui.theme.EmeraldPulse
+import com.skypulse.flighttracker.ui.theme.GlassPillActiveLens
+import com.skypulse.flighttracker.ui.theme.GlassPillBorder
+import com.skypulse.flighttracker.ui.theme.GlassPillBorderBottom
+import com.skypulse.flighttracker.ui.theme.GlassPillFillBottom
+import com.skypulse.flighttracker.ui.theme.GlassPillFillTop
+import com.skypulse.flighttracker.ui.theme.GlassPillLensBorder
+import com.skypulse.flighttracker.ui.theme.OledBlack
+import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
+import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
+import com.skypulse.flighttracker.ui.theme.TextPrimary
+import com.skypulse.flighttracker.ui.theme.TextSecondary
+import com.skypulse.flighttracker.ui.theme.bouncyPress
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
+
+/** 3 main tabs in the iOS 26 slide-to-select Liquid Glass pill (Settings opens via top-right Gear). */
+enum class SkyPulseTab(val label: String, val icon: ImageVector) {
+    FLIGHTS("Flights", Icons.Rounded.Flight),
+    MAP("Map", Icons.Rounded.Map),
+    PASSPORT("Passport", Icons.Rounded.Public)
+}
+
+class MainActivity : ComponentActivity() {
+
+    private val vm: SkyPulseViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        )
+        handleNotificationIntent(intent)
+        setContent {
+            SkyPulseTheme {
+                SkyPulseApp(vm)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    private fun handleNotificationIntent(intent: Intent?) {
+        val flightId = intent?.getStringExtra(EXTRA_FLIGHT_ID) ?: return
+        vm.selectFlight(flightId)
+    }
+
+    companion object {
+        const val EXTRA_FLIGHT_ID = "flight_id"
+    }
+}
+
+@Composable
+fun SkyPulseApp(vm: SkyPulseViewModel) {
+    val context = LocalContext.current
+    val flights by vm.flights.collectAsState()
+    val selectedFlight by vm.selectedFlight.collectAsState()
+    val activeLiveFlight by vm.activeLiveFlight.collectAsState()
+    val isSimulating by vm.isSimulatingLive.collectAsState()
+    val isSyncingRadar by vm.isSyncingRadar.collectAsState()
+    val settings by vm.settings.collectAsState()
+    val passportStats by vm.passportStats.collectAsState()
+    val statusBanner by vm.statusBanner.collectAsState()
+    val updateState by vm.updateState.collectAsState()
+
+    val isScanningTicket by vm.isScanningTicket.collectAsState()
+    val parsedTicket by vm.parsedTicket.collectAsState()
+    val ticketError by vm.ticketError.collectAsState()
+    val isSearchingFlights by vm.isSearchingFlights.collectAsState()
+    val searchResults by vm.searchResults.collectAsState()
+    val searchError by vm.searchError.collectAsState()
+
+    var currentTabName by rememberSaveable { mutableStateOf(SkyPulseTab.FLIGHTS.name) }
+    val currentTab = runCatching { SkyPulseTab.valueOf(currentTabName) }.getOrDefault(SkyPulseTab.FLIGHTS)
+    var showSearchSheet by rememberSaveable { mutableStateOf(false) }
+    var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
+    var mapShowAllRoutes by rememberSaveable { mutableStateOf(true) }
+    var mapCameraResetKey by remember { mutableIntStateOf(0) }
+    var pendingLiveAction by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
+
+    // Apple iOS sheet depth: scale underlying app subtly down to 0.945f when any sheet rises
+    var searchSheetFraction by remember { mutableFloatStateOf(0f) }
+    var settingsSheetFraction by remember { mutableFloatStateOf(0f) }
+    val activeSheetFraction = maxOf(searchSheetFraction, settingsSheetFraction)
+
+    BackHandler(enabled = currentTab != SkyPulseTab.FLIGHTS && !showSearchSheet && !showSettingsSheet) {
+        currentTabName = SkyPulseTab.FLIGHTS.name
+    }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pending = pendingLiveAction
+        pendingLiveAction = null
+        if (granted && pending != null) {
+            vm.startLiveNowBar(pending.first, pending.second, simulate = pending.third)
+        }
+    }
+
+    fun triggerLiveNotification(flight: Flight, simulate: Boolean) {
+        val hasPerm = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasPerm) {
+            pendingLiveAction = Triple(flight.id, flight.flightNumber, simulate)
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        vm.startLiveNowBar(flight.id, flight.flightNumber, simulate = simulate)
+    }
+
+    LaunchedEffect(statusBanner?.id) {
+        val current = statusBanner ?: return@LaunchedEffect
+        val duration = if (current.canUndoDelete || current.actionLabel != null) 6_000L else 4_000L
+        delay(duration)
+        vm.dismissBanner()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(OledBlack)
+    ) {
+        // Underlying app content with subtle iOS scale-down & rounded corners when a sheet opens
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val s = 1f - 0.052f * activeSheetFraction
+                    scaleX = s
+                    scaleY = s
+                    clip = activeSheetFraction > 0.01f
+                    shape = RoundedCornerShape((24f * activeSheetFraction).dp)
+                }
+        ) {
+            // Persistent real black vector MapLibre map underneath Flights & Map tabs.
+            // Keeping one live map eliminates every clipping/flickering SharedTransition artifact!
+            SkyPulseMapView(
+                flights = flights,
+                focusedFlight = selectedFlight,
+                showAllRoutes = currentTab == SkyPulseTab.MAP && mapShowAllRoutes,
+                interactive = currentTab == SkyPulseTab.MAP,
+                topPadding = if (currentTab == SkyPulseTab.MAP) 104.dp else 88.dp,
+                bottomPadding = if (currentTab == SkyPulseTab.MAP) 176.dp else 430.dp,
+                cameraResetKey = mapCameraResetKey,
+                onMapTap = if (currentTab == SkyPulseTab.FLIGHTS) {
+                    { currentTabName = SkyPulseTab.MAP.name }
+                } else null,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // Tab 1: Flights foreground card & carousel (glides smoothly down when switching to Map)
+            AnimatedVisibility(
+                visible = currentTab == SkyPulseTab.FLIGHTS,
+                enter = slideInVertically(SkyPulseMotion.spatialSpring()) { it / 5 } +
+                    fadeIn(SkyPulseMotion.effectSpring()),
+                exit = slideOutVertically(SkyPulseMotion.gentleSpring()) { it / 4 } +
+                    fadeOut(SkyPulseMotion.effectSpring())
+            ) {
+                FlightsScreen(
+                    flights = flights,
+                    selectedFlight = selectedFlight,
+                    activeLiveFlight = activeLiveFlight,
+                    isSyncingRadar = isSyncingRadar,
+                    hasAvailableUpdate = updateState is AppUpdateState.Available ||
+                        updateState is AppUpdateState.ReadyToInstall,
+                    hasApiKey = settings.apiKey.isNotBlank(),
+                    onSelectFlight = vm::selectFlight,
+                    onExpandMap = { currentTabName = SkyPulseTab.MAP.name },
+                    onOpenSettings = { showSettingsSheet = true },
+                    onSyncRadar = vm::syncSelectedFlightRadar
+                )
+            }
+
+            // Tab 2: Map HUD overlay (floats cleanly above persistent MapLibre map)
+            AnimatedVisibility(
+                visible = currentTab == SkyPulseTab.MAP,
+                enter = fadeIn(SkyPulseMotion.effectSpring()) +
+                    scaleIn(initialScale = 0.98f, animationSpec = SkyPulseMotion.gentleSpring()),
+                exit = fadeOut(SkyPulseMotion.effectSpring()) +
+                    scaleOut(targetScale = 0.98f, animationSpec = SkyPulseMotion.gentleSpring())
+            ) {
+                MapScreen(
+                    flights = flights,
+                    selectedFlight = selectedFlight,
+                    showAllRoutes = mapShowAllRoutes,
+                    onToggleShowAllRoutes = {
+                        mapShowAllRoutes = !mapShowAllRoutes
+                        mapCameraResetKey++
+                    },
+                    onRecenter = { mapCameraResetKey++ },
+                    onSelectFlight = { id ->
+                        mapShowAllRoutes = false
+                        vm.selectFlight(id)
+                        mapCameraResetKey++
+                    }
+                )
+            }
+
+            // Tab 3: Flight Passport (slides in cleanly over obsidian canvas)
+            AnimatedVisibility(
+                visible = currentTab == SkyPulseTab.PASSPORT,
+                enter = slideInVertically(SkyPulseMotion.spatialSpring()) { it / 10 } +
+                    fadeIn(SkyPulseMotion.effectSpring()),
+                exit = slideOutVertically(SkyPulseMotion.gentleSpring()) { it / 12 } +
+                    fadeOut(SkyPulseMotion.effectSpring())
+            ) {
+                PassportScreen(
+                    flights = flights,
+                    stats = passportStats,
+                    useMetricUnits = settings.useMetricUnits,
+                    onSelectFlight = { id ->
+                        vm.selectFlight(id)
+                        currentTabName = SkyPulseTab.FLIGHTS.name
+                    },
+                    onDeleteFlight = vm::deleteFlight
+                )
+            }
+
+            // Clean Bottom Vertical Black Fade Gradient behind the Floating Liquid Glass Pills
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(148.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.42f to OledBlack.copy(alpha = 0.72f),
+                            0.78f to OledBlack.copy(alpha = 0.94f),
+                            1.0f to OledBlack
+                        )
+                    )
+            )
+
+            // iOS 26 / 27 Slide-to-Select Liquid Glass Pill + Separate Circular Search Pill
+            AppleLiquidGlassBottomBar(
+                currentTab = currentTab,
+                onSelectTab = { currentTabName = it.name },
+                onOpenSearch = {
+                    vm.clearParsedTicket()
+                    showSearchSheet = true
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 12.dp)
+                    .fillMaxWidth()
+            )
+        }
+
+        // Top Floating Liquid Glass Status Banner
+        FloatingStatusBanner(
+            statusBanner = statusBanner,
+            onUndoDelete = vm::undoDeleteFlight,
+            onOpenSettings = {
+                vm.dismissBanner()
+                showSettingsSheet = true
+            },
+            onDismiss = vm::dismissBanner,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 64.dp, start = 20.dp, end = 20.dp)
+        )
+
+        // Apple-style Flight Search / Add Flight / Boarding Pass Sheet (zero bounce glitch!)
+        AddFlightBottomSheet(
+            visible = showSearchSheet,
+            latestUpcomingFlight = flights.firstOrNull { !it.isPast },
+            isScanningTicket = isScanningTicket,
+            parsedTicket = parsedTicket,
+            ticketError = ticketError,
+            isSearchingFlights = isSearchingFlights,
+            searchResults = searchResults,
+            searchError = searchError,
+            onSearchFlightNumber = vm::searchByFlightNumber,
+            onSearchRoute = vm::searchByRoute,
+            onClearSearch = vm::clearFlightSearch,
+            onSelectSearchCandidate = { cand ->
+                vm.addFromSearchCandidate(cand)
+                currentTabName = SkyPulseTab.FLIGHTS.name
+            },
+            onUploadTicketUri = vm::scanUploadedTicket,
+            onOpenFractionChanged = { searchSheetFraction = it },
+            onDismiss = { showSearchSheet = false },
+            onAddManualFlight = { num, orig, dest, date, dep, arr, term, gate, seat, pnr, pax, src, pin, boarding ->
+                vm.addFlight(num, orig, dest, date, dep, arr, term, gate, seat, pnr, pax, src, pin, boardingTimeOverride = boarding)
+                currentTabName = SkyPulseTab.FLIGHTS.name
+            }
+        )
+
+        // Apple-style Settings Sheet (opened via top-right Gear icon)
+        AppleSheetOverlay(
+            visible = showSettingsSheet,
+            onDismiss = { showSettingsSheet = false },
+            onOpenFractionChanged = { settingsSheetFraction = it }
+        ) { requestClose ->
+            SettingsScreen(
+                settings = settings,
+                selectedFlight = selectedFlight ?: flights.firstOrNull(),
+                activeLiveFlight = activeLiveFlight,
+                isSimulating = isSimulating,
+                updateState = updateState,
+                onCheckForUpdates = { vm.checkForUpdates(quiet = false) },
+                onDownloadUpdate = vm::downloadUpdate,
+                onInstallApk = { apkFile ->
+                    if (vm.updateManager.canRequestPackageInstalls(context)) {
+                        context.startActivity(vm.updateManager.buildInstallIntent(context, apkFile))
+                    } else {
+                        vm.notifyInstallPermissionNeeded()
+                        vm.updateManager.openUnknownSourcesSettings(context)
+                    }
+                },
+                onUpdateSettings = vm::updateSettings,
+                onPinNowBar = { flight -> triggerLiveNotification(flight, simulate = false) },
+                onSimulateLive = { flight -> triggerLiveNotification(flight, simulate = true) },
+                onStopLive = vm::stopLiveNowBar,
+                onResetDemo = vm::resetDemoFlights,
+                onRequestNotificationPermission = {
+                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                },
+                onClose = requestClose
+            )
+        }
+    }
+}
+
+/**
+ * Apple iOS 26 / 27 Liquid Glass Bottom Bar:
+ *  - Left translucent capsule holds the 3 tabs with **slide-to-select** scrubbing + lens expansion + haptics.
+ *  - Right standalone circular Liquid Glass Search pill opens Add / Search Flight.
+ *  - Icons and labels use `includeFontPadding = false` to sit optically dead-center inside the pill.
+ */
+@Composable
+private fun AppleLiquidGlassBottomBar(
+    currentTab: SkyPulseTab,
+    onSelectTab: (SkyPulseTab) -> Unit,
+    onOpenSearch: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tabs = SkyPulseTab.entries
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val compactLabelStyle = remember {
+        TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+    }
+    val glassFill = remember { Brush.verticalGradient(listOf(GlassPillFillTop, GlassPillFillBottom)) }
+    val glassBorder = remember { Brush.verticalGradient(listOf(GlassPillBorder, GlassPillBorderBottom)) }
+
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Left: 3-Tab Slide-to-Select Semi-Transparent Apple Liquid Glass Pill
+        Surface(
+            color = Color.Transparent,
+            shape = RoundedCornerShape(50),
+            border = BorderStroke(1.dp, glassBorder),
+            shadowElevation = 14.dp,
+            modifier = Modifier
+                .weight(1f)
+                .height(62.dp)
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(glassFill, RoundedCornerShape(50))
+                    .padding(horizontal = 5.dp, vertical = 5.dp)
+            ) {
+                val slotWidthDp = maxWidth / tabs.size
+                val slotWidthPx = with(density) { slotWidthDp.toPx() }
+                val maxOffsetPx = slotWidthPx * (tabs.size - 1)
+
+                var isDragging by remember { mutableStateOf(false) }
+                var dragOffsetPx by remember { mutableFloatStateOf(currentTab.ordinal * slotWidthPx) }
+                val latestTab by rememberUpdatedState(currentTab)
+                val latestOnSelectTab by rememberUpdatedState(onSelectTab)
+
+                val animatedOffsetDp by animateDpAsState(
+                    targetValue = slotWidthDp * currentTab.ordinal,
+                    animationSpec = SkyPulseMotion.snappySpring(),
+                    label = "liquid_lens_slide"
+                )
+                val lensScaleX by animateFloatAsState(
+                    targetValue = if (isDragging) 1.07f else 1.0f,
+                    animationSpec = SkyPulseMotion.snappySpring(),
+                    label = "lens_scale_x"
+                )
+                val lensScaleY by animateFloatAsState(
+                    targetValue = if (isDragging) 1.04f else 1.0f,
+                    animationSpec = SkyPulseMotion.snappySpring(),
+                    label = "lens_scale_y"
+                )
+
+                val currentOffsetPx = if (isDragging) {
+                    dragOffsetPx.coerceIn(0f, maxOffsetPx)
+                } else {
+                    with(density) { animatedOffsetDp.toPx() }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(slotWidthPx) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { startOffset ->
+                                    isDragging = true
+                                    dragOffsetPx = (startOffset.x - slotWidthPx * 0.5f).coerceIn(0f, maxOffsetPx)
+                                    val idx = (dragOffsetPx / slotWidthPx).roundToInt().coerceIn(0, tabs.lastIndex)
+                                    if (tabs[idx] != latestTab) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        latestOnSelectTab(tabs[idx])
+                                    }
+                                },
+                                onHorizontalDrag = { _, dragAmount ->
+                                    dragOffsetPx = (dragOffsetPx + dragAmount).coerceIn(0f, maxOffsetPx)
+                                    val idx = (dragOffsetPx / slotWidthPx).roundToInt().coerceIn(0, tabs.lastIndex)
+                                    if (tabs[idx] != latestTab) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        latestOnSelectTab(tabs[idx])
+                                    }
+                                },
+                                onDragEnd = { isDragging = false },
+                                onDragCancel = { isDragging = false }
+                            )
+                        }
+                ) {
+                    // Gliding Liquid Glass Active Lens Capsule with subtle top rim
+                    Surface(
+                        color = GlassPillActiveLens,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(0.6.dp, GlassPillLensBorder),
+                        modifier = Modifier
+                            .offset { IntOffset(currentOffsetPx.roundToInt(), 0) }
+                            .width(slotWidthDp)
+                            .fillMaxHeight()
+                            .graphicsLayer {
+                                scaleX = lensScaleX
+                                scaleY = lensScaleY
+                            }
+                    ) {}
+
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        tabs.forEach { tab ->
+                            val selected = tab == currentTab
+                            val interaction = remember { MutableInteractionSource() }
+                            val iconScale by animateFloatAsState(
+                                targetValue = if (selected) 1.10f else 1.0f,
+                                animationSpec = SkyPulseMotion.snappySpring(),
+                                label = "tab_icon_scale_${tab.name}"
+                            )
+                            val tint by animateColorAsState(
+                                targetValue = if (selected) CyanRadar else TextPrimary.copy(alpha = 0.80f),
+                                animationSpec = SkyPulseMotion.effectSpring(),
+                                label = "tab_tint_${tab.name}"
+                            )
+
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(50))
+                                    .bouncyPress(interaction, pressedScale = 0.93f)
+                                    .clickable(
+                                        interactionSource = interaction,
+                                        indication = null,
+                                        role = Role.Tab
+                                    ) {
+                                        if (!selected) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSelectTab(tab)
+                                        }
+                                    }
+                                    .padding(top = 2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                    tint = tint,
+                                    modifier = Modifier
+                                        .size(21.dp)
+                                        .graphicsLayer {
+                                            scaleX = iconScale
+                                            scaleY = iconScale
+                                        }
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = tab.label,
+                                    style = compactLabelStyle,
+                                    fontSize = 10.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = tint,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Right: Separated Semi-Transparent Circular Liquid Glass Search Pill
+        val searchInteraction = remember { MutableInteractionSource() }
+        Surface(
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onOpenSearch()
+            },
+            interactionSource = searchInteraction,
+            color = Color.Transparent,
+            shape = CircleShape,
+            border = BorderStroke(1.dp, glassBorder),
+            shadowElevation = 14.dp,
+            modifier = Modifier
+                .size(62.dp)
+                .bouncyPress(searchInteraction, pressedScale = 0.90f)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(glassFill, CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = "Search or add flight",
+                    tint = TextPrimary,
+                    modifier = Modifier.size(25.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Semi-translucent Liquid Glass floating status banner matching the bottom nav pill & Settings
+ * gear button. Caches the last non-null [StatusBanner] so the pill keeps its full text & width
+ * throughout the entire exit animation, and supports tap or swipe-up to dismiss early.
+ */
+@Composable
+private fun FloatingStatusBanner(
+    statusBanner: StatusBanner?,
+    onUndoDelete: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var lastNonNullBanner by remember { mutableStateOf<StatusBanner?>(null) }
+    SideEffect {
+        if (statusBanner != null) lastNonNullBanner = statusBanner
+    }
+    val displayBanner = statusBanner ?: lastNonNullBanner
+
+    val glassFill = remember { Brush.verticalGradient(listOf(GlassPillFillTop, GlassPillFillBottom)) }
+    val glassBorder = remember { Brush.verticalGradient(listOf(GlassPillBorder, GlassPillBorderBottom)) }
+    val bannerShape = RoundedCornerShape(26.dp)
+
+    AnimatedVisibility(
+        visible = statusBanner != null,
+        enter = slideInVertically(SkyPulseMotion.bannerEnterSpring()) { -it / 2 } +
+            scaleIn(initialScale = 0.94f, animationSpec = SkyPulseMotion.bannerEnterSpring()) +
+            fadeIn(SkyPulseMotion.bannerFadeTween()),
+        exit = slideOutVertically(SkyPulseMotion.bannerExitTween()) { -it / 2 } +
+            scaleOut(targetScale = 0.95f, animationSpec = SkyPulseMotion.bannerExitTween()) +
+            fadeOut(SkyPulseMotion.bannerFadeTween()),
+        modifier = modifier
+    ) {
+        Surface(
+            color = Color.Transparent,
+            shape = bannerShape,
+            border = BorderStroke(1.dp, glassBorder),
+            shadowElevation = 12.dp,
+            modifier = Modifier
+                .animateContentSize(animationSpec = SkyPulseMotion.gentleSpring())
+                .pointerInput(Unit) {
+                    var cumulativeDragY = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { cumulativeDragY = 0f },
+                        onVerticalDrag = { _, dragAmount ->
+                            cumulativeDragY += dragAmount
+                            if (cumulativeDragY < -28f) onDismiss()
+                        }
+                    )
+                }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
+        ) {
+            Box(
+                modifier = Modifier
+                    .background(glassFill, bannerShape)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                AnimatedContent(
+                    targetState = displayBanner,
+                    contentKey = { it?.id },
+                    transitionSpec = {
+                        fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                    },
+                    label = "status_banner_content"
+                ) { banner ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(EmeraldPulse)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = banner?.message.orEmpty(),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = TextPrimary,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        val actionText = when {
+                            banner?.canUndoDelete == true -> "UNDO"
+                            !banner?.actionLabel.isNullOrBlank() -> banner?.actionLabel
+                            else -> null
+                        }
+                        if (actionText != null) {
+                            Spacer(Modifier.width(8.dp))
+                            TextButton(
+                                onClick = {
+                                    when {
+                                        banner?.canUndoDelete == true -> onUndoDelete()
+                                        banner?.opensSettings == true -> onOpenSettings()
+                                        else -> onDismiss()
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = actionText,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = EmeraldPulse
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

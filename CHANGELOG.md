@@ -12,6 +12,13 @@ Newest entries are at the top. Format: **what changed** — *why*.
 
 ---
 
+## [3.0.1] – 2026-12-18
+
+### Sim Live Map Fix
+- **Cleared prior live fix during `Sim Live` simulation** (`FlightClock.kt`) — *ensures `Sim Live` always animates smoothly from 0%→100% along the route arc even when a flight already has a saved landed `LiveFix`.*
+
+---
+
 ## [3.0.0] – 2026-12-18
 
 ### Public Release, Hybrid Dead-Reckoning, Smooth Map Glide, Android 14+ Support & iOS 27 Liquid Glass Icon

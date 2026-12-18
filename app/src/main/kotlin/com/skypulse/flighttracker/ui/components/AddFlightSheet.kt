@@ -38,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ConfirmationNumber
@@ -51,6 +52,10 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -60,10 +65,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -100,8 +107,10 @@ import com.skypulse.flighttracker.ui.theme.TextMuted
 import com.skypulse.flighttracker.ui.theme.TextPrimary
 import com.skypulse.flighttracker.ui.theme.TextSecondary
 import com.skypulse.flighttracker.ui.theme.bouncyPress
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -167,8 +176,8 @@ fun AddFlightBottomSheet(
     val mode = AddSheetMode.valueOf(modeName)
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var selectedDayOffset by rememberSaveable { mutableIntStateOf(0) }
-    val selectedDate = remember(selectedDayOffset) { LocalDate.now().plusDays(selectedDayOffset.toLong()) }
+    var selectedEpochDay by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
+    val selectedDate = remember(selectedEpochDay) { LocalDate.ofEpochDay(selectedEpochDay) }
 
     var routeOriginIata by rememberSaveable { mutableStateOf(latestUpcomingFlight?.origin?.iata ?: "BLR") }
     var routeDestIata by rememberSaveable { mutableStateOf(latestUpcomingFlight?.destination?.iata ?: "SIN") }
@@ -319,9 +328,8 @@ fun AddFlightBottomSheet(
                             searchQuery = it
                             if (it.isBlank()) onClearSearch()
                         },
-                        selectedDayOffset = selectedDayOffset,
-                        onSelectDayOffset = { selectedDayOffset = it },
                         selectedDate = selectedDate,
+                        onSelectDate = { selectedEpochDay = it.toEpochDay() },
                         latestUpcomingFlight = latestUpcomingFlight,
                         isSearching = isSearchingFlights,
                         searchResults = searchResults,
@@ -358,9 +366,8 @@ fun AddFlightBottomSheet(
                         destIata = routeDestIata,
                         onOriginChange = { routeOriginIata = it },
                         onDestChange = { routeDestIata = it },
-                        selectedDayOffset = selectedDayOffset,
-                        onSelectDayOffset = { selectedDayOffset = it },
                         selectedDate = selectedDate,
+                        onSelectDate = { selectedEpochDay = it.toEpochDay() },
                         isSearching = isSearchingFlights,
                         searchResults = searchResults,
                         searchError = searchError,
@@ -415,9 +422,8 @@ fun AddFlightBottomSheet(
 private fun FlightySearchView(
     searchQuery: String,
     onQueryChange: (String) -> Unit,
-    selectedDayOffset: Int,
-    onSelectDayOffset: (Int) -> Unit,
     selectedDate: LocalDate,
+    onSelectDate: (LocalDate) -> Unit,
     latestUpcomingFlight: Flight?,
     isSearching: Boolean,
     searchResults: List<FlightSearchCandidate>,
@@ -481,9 +487,9 @@ private fun FlightySearchView(
             )
         }
 
-        // Quick date chips
+        // Quick date chips (contiguous today..+7d)
         item {
-            DateChipRow(selectedDayOffset = selectedDayOffset, onSelectOffset = onSelectDayOffset)
+            DateChipRow(selectedDate = selectedDate, onSelectDate = onSelectDate, allowCustomDate = false)
         }
 
         // Direct live flight number lookup trigger
@@ -661,9 +667,8 @@ private fun FlightyRouteSearchView(
     destIata: String,
     onOriginChange: (String) -> Unit,
     onDestChange: (String) -> Unit,
-    selectedDayOffset: Int,
-    onSelectDayOffset: (Int) -> Unit,
     selectedDate: LocalDate,
+    onSelectDate: (LocalDate) -> Unit,
     isSearching: Boolean,
     searchResults: List<FlightSearchCandidate>,
     searchError: String?,
@@ -740,7 +745,7 @@ private fun FlightyRouteSearchView(
         }
 
         item {
-            DateChipRow(selectedDayOffset = selectedDayOffset, onSelectOffset = onSelectDayOffset)
+            DateChipRow(selectedDate = selectedDate, onSelectDate = onSelectDate, allowCustomDate = true)
         }
 
         item {
@@ -895,20 +900,110 @@ private fun FlightSearchResultCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DateChipRow(selectedDayOffset: Int, onSelectOffset: (Int) -> Unit) {
-    val offsets = listOf(0, 1, 2, 3, 5, 7)
+private fun DateChipRow(
+    selectedDate: LocalDate,
+    onSelectDate: (LocalDate) -> Unit,
+    allowCustomDate: Boolean = false
+) {
+    val today = remember { LocalDate.now() }
+    val offsets = remember { (0..7).toList() }
+    val isCustomDate = remember(selectedDate, today) {
+        val diff = java.time.temporal.ChronoUnit.DAYS.between(today, selectedDate)
+        diff !in 0L..7L
+    }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    if (showDatePicker && allowCustomDate) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = selectedDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { ms ->
+                            val picked = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate()
+                            onSelectDate(picked)
+                        }
+                        showDatePicker = false
+                    }
+                ) {
+                    Text("OK", color = CyanRadar, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            },
+            colors = DatePickerDefaults.colors(containerColor = CardGlassDark)
+        ) {
+            DatePicker(
+                state = pickerState,
+                colors = DatePickerDefaults.colors(
+                    containerColor = CardGlassDark,
+                    titleContentColor = TextPrimary,
+                    headlineContentColor = TextPrimary,
+                    weekdayContentColor = TextSecondary,
+                    subheadContentColor = TextSecondary,
+                    yearContentColor = TextPrimary,
+                    currentYearContentColor = CyanRadar,
+                    selectedYearContentColor = OledBlack,
+                    selectedYearContainerColor = CyanRadar,
+                    dayContentColor = TextPrimary,
+                    selectedDayContentColor = OledBlack,
+                    selectedDayContainerColor = CyanRadar,
+                    todayContentColor = CyanRadar,
+                    todayDateBorderColor = CyanRadar
+                )
+            )
+        }
+    }
+
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (allowCustomDate) {
+            item(key = "pick_date") {
+                Surface(
+                    onClick = { showDatePicker = true },
+                    color = if (isCustomDate) CyanRadar else CardGlassElevated,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, if (isCustomDate) CyanRadar else CyanRadar.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarMonth,
+                            contentDescription = "Pick any date",
+                            tint = if (isCustomDate) OledBlack else CyanRadar,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = if (isCustomDate) selectedDate.format(DISPLAY_DATE_FMT) else "Pick Date",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isCustomDate) OledBlack else TextPrimary
+                        )
+                    }
+                }
+            }
+        }
+
         items(offsets) { offset ->
-            val date = LocalDate.now().plusDays(offset.toLong())
+            val date = today.plusDays(offset.toLong())
             val label = when (offset) {
                 0 -> "Today"
                 1 -> "Tomorrow"
                 else -> date.format(CHIP_DATE_FMT)
             }
-            val selected = offset == selectedDayOffset
+            val selected = date == selectedDate
             Surface(
-                onClick = { onSelectOffset(offset) },
+                onClick = { onSelectDate(date) },
                 color = if (selected) TextPrimary else CardGlassElevated,
                 shape = RoundedCornerShape(50),
                 border = BorderStroke(1.dp, if (selected) TextPrimary else CardBorderSubtle)

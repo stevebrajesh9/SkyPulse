@@ -793,6 +793,35 @@ class SkyPulseUnitTests {
     }
 
     @Test
+    fun flightArcGeometry_blueRemainingPathBendsNaturallyForLiveAndAnimatedArcs() {
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val sin = AirportDirectory.findByIata("SIN")!!
+        val now = Instant.parse("2026-12-18T07:00:00Z").toEpochMilli()
+        val flight = FlightFactory.create("SQ 509", blr, sin, LocalDate.of(2026, 12, 18), LocalTime.of(11, 50), LocalTime.of(19, 5))
+            .copy(
+                live = LiveFix(11.6, 83.4, 39000, 490, onGround = false, progressPercent = 18, atEpochMs = now),
+                progressPercent = 18
+            )
+
+        val liveArc = FlightArcGeometry.buildRouteArc(flight)
+        val remMid = liveArc.remaining[liveArc.remaining.size / 2]
+        val straightMidLat = (liveArc.aircraftPos.first + sin.lat) * 0.5
+        assertTrue(
+            "Expected curved blue remaining midpoint above straight chord (remMid=${remMid.first}, chord=$straightMidLat)",
+            abs(remMid.first - straightMidLat) > 0.25
+        )
+
+        // Animated intermediate frame must also keep the blue remaining path curved
+        val animArc = FlightArcGeometry.buildRouteArcThroughPosition(flight, 10.2, 86.0)
+        val animRemMid = animArc.remaining[animArc.remaining.size / 2]
+        val animChordMidLat = (10.2 + sin.lat) * 0.5
+        assertTrue(
+            "Expected animated remaining midpoint to bow naturally",
+            abs(animRemMid.first - animChordMidLat) > 0.20
+        )
+    }
+
+    @Test
     fun telemetryAndRepository_tracksAirLabsMonthlyQuotaAndResetsOnNewMonth() = runTest {
         var clockNow = Instant.parse("2026-12-18T10:00:00Z").toEpochMilli()
         val dir = tempFolder.newFolder("quota_repo")

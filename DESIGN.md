@@ -1,6 +1,6 @@
 # SkyPulse — Architecture, Design & System Structure
 
-**Version:** `3.0.0` (`versionCode = 6`)  
+**Version:** `3.1.2` (`versionCode = 9`)  
 **Platform:** Android (Kotlin `2.3.20`, Jetpack Compose BOM `2026.03.01`, Material 3, Gradle AGP `9.0.1`)  
 **Target Hardware:** Android 14+ (`minSdk = 34`, `targetSdk = 36`, `arm64-v8a`), with enhanced Android 16/17 Live Updates & Samsung Now Bar support  
 **Operating Cost:** **\$0/month** (100% free-tier APIs, open vector map tiles, and on-device ML Kit)
@@ -194,7 +194,7 @@ All flight times, durations, distances, and countdowns use **OpenType tabular nu
 
 ### 3.4 Screen Breakdown
 - **`FlightsScreen` & `FloatingStatusBanner`:**
-  - *Populated state:* Top bar (`SkyPulse` + device model + semi-transparent Settings Gear with `hasAvailableUpdate` badge dot), interactive `ActiveFlightBoardingCard` (amber gate pill, origin/destination local times, **2×4 flight details grid** including **Boarding Time** via `boardingTimeOverride` or derived `effectiveDeparture - 45m`, animated progress gradient, inbound/PNR row, `"Live tracking starts 3h before departure"` status + `Refresh` button), and horizontal trip carousel.
+  - *Populated state:* Permanent top status-bar fade gradient (matching `MapScreen`), `SkyPulse` title + device subtitle with Settings Gear aligned to the exact vertical center of `SkyPulse` (`hasAvailableUpdate` badge dot), interactive `ActiveFlightBoardingCard` (amber gate pill, origin/destination local times, **2×4 flight details grid** including **Boarding Time** via `boardingTimeOverride` or derived `effectiveDeparture - 45m`, animated progress gradient, inbound/PNR row, `"Live tracking starts 3h before departure"` status + `Refresh` button), and horizontal trip carousel.
   - *Empty state (Release default):* Single `EmptyFlightsGuidanceBanner` card. When no AirLabs key is configured, displays two concise items (1. add a free `airlabs.co` key in Settings, 2. tap Search to add a flight) paired with an up-right curved arrow toward the Settings gear and a down-right curved arrow toward the Search pill. When a key is present, shows only the Search guidance and bottom arrow.
   - *Top Floating Liquid Glass Status Banner (`FloatingStatusBanner` in `MainActivity`):* Displays transient notices, Undo delete actions, and a one-tap `"UPDATE"` action that opens Settings when a new OTA version is detected.
 - **`MapScreen` & `SkyPulseMapView`:**
@@ -213,7 +213,7 @@ All flight times, durations, distances, and countdowns use **OpenType tabular nu
     3. **Samsung One UI (Now Bar):** Shown conditionally on Samsung devices (`Build.MANUFACTURER == "samsung"`), using `canPostPromoted` as ground truth to avoid false-negatives across One UI variants.
     4. **Preferences & Live Preview:** `Metric Units (km)` toggle and compact `Now Bar / Live Test`, `Sim Live`, `Load Sample Flights` controls.
 - **`AddFlightSheet` (presented in `AppleSheetOverlay`):**
-  - Unified Flighty-inspired entry: live AirLabs lookup by **Flight Number** or **Route + Date** with 1-tap add, **Return Flight** shortcut, offline **Scan Boarding Pass / PDF**, and **Manual Entry** with live 7,913-airport autocomplete.
+  - Unified Flighty-inspired entry: live AirLabs lookup by **Flight Number** (contiguous `Today..+7d` date chips) or **Route + Date** (contiguous `Today..+7d` chips + full Material 3 `DatePickerDialog` for any booked date) with 1-tap add, **Return Flight** shortcut, offline **Scan Boarding Pass / PDF**, and **Manual Entry** with live 7,913-airport autocomplete.
 
 ---
 

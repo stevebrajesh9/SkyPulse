@@ -12,6 +12,15 @@ Newest entries are at the top. Format: **what changed** — *why*.
 
 ---
 
+## [3.1.2] – 2026-12-18
+
+### Curved Remaining Path, Flights Header Alignment & Full Route Date Picker
+- **Preserved natural great-circle + poleward aviation bow on the blue remaining path** (`FlightArcGeometry.kt`) — *replaced flat Euclidean Hermite chord tangents with a C1-continuous smoothstep offset blend anchored to the live/animated aircraft coordinate, so both the green flown trail and blue remaining trail curve organically with zero stiffness or angular kink.*
+- **Added top status-bar gradient & aligned header on Flights screen** (`FlightsScreen.kt`) — *matched `MapScreen`'s permanent top black fade gradient behind the status bar, raised the `SkyPulse` title slightly to sit at the same vertical level as `Global Flight Map`, and aligned the Settings gear icon's vertical center to the exact center of the `SkyPulse` title.*
+- **Fixed missing date chips & added full calendar picker in Find by Route & Date** (`AddFlightSheet.kt`) — *changed quick date chips from skipped offsets (`0, 1, 2, 3, 5, 7`) to contiguous daily chips (`0..7`, fixing missing dates like Dec 22 and Dec 24) and added a `Pick Date` Material 3 calendar `DatePickerDialog` in **Find by Route & Date** so flights booked on any future or past date can be searched and added.*
+
+---
+
 ## [3.0.1] – 2026-12-18
 
 ### Sim Live Map Fix

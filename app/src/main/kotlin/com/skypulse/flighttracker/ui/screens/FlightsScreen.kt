@@ -30,12 +30,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
@@ -140,6 +144,22 @@ fun FlightsScreen(
         val isCompact = maxWidth < 385.dp
         val sidePad = if (isCompact) 14.dp else 20.dp
         val mapWindowHeight = (maxHeight * 0.36f).coerceIn(200.dp, 340.dp)
+        val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+
+        // Permanent top status-bar fade gradient (matching MapScreen)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(statusBarTop + 26.dp)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to OledBlack,
+                        0.55f to OledBlack.copy(alpha = 0.80f),
+                        1.0f to Color.Transparent
+                    )
+                )
+        )
 
         // Smooth vertical fade from transparent upper map window into pure OLED black below
         Box(
@@ -165,14 +185,17 @@ fun FlightsScreen(
                 .padding(bottom = 112.dp)
         ) {
             // Top bar with SkyPulse title + semi-transparent Liquid Glass Settings Gear button
-            Row(
+            // Gear center aligns with the exact vertical center of the SkyPulse title
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = sidePad, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(start = sidePad, end = sidePad, top = 4.dp, bottom = 8.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
                         text = "SkyPulse",
                         fontSize = if (isCompact) 22.sp else 24.sp,
@@ -180,62 +203,62 @@ fun FlightsScreen(
                         color = TextPrimary,
                         letterSpacing = (-0.5).sp
                     )
-                    Text(
-                        text = if (activeLiveFlight != null) {
-                            val liveSurface = if (isSamsung && supportsPromoted) "LIVE IN NOW BAR" else "LIVE TRACKING"
-                            "$liveSurface • ${activeLiveFlight.flightNumber}"
-                        } else {
-                            "$deviceLabel • LIVE"
-                        },
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.sp,
-                        color = if (activeLiveFlight != null) EmeraldPulse else TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
 
-                Spacer(Modifier.width(10.dp))
-
-                val gearInteraction = remember { MutableInteractionSource() }
-                Box {
-                    Surface(
-                        onClick = onOpenSettings,
-                        interactionSource = gearInteraction,
-                        shape = CircleShape,
-                        color = Color.Transparent,
-                        border = BorderStroke(1.dp, glassBorder),
-                        shadowElevation = 6.dp,
-                        modifier = Modifier
-                            .size(42.dp)
-                            .bouncyPress(gearInteraction, pressedScale = 0.90f)
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
+                    val gearInteraction = remember { MutableInteractionSource() }
+                    Box {
+                        Surface(
+                            onClick = onOpenSettings,
+                            interactionSource = gearInteraction,
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            border = BorderStroke(1.dp, glassBorder),
+                            shadowElevation = 6.dp,
                             modifier = Modifier
-                                .fillMaxSize()
-                                .background(glassFill, CircleShape)
+                                .size(42.dp)
+                                .bouncyPress(gearInteraction, pressedScale = 0.90f)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = "Settings",
-                                tint = TextPrimary,
-                                modifier = Modifier.size(20.dp)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(glassFill, CircleShape)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = "Settings",
+                                    tint = TextPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        if (hasAvailableUpdate) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 2.dp, end = 2.dp)
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(EmeraldPulse)
                             )
                         }
                     }
-                    if (hasAvailableUpdate) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 2.dp, end = 2.dp)
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(EmeraldPulse)
-                        )
-                    }
                 }
+
+                Text(
+                    text = if (activeLiveFlight != null) {
+                        val liveSurface = if (isSamsung && supportsPromoted) "LIVE IN NOW BAR" else "LIVE TRACKING"
+                        "$liveSurface • ${activeLiveFlight.flightNumber}"
+                    } else {
+                        "$deviceLabel • LIVE"
+                    },
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.sp,
+                    color = if (activeLiveFlight != null) EmeraldPulse else TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.offset(y = (-6).dp)
+                )
             }
 
             // Open interactive window showing the live black MapLibre map (tap to expand full-screen)

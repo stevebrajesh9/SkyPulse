@@ -84,17 +84,35 @@ A typical 4–6 hour flight uses **~10–14 AirLabs requests** (~1% of the 1,000
 
 ---
 
-## Actionable, \$0/Month Takeaways for Future SkyPulse Updates
+## Future Releases & Planned Roadmap (`$0/month`)
 
-1. **Real Backdrop Blur (`Haze`):** Adding `dev.chrisbanes.haze` (Apache-2.0, \$0) to `AppleLiquidGlassBottomBar`, detached Search pill, `MapScreen` HUD, and `FloatingStatusBanner` to upgrade translucent fills to genuine live-map frosted glass refraction on API 34+.
-2. **Modular On-Device CSV Importers:** A pure Kotlin parser module mapping **Flighty**, **myFlightradar24**, and standard trip log `.csv` header schemas via `ActivityResultContracts.OpenDocument` (\$0/month, zero permissions, 100% offline).
-3. **Lightweight Vector Empty-State Animations:** Keep SkyPulse lean (avoid heavy MP4 onboarding videos or bulky PDFBox CMaps); prefer pure Compose Canvas / `graphics-shapes` vector motion.
-4. **Email Scanning Strategy (\$0/Month Friendly):** Rather than `gmail.readonly` OAuth (which requires CASA audits and paid backend hosting), support **Android Share Sheet (`ACTION_SEND`) for `.eml`/`.pdf`/confirmation text** completely on-device — zero OAuth, zero servers, \$0/month, maximum privacy.
-5. **Home Screen Widget (`Glance`):** `androidx.glance:glance-appwidget` (\$0) reading directly from `skypulse_flights_v2.json`.
-6. **Optional Calendar Write-Back:** Building on the offline `READ_CALENDAR` scanner, an opt-in **"Add to Calendar"** button using `Intent.ACTION_INSERT` (no `WRITE_CALENDAR` permission required).
-7. **Wear OS Companion App:** Explore a lightweight standalone Wear OS companion build sharing flight models and clock logic.
-8. **Multi-API-Key Rotation:** Optional multiple free-tier AirLabs keys with automatic quota-aware rotation.
-9. **Pluggable \$0 Multi-API Aviation Stack (Planned Blueprint):** Keyless-first 4-layer pipeline combining keyless live ADS-B (`adsb.lol`, `adsb.fi`, OpenSky), aircraft/route metadata (`ADSBdb`, `HexDB.io`), NOAA/FAA worldwide airport weather (`AviationWeather.gov`), and pluggable free-tier schedule/gate/delay providers (OAG, AirLabs, AeroDataBox, Aviationstack) to cut schedule-provider usage from ~10–14 to ~3–4 calls/flight. See `DESIGN.docx` for full specs.
+Items below are **planned blueprints (not yet implemented)** designed to keep SkyPulse completely free (`$0/month`), offline-capable, and privacy-first:
+
+### 1. Pluggable `$0` Multi-API Aviation Stack
+Refactor `FlightTelemetryService` into a keyless-first + pluggable BYOK 4-layer pipeline to cut schedule-provider usage from **~10–14 calls/flight** down to **~3–4 calls/flight**:
+
+- **Layer 1 — Keyless Live Airborne ADS-B:** Primary `adsb.lol` (`/v2/callsign`, `/reg`, `/hex`, 500 req/day/IP, ODbL 1.0), failover `adsb.fi` (`opendata.adsb.fi/api/`, 1 req/s personal/non-commercial), secondary `OpenSky Network` (400 credits/day anonymous; 4,000/day with optional free OAuth2), plus optional `FlyItalyADSB` (free key, 300k/mo + 7-day tracks) and `AvioADSB` (keyless 100/day, CC BY-NC 4.0, ACARS/ADS-C). Includes a bundled `assets/airlines.json` (~40 KB) for offline IATA → ICAO callsign translation and autonomous phase/ETA detection (`alt_baro > 0` → `IN_FLIGHT`, `remainingDistance / groundSpeed`, `"ground"` near destination → `LANDED`).
+- **Layer 2 — Keyless Route & Aircraft Metadata:** Primary `ADSBdb` (`/v0/callsign`, `/v0/aircraft`) for route, aircraft type, operator, and photo URL, with `adsb.lol` Routeset (`POST /api/0/routeset`) and `HexDB.io` fallbacks (no future timetables, gates, terminals, or delays).
+- **Layer 3 — Keyless Worldwide Airport Weather:** `AviationWeather.gov` (NOAA/FAA `/api/data/metar` & `/taf`, JSON, 100 req/min with custom `User-Agent`) for live origin/destination conditions.
+- **Layer 4 — Pluggable `$0` Schedule, Gate & Delay Pool (BYOK):** User-selectable priority/fallback across **OAG Flight Info API** (1,000 Flight Info + 1,000 Connections/mo, no credit card), **AirLabs v9** (1,000/mo, no credit card), **AeroDataBox** RapidAPI Basic (400 units/mo / 1,600 req cap, no credit card, ±365d, FIDS, attribution required), **Aviationstack** (100/mo, 1 req/60s backup), and optional **Lufthansa Open API** / **FlightAware AeroAPI Personal** (`$5/mo` credit, billing profile required).
+  - **Deprecation Note:** Do **not** integrate Amadeus Self-Service API (permanently shut down July 2026).
+- **Planned Interfaces & Multi-Key Storage:** `LiveAdsBProvider`, `MetadataProvider`, `WeatherProvider`, and `ScheduleProvider` with per-provider HTTP 429 cooldowns, Settings attribution strings, and a backwards-compatible encrypted multi-key map extension in `KeystoreSecretStore` (automatically migrating the existing AirLabs key).
+
+### 2. Wear OS Companion App (`$0/month`)
+- **Module Split:** Extract `model/` (`Flight`, `Airport`, `FlightClock`, `ThemeMode`) and `data/` (`FlightArcGeometry`, `FlightFactory`) into a pure Kotlin `:shared-core` module shared by `:app` and `:wear` (Wear OS 4+ / 5+).
+- **Watch Surfaces:** Jetpack Compose for Wear OS (`ScalingLazyColumn`, curved `TimeText`), glanceable **Wear OS Tile** (route, countdown, gate, delay badge), and **Watch Face Complications** (`SHORT_TEXT` / `RANGED_VALUE` flight progress).
+- **Zero-Cost Sync & Releases:** Sync `skypulse_flights_v2.json` phone-to-watch via `Wearable Data Layer API` (`DataClient`) — zero cloud servers and zero API keys required on the watch — shipped alongside the phone APK with an independent `versionCode` offset (`20000+`).
+
+### 3. Multi-API-Key Rotation
+- Optional support for multiple free-tier AirLabs keys with automatic quota-aware rotation.
+
+### 4. Security & Privacy Hardening
+- **In-App WebView Hygiene:** Automatically clear `CookieManager` cookies, `WebStorage`, and WebView cache immediately after capturing the AirLabs API key in `AirLabsOnboardingSheet` (currently the WebView is destroyed on dispose and excluded from cloud backups, but cookies/cache remain inside internal `app_webview/`).
+
+### 5. Lightweight Vector Motion
+- Keep animations lean using pure Compose Canvas / `graphics-shapes` vector motion rather than heavy MP4 assets or bulky PDFBox CMaps.
+
+> **Already Shipped (v4.1.x):** Real backdrop blur (`Haze 1.6.10` + MapLibre `TextureView`), modular offline CSV importer (`OpenDocument`), on-device `ACTION_SEND` email/PDF/image parsing, zero-permission `Intent.ACTION_INSERT` calendar write-back, and the Jetpack Glance Home Screen Widget (`1.1.1`) are already live in the current release. See [CHANGELOG.md](CHANGELOG.md) for details.
 
 ---
 

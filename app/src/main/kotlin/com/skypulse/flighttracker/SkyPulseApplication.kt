@@ -1,6 +1,7 @@
 package com.skypulse.flighttracker
 
 import android.app.Application
+import androidx.glance.appwidget.updateAll
 import com.skypulse.flighttracker.data.AirportDirectory
 import com.skypulse.flighttracker.data.FlightRepository
 import com.skypulse.flighttracker.data.FlightTelemetryService
@@ -8,6 +9,7 @@ import com.skypulse.flighttracker.data.KeystoreSecretStore
 import com.skypulse.flighttracker.data.WorldLandDirectory
 import com.skypulse.flighttracker.live.FlightLiveScheduler
 import com.skypulse.flighttracker.live.LiveFlightNotificationManager
+import com.skypulse.flighttracker.ui.widget.SkyPulseFlightWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -57,7 +59,7 @@ class SkyPulseApplication : Application() {
                 _ready.value = true
             }
 
-            // Keep the T-3h automatic Live Notification alarm in sync with saved flights
+            // Keep the T-3h automatic Live Notification alarm & Glance widget in sync with saved flights
             combine(repository.flights, repository.settings) { flights, settings -> flights to settings }
                 .collect { (flights, settings) ->
                     FlightLiveScheduler.syncSchedule(
@@ -65,6 +67,7 @@ class SkyPulseApplication : Application() {
                         flights = flights,
                         enabled = settings.autoSyncLiveNotification
                     )
+                    runCatching { SkyPulseFlightWidget().updateAll(this@SkyPulseApplication) }
                 }
         }
     }

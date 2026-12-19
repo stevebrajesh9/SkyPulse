@@ -283,56 +283,19 @@ fun AirLabsOnboardingSheet(
                 .background(colors.sheetBackground)
                 .navigationBarsPadding()
         ) {
-            // Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = when (step) {
-                            AuthStep.FORM -> "Connect AirLabs"
-                            AuthStep.CONFIRMATION -> "Verify Email"
-                            AuthStep.SUCCESS -> "Connected"
-                        },
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary,
-                        letterSpacing = (-0.5).sp
-                    )
-                    Text(
-                        text = "Free personal tier • 1,000 requests / month • \$0",
-                        fontSize = 12.sp,
-                        color = colors.textSecondary
-                    )
+            // Shared SheetHeader
+            SheetHeader(
+                title = when (step) {
+                    AuthStep.FORM -> "Connect AirLabs"
+                    AuthStep.CONFIRMATION -> "Verify Email"
+                    AuthStep.SUCCESS -> "Connected"
+                },
+                subtitle = "Free personal tier • 1,000 requests / month • \$0",
+                onClose = {
+                    onSkip()
+                    requestClose()
                 }
-                val closeInteraction = remember { MutableInteractionSource() }
-                Surface(
-                    onClick = {
-                        onSkip()
-                        requestClose()
-                    },
-                    interactionSource = closeInteraction,
-                    color = colors.cardElevated,
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, colors.cardBorder),
-                    modifier = Modifier
-                        .size(34.dp)
-                        .bouncyPress(closeInteraction, pressedScale = 0.90f)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close",
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
-                }
-            }
+            )
 
             if (isWorking || webProgress in 1..99) {
                 LinearProgressIndicator(
@@ -345,40 +308,19 @@ fun AirLabsOnboardingSheet(
                 )
             }
 
-            // Segmented tab selector (New Account | Existing User)
+            // Shared Segmented tab selector (New Account | Existing User)
             if (step == AuthStep.FORM && !showInlineWebView) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                        .background(colors.cardElevated, RoundedCornerShape(12.dp))
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    AuthTab.entries.forEach { tab ->
-                        val selected = tab == activeTab
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(if (selected) colors.inverseSurface else Color.Transparent)
-                                .clickable {
-                                    activeTabName = tab.name
-                                    errorMessage = null
-                                    statusMessage = null
-                                }
-                        ) {
-                            Text(
-                                text = tab.label,
-                                fontSize = 13.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) colors.inverseOnSurface else colors.textSecondary
-                            )
-                        }
-                    }
-                }
+                SegmentedPillSelector(
+                    items = AuthTab.entries,
+                    selected = activeTab,
+                    labelFor = { it.label },
+                    onSelect = { tab ->
+                        activeTabName = tab.name
+                        errorMessage = null
+                        statusMessage = null
+                    },
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                )
             }
 
             // Main content area: native form / confirmation / success + lazy embedded WebView
@@ -477,15 +419,7 @@ fun AirLabsOnboardingSheet(
                             .padding(horizontal = 20.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        val fieldColors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = colors.cyan,
-                            unfocusedBorderColor = colors.cardBorder,
-                            focusedContainerColor = colors.cardSurface,
-                            unfocusedContainerColor = colors.cardSurface,
-                            focusedTextColor = colors.textPrimary,
-                            unfocusedTextColor = colors.textPrimary,
-                            cursorColor = colors.cyan
-                        )
+                        val fieldColors = skyPulseTextFieldColors(focusedAccent = colors.cyan)
 
                         when (step) {
                             AuthStep.FORM -> {

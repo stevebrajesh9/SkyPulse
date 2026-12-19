@@ -101,6 +101,8 @@ import androidx.core.content.ContextCompat
 import com.skypulse.flighttracker.data.AirportDirectory
 import com.skypulse.flighttracker.data.CalendarDetectedFlight
 import com.skypulse.flighttracker.data.CalendarFlightScanner
+import com.skypulse.flighttracker.data.CsvFlightRow
+import com.skypulse.flighttracker.data.FlightCsvImporter
 import com.skypulse.flighttracker.data.FlightFactory
 import com.skypulse.flighttracker.data.FlightSearchCandidate
 import com.skypulse.flighttracker.model.Airport
@@ -158,6 +160,8 @@ fun AddFlightBottomSheet(
     onSelectSearchCandidate: (FlightSearchCandidate) -> Unit,
     onUploadTicketUri: (android.net.Uri) -> Unit,
     onImportCalendarFlights: (List<CalendarDetectedFlight>) -> Unit = {},
+    onImportCsvFlights: (List<CsvFlightRow>) -> Unit = {},
+    onParseBookingEmailText: (String) -> Boolean = { false },
     onOpenFractionChanged: (Float) -> Unit,
     onDismiss: () -> Unit,
     onAddManualFlight: (
@@ -240,80 +244,23 @@ fun AddFlightBottomSheet(
         onOpenFractionChanged = onOpenFractionChanged
     ) { requestClose ->
         val colors = SkyPulseTheme.colors
-        // Sticky Apple-style header with circular X button
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                if (mode != AddSheetMode.SEARCH) {
-                    Surface(
-                        onClick = {
-                            modeName = AddSheetMode.SEARCH.name
-                            onClearSearch()
-                        },
-                        color = colors.cardElevated,
-                        shape = CircleShape,
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back",
-                                tint = colors.textPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(10.dp))
+        // Shared Apple-style sticky header with optional Back + circular X button
+        SheetHeader(
+            title = when (mode) {
+                AddSheetMode.SEARCH -> "Add Flight"
+                AddSheetMode.ROUTE -> "Find by Route"
+                AddSheetMode.IMPORT_SYNC -> "Import & Sync"
+                AddSheetMode.MANUAL -> if (parsedTicket != null) "Review Ticket" else "Manual Entry"
+            },
+            subtitle = if (mode == AddSheetMode.SEARCH) "Enter airline, airport, or flight" else null,
+            onBack = if (mode != AddSheetMode.SEARCH) {
+                {
+                    modeName = AddSheetMode.SEARCH.name
+                    onClearSearch()
                 }
-                Column {
-                    Text(
-                        text = when (mode) {
-                            AddSheetMode.SEARCH -> "Add Flight"
-                            AddSheetMode.ROUTE -> "Find by Route"
-                            AddSheetMode.IMPORT_SYNC -> "Import & Sync"
-                            AddSheetMode.MANUAL -> if (parsedTicket != null) "Review Ticket" else "Manual Entry"
-                        },
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary,
-                        letterSpacing = (-0.5).sp
-                    )
-                    if (mode == AddSheetMode.SEARCH) {
-                        Text(
-                            text = "Enter airline, airport, or flight",
-                            fontSize = 13.sp,
-                            color = colors.textSecondary
-                        )
-                    }
-                }
-            }
-
-            val closeInteraction = remember { MutableInteractionSource() }
-            Surface(
-                onClick = requestClose,
-                interactionSource = closeInteraction,
-                color = colors.cardElevated,
-                shape = CircleShape,
-                border = BorderStroke(1.dp, colors.cardBorder),
-                modifier = Modifier
-                    .size(36.dp)
-                    .bouncyPress(closeInteraction, pressedScale = 0.90f)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close",
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
+            } else null,
+            onClose = requestClose
+        )
 
         // Body with top fade gradient under header
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -393,6 +340,13 @@ fun AddFlightBottomSheet(
                         onImportSelected = { items ->
                             onImportCalendarFlights(items)
                             requestClose()
+                        },
+                        onImportCsvSelected = { rows ->
+                            onImportCsvFlights(rows)
+                            requestClose()
+                        },
+                        onParseEmailText = { text ->
+                            onParseBookingEmailText(text)
                         }
                     )
 
@@ -690,7 +644,9 @@ private fun FlightySearchView(
 
 @Composable
 private fun ImportAndSyncView(
-    onImportSelected: (List<CalendarDetectedFlight>) -> Unit
+    onImportSelected: (List<CalendarDetectedFlight>) -> Unit,
+    onImportCsvSelected: (List<CsvFlightRow>) -> Unit,
+    onParseEmailText: (String) -> Boolean
 ) {
     val colors = SkyPulseTheme.colors
     val context = LocalContext.current
@@ -702,8 +658,30 @@ private fun ImportAndSyncView(
     var detectedFlights by remember { mutableStateOf<List<CalendarDetectedFlight>>(emptyList()) }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
 
-    var showEmailInfo by rememberSaveable { mutableStateOf(false) }
-    var showCsvInfo by rememberSaveable { mutableStateOf(false) }
+    var showEmailBox by rememberSaveable { mutableStateOf(false) }
+    var emailTextDraft by remember { mutableStateOf("") }
+    var emailError by remember { mutableStateOf<String?>(null) }
+
+    var csvRows by remember { mutableStateOf<List<CsvFlightRow>>(emptyList()) }
+    var csvSelectedRows by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var csvError by remember { mutableStateOf<String?>(null) }
+    var csvLoaded by remember { mutableStateOf(false) }
+
+    val csvPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val content = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            }.getOrDefault("")
+            val parsed = FlightCsvImporter.parseCsv(content)
+            csvRows = parsed
+            csvSelectedRows = parsed.map { it.rowIndex }.toSet()
+            csvLoaded = true
+            csvError = if (parsed.isEmpty()) "No valid flights found in that CSV file." else null
+        }
+    }
 
     fun runCalendarScan() {
         scope.launch {
@@ -905,10 +883,10 @@ private fun ImportAndSyncView(
             }
         }
 
-        // 2. Scan Email (Coming Soon stub — zero OAuth/Gmail SDKs)
+        // 2. Scan Email / Share Sheet Import (100% on-device, $0, zero OAuth)
         item {
             Surface(
-                onClick = { showEmailInfo = !showEmailInfo },
+                onClick = { showEmailBox = !showEmailBox },
                 color = colors.cardSurface,
                 shape = RoundedCornerShape(18.dp),
                 border = BorderStroke(1.dp, colors.cardBorder),
@@ -916,7 +894,7 @@ private fun ImportAndSyncView(
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -938,34 +916,50 @@ private fun ImportAndSyncView(
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Scan Email", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                            Text("Auto-detect flight booking confirmations", fontSize = 12.sp, color = colors.textSecondary)
+                            Text("Booking Email / Share Sheet", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                            Text("Share or paste confirmation text offline (\$0)", fontSize = 12.sp, color = colors.textSecondary)
                         }
-                        ComingSoonBadge()
                     }
-                    if (showEmailInfo) {
-                        Surface(
-                            color = colors.cardElevated,
+
+                    if (showEmailBox) {
+                        Text(
+                            text = "Tip: Share any booking email text, .eml, or PDF directly from your mail app to SkyPulse — processed 100% on-device with zero OAuth.",
+                            fontSize = 11.sp,
+                            color = colors.textSecondary,
+                            lineHeight = 16.sp
+                        )
+                        OutlinedTextField(
+                            value = emailTextDraft,
+                            onValueChange = { emailTextDraft = it; emailError = null },
+                            placeholder = { Text("Paste confirmation text (e.g. Flight SQ 509 BLR -> SIN, PNR...)", fontSize = 12.sp, color = colors.textMuted) },
+                            minLines = 3,
+                            maxLines = 5,
+                            colors = themedFieldColors(),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
+                        )
+                        if (emailError != null) {
+                            Text(emailError.orEmpty(), fontSize = 11.sp, color = colors.rose)
+                        }
+                        Button(
+                            onClick = {
+                                val ok = onParseEmailText(emailTextDraft)
+                                if (!ok) emailError = "No flight number or airport pair detected."
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.cyan, contentColor = Color.White),
+                            modifier = Modifier.fillMaxWidth().height(40.dp)
                         ) {
-                            Text(
-                                text = "Automatic booking email scanning is coming in a future SkyPulse update with strict on-device privacy. For now, use Calendar Sync or Scan Boarding Pass / PDF.",
-                                fontSize = 12.sp,
-                                color = colors.textSecondary,
-                                lineHeight = 17.sp,
-                                modifier = Modifier.padding(12.dp)
-                            )
+                            Text("Parse Email Text", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
         }
 
-        // 3. Import from Other Apps (.CSV) (Coming Soon modular stub)
+        // 3. Working On-Device CSV Importer (Flighty, myFlightradar24 & Generic Trip Logs)
         item {
             Surface(
-                onClick = { showCsvInfo = !showCsvInfo },
                 color = colors.cardSurface,
                 shape = RoundedCornerShape(18.dp),
                 border = BorderStroke(1.dp, colors.cardBorder),
@@ -996,65 +990,91 @@ private fun ImportAndSyncView(
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Import from Other Apps (.CSV)", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                            Text("Migrate your flight history in one tap", fontSize = 12.sp, color = colors.textSecondary)
+                            Text("Flighty, myFlightradar24 & standard trip logs", fontSize = 12.sp, color = colors.textSecondary)
                         }
-                        ComingSoonBadge()
                     }
 
-                    val csvApps = listOf(
-                        "Flighty" to "Flighty export (.csv)",
-                        "myFlightradar24" to "FR24 flight logbook (.csv)",
-                        "Generic Trip Log" to "Standard flight CSV (.csv)"
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        csvApps.forEach { (appName, desc) ->
+                    Button(
+                        onClick = {
+                            csvPicker.launch(arrayOf("text/csv", "text/comma-separated-values", "application/csv", "text/plain"))
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.violet, contentColor = Color.White),
+                        modifier = Modifier.fillMaxWidth().height(42.dp)
+                    ) {
+                        Text(
+                            text = if (csvLoaded) "Choose Another .CSV File" else "Select .CSV File",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    if (csvError != null) {
+                        Text(csvError.orEmpty(), fontSize = 12.sp, color = colors.amber)
+                    }
+
+                    if (csvRows.isNotEmpty()) {
+                        Text(
+                            text = "PREVIEW (${csvRows.size} FLIGHTS • ${csvRows.first().sourceFormat})",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp,
+                            color = colors.textMuted
+                        )
+                        csvRows.take(25).forEach { row ->
+                            val checked = row.rowIndex in csvSelectedRows
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(colors.cardElevated)
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                    .clickable {
+                                        csvSelectedRows = if (checked) csvSelectedRows - row.rowIndex else csvSelectedRows + row.rowIndex
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { isChecked ->
+                                        csvSelectedRows = if (isChecked) csvSelectedRows + row.rowIndex else csvSelectedRows - row.rowIndex
+                                    },
+                                    colors = CheckboxDefaults.colors(checkedColor = colors.violet, checkmarkColor = Color.White)
+                                )
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(appName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                                    Text(desc, fontSize = 11.sp, color = colors.textSecondary)
+                                    Text(
+                                        text = "${row.flightNumber} • ${row.origin.iata} → ${row.destination.iata}",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${row.date.format(CHIP_DATE_FMT)} • ${row.departureLocal.format(TIME_24_FMT)}",
+                                        fontSize = 11.sp,
+                                        color = colors.textSecondary
+                                    )
                                 }
-                                ComingSoonBadge()
                             }
                         }
-                    }
-
-                    if (showCsvInfo) {
-                        Text(
-                            text = "CSV importers for Flighty, myFlightradar24, and standard trip logs are planned for an upcoming release with zero cloud uploads.",
-                            fontSize = 12.sp,
-                            color = colors.textSecondary,
-                            lineHeight = 16.sp
-                        )
+                        if (csvRows.size > 25) {
+                            Text("Showing first 25 of ${csvRows.size} parsed rows; all selected will import.", fontSize = 11.sp, color = colors.textMuted)
+                        }
+                        val chosen = csvRows.filter { it.rowIndex in csvSelectedRows }
+                        Button(
+                            onClick = { onImportCsvSelected(chosen) },
+                            enabled = chosen.isNotEmpty(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.inverseSurface, contentColor = colors.inverseOnSurface),
+                            modifier = Modifier.fillMaxWidth().height(42.dp)
+                        ) {
+                            Text("Import Selected (${chosen.size})", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ComingSoonBadge() {
-    val colors = SkyPulseTheme.colors
-    Surface(
-        color = colors.amberDim,
-        shape = RoundedCornerShape(50),
-        border = BorderStroke(0.8.dp, colors.amber.copy(alpha = 0.45f))
-    ) {
-        Text(
-            text = "Coming Soon",
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (colors.isDark) colors.amber else colors.onAmber,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-        )
     }
 }
 
@@ -1716,13 +1736,4 @@ private fun ManualFlightFormView(
 }
 
 @Composable
-private fun themedFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = SkyPulseTheme.colors.textPrimary,
-    unfocusedBorderColor = SkyPulseTheme.colors.cardBorder,
-    focusedContainerColor = SkyPulseTheme.colors.cardSurface,
-    unfocusedContainerColor = SkyPulseTheme.colors.cardSurface,
-    focusedTextColor = SkyPulseTheme.colors.textPrimary,
-    unfocusedTextColor = SkyPulseTheme.colors.textPrimary,
-    focusedLabelColor = SkyPulseTheme.colors.textPrimary,
-    unfocusedLabelColor = SkyPulseTheme.colors.textSecondary
-)
+private fun themedFieldColors() = skyPulseTextFieldColors(focusedAccent = SkyPulseTheme.colors.textPrimary)

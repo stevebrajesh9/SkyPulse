@@ -44,9 +44,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.skypulse.flighttracker.model.Flight
+import com.skypulse.flighttracker.ui.components.LiquidGlassCircleButton
+import com.skypulse.flighttracker.ui.components.LiquidGlassSurface
+import com.skypulse.flighttracker.ui.components.TopStatusBarFade
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
+import dev.chrisbanes.haze.HazeState
 
 /**
  * Transparent Flighty-style HUD overlay sitting directly over the persistent MapLibre black map.
@@ -58,48 +62,31 @@ fun MapScreen(
     flights: List<Flight>,
     selectedFlight: Flight?,
     showAllRoutes: Boolean,
+    hazeState: HazeState? = null,
     onToggleShowAllRoutes: () -> Unit,
     onRecenter: () -> Unit,
     onSelectFlight: (String) -> Unit
 ) {
     val colors = SkyPulseTheme.colors
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val glassFill = remember(colors) { Brush.verticalGradient(listOf(colors.glassPillFillTop, colors.glassPillFillBottom)) }
-    val glassBorder = remember(colors) { Brush.verticalGradient(listOf(colors.glassPillBorderTop, colors.glassPillBorderBottom)) }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Permanent top status-bar fade gradient (Samsung Settings style)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(statusBarTop + 26.dp)
-                .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to colors.canvas,
-                        0.55f to colors.canvas.copy(alpha = 0.80f),
-                        1.0f to Color.Transparent
-                    )
-                )
-        )
+        // Shared permanent top status-bar fade gradient
+        TopStatusBarFade(modifier = Modifier.align(Alignment.TopCenter))
 
-        // Floating Semi-Transparent Liquid Glass Header
+        // Floating Liquid Glass Header (real Haze blur, zero Light Mode shadow artifacts)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            Surface(
-                color = Color.Transparent,
+            LiquidGlassSurface(
                 shape = RoundedCornerShape(22.dp),
-                border = BorderStroke(1.dp, glassBorder),
-                shadowElevation = 0.dp
+                hazeState = hazeState
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(glassFill, RoundedCornerShape(22.dp))
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -154,35 +141,19 @@ fun MapScreen(
             }
         }
 
-        // Recenter / Fit-to-Routes floating Liquid Glass pill
-        val recenterInteraction = remember { MutableInteractionSource() }
-        Surface(
+        // Recenter / Fit-to-Routes floating Liquid Glass pill (real Haze blur, zero shadow artifacts)
+        LiquidGlassCircleButton(
+            icon = Icons.Rounded.CenterFocusStrong,
+            contentDescription = "Fit routes to screen",
             onClick = onRecenter,
-            interactionSource = recenterInteraction,
-            color = Color.Transparent,
-            shape = CircleShape,
-            border = BorderStroke(1.dp, glassBorder),
-            shadowElevation = 0.dp,
+            size = 44.dp,
+            iconSize = 20.dp,
+            hazeState = hazeState,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
                 .padding(end = 18.dp, bottom = if (flights.isEmpty()) 96.dp else 166.dp)
-                .bouncyPress(recenterInteraction, pressedScale = 0.90f)
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .background(glassFill, CircleShape)
-                    .padding(12.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.CenterFocusStrong,
-                    contentDescription = "Fit routes to screen",
-                    tint = colors.textPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
+        )
 
         // Bottom flight route pills cleanly above the floating Liquid Glass nav bar
         if (flights.isNotEmpty()) {

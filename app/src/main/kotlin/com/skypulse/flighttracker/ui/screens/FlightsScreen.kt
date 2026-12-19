@@ -1,6 +1,8 @@
 package com.skypulse.flighttracker.ui.screens
 
+import android.content.Intent
 import android.os.Build
+import android.provider.CalendarContract
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -49,6 +51,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AirplanemodeActive
+import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.FlightLand
 import androidx.compose.material.icons.rounded.FlightTakeoff
 import androidx.compose.material.icons.rounded.Radar
@@ -72,6 +75,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -81,9 +85,12 @@ import androidx.compose.ui.unit.sp
 import com.skypulse.flighttracker.live.LiveFlightNotificationManager
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.FlightStatus
+import com.skypulse.flighttracker.ui.components.LiquidGlassCircleButton
+import com.skypulse.flighttracker.ui.components.TopStatusBarFade
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
+import dev.chrisbanes.haze.HazeState
 import java.util.Locale
 
 /**
@@ -100,6 +107,7 @@ fun FlightsScreen(
     isSyncingRadar: Boolean,
     hasAvailableUpdate: Boolean = false,
     hasApiKey: Boolean = true,
+    hazeState: HazeState? = null,
     onSelectFlight: (String) -> Unit,
     onExpandMap: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -110,8 +118,6 @@ fun FlightsScreen(
     val isSamsung = remember { LiveFlightNotificationManager.isSamsungDevice() }
     val supportsPromoted = remember { LiveFlightNotificationManager.supportsPromotedLiveUpdates() }
     val scrollState = rememberScrollState()
-    val glassFill = remember(colors) { Brush.verticalGradient(listOf(colors.glassPillFillTop, colors.glassPillFillBottom)) }
-    val glassBorder = remember(colors) { Brush.verticalGradient(listOf(colors.glassPillBorderTop, colors.glassPillBorderBottom)) }
 
     val livePulse = rememberInfiniteTransition(label = "live_dot")
     val liveDotAlpha by livePulse.animateFloat(
@@ -128,22 +134,9 @@ fun FlightsScreen(
         val isCompact = maxWidth < 385.dp
         val sidePad = if (isCompact) 14.dp else 20.dp
         val mapWindowHeight = (maxHeight * 0.36f).coerceIn(200.dp, 340.dp)
-        val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
-        // Permanent top status-bar fade gradient (matching MapScreen)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(statusBarTop + 26.dp)
-                .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to colors.canvas,
-                        0.55f to colors.canvas.copy(alpha = 0.80f),
-                        1.0f to Color.Transparent
-                    )
-                )
-        )
+        // Shared permanent top status-bar fade gradient
+        TopStatusBarFade(modifier = Modifier.align(Alignment.TopCenter))
 
         // Smooth vertical fade from transparent upper map window into theme canvas below
         Box(
@@ -202,33 +195,15 @@ fun FlightsScreen(
 
                 Spacer(Modifier.width(10.dp))
 
-                val gearInteraction = remember { MutableInteractionSource() }
                 Box {
-                    Surface(
+                    LiquidGlassCircleButton(
+                        icon = Icons.Rounded.Settings,
+                        contentDescription = "Settings",
                         onClick = onOpenSettings,
-                        interactionSource = gearInteraction,
-                        shape = CircleShape,
-                        color = Color.Transparent,
-                        border = BorderStroke(1.dp, glassBorder),
-                        shadowElevation = 0.dp,
-                        modifier = Modifier
-                            .size(42.dp)
-                            .bouncyPress(gearInteraction, pressedScale = 0.90f)
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(glassFill, CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = "Settings",
-                                tint = colors.textPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
+                        size = 42.dp,
+                        iconSize = 20.dp,
+                        hazeState = hazeState
+                    )
                     if (hasAvailableUpdate) {
                         Box(
                             modifier = Modifier
@@ -525,14 +500,28 @@ private fun EmptyFlightsGuidanceBanner(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(colors.cardElevated)
                 ) {
+                    Canvas(modifier = Modifier.size(44.dp)) {
+                        val arc = Path().apply {
+                            moveTo(size.width * 0.14f, size.height * 0.72f)
+                            quadraticTo(
+                                size.width * 0.48f, size.height * 0.18f,
+                                size.width * 0.86f, size.height * 0.34f
+                            )
+                        }
+                        drawPath(
+                            path = arc,
+                            color = colors.cyan.copy(alpha = 0.28f),
+                            style = Stroke(width = 2.5f, cap = StrokeCap.Round)
+                        )
+                    }
                     Icon(
                         imageVector = Icons.Rounded.AirplanemodeActive,
                         contentDescription = null,
-                        tint = colors.textPrimary.copy(alpha = 0.85f),
+                        tint = colors.textPrimary.copy(alpha = 0.88f),
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -967,27 +956,71 @@ private fun ActiveFlightBoardingCard(
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(8.dp))
-                val radarInteraction = remember { MutableInteractionSource() }
-                Surface(
-                    onClick = onSyncRadar,
-                    enabled = !isSyncingRadar,
-                    interactionSource = radarInteraction,
-                    color = colors.cardElevated,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, colors.cardBorder),
-                    modifier = Modifier.bouncyPress(radarInteraction, pressedScale = 0.94f)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                val context = LocalContext.current
+                val calInteraction = remember { MutableInteractionSource() }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // Opt-in Calendar write-back via ACTION_INSERT (zero WRITE_CALENDAR permission)
+                    Surface(
+                        onClick = {
+                            val title = "${flight.flightNumber} • ${flight.origin.iata} → ${flight.destination.iata}"
+                            val desc = buildString {
+                                append(flight.airlineName)
+                                if (flight.terminal.isNotBlank()) append("\nTerminal: ${flight.terminal}")
+                                if (flight.gate.isNotBlank()) append("\nGate: ${flight.gate}")
+                                if (flight.seat.isNotBlank()) append("\nSeat: ${flight.seat}")
+                                if (flight.bookingRef.isNotBlank()) append("\nPNR: ${flight.bookingRef}")
+                            }
+                            val insertIntent = Intent(Intent.ACTION_INSERT).apply {
+                                data = CalendarContract.Events.CONTENT_URI
+                                putExtra(CalendarContract.Events.TITLE, title)
+                                putExtra(CalendarContract.Events.DESCRIPTION, desc)
+                                putExtra(CalendarContract.Events.EVENT_LOCATION, "${flight.origin.name} (${flight.origin.iata})")
+                                putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, flight.departureEpochMs)
+                                putExtra(CalendarContract.EXTRA_EVENT_END_TIME, flight.arrivalEpochMs)
+                            }
+                            runCatching { context.startActivity(insertIntent) }
+                        },
+                        interactionSource = calInteraction,
+                        color = colors.cardElevated,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, colors.cardBorder),
+                        modifier = Modifier.bouncyPress(calInteraction, pressedScale = 0.94f)
                     ) {
-                        if (isSyncingRadar) {
-                            CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp, color = colors.textPrimary)
-                        } else {
-                            Icon(Icons.Rounded.Radar, contentDescription = "Refresh radar", tint = colors.textPrimary, modifier = Modifier.size(15.dp))
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.EventAvailable,
+                                contentDescription = "Add to Calendar",
+                                tint = colors.textPrimary,
+                                modifier = Modifier.size(15.dp)
+                            )
                         }
-                        Spacer(Modifier.width(5.dp))
-                        Text("Refresh", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                    }
+
+                    val radarInteraction = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = onSyncRadar,
+                        enabled = !isSyncingRadar,
+                        interactionSource = radarInteraction,
+                        color = colors.cardElevated,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, colors.cardBorder),
+                        modifier = Modifier.bouncyPress(radarInteraction, pressedScale = 0.94f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (isSyncingRadar) {
+                                CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp, color = colors.textPrimary)
+                            } else {
+                                Icon(Icons.Rounded.Radar, contentDescription = "Refresh radar", tint = colors.textPrimary, modifier = Modifier.size(15.dp))
+                            }
+                            Spacer(Modifier.width(5.dp))
+                            Text("Refresh", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                        }
                     }
                 }
             }

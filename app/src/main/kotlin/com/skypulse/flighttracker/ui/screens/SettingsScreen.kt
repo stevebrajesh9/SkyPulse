@@ -88,6 +88,9 @@ import com.skypulse.flighttracker.model.AppSettings
 import com.skypulse.flighttracker.model.DataProviderMode
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.ThemeMode
+import com.skypulse.flighttracker.ui.components.SegmentedPillSelector
+import com.skypulse.flighttracker.ui.components.SheetHeader
+import com.skypulse.flighttracker.ui.components.skyPulseTextFieldColors
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
@@ -171,48 +174,12 @@ fun SettingsScreen(
             .imePadding()
             .navigationBarsPadding()
     ) {
-        // Sticky header with dynamic device info + circular close button
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Settings",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.textPrimary,
-                    letterSpacing = (-0.5).sp
-                )
-                Text(
-                    text = "$deviceModel • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-                    fontSize = 11.sp,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (onClose != null) {
-                val closeInteraction = remember { MutableInteractionSource() }
-                Surface(
-                    onClick = onClose,
-                    interactionSource = closeInteraction,
-                    color = colors.cardElevated,
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, colors.cardBorder),
-                    modifier = Modifier
-                        .size(34.dp)
-                        .bouncyPress(closeInteraction, pressedScale = 0.90f)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close settings", tint = colors.textPrimary, modifier = Modifier.size(17.dp))
-                    }
-                }
-            }
-        }
+        // Shared sticky sheet header with dynamic device info + circular close button
+        SheetHeader(
+            title = "Settings",
+            subtitle = "$deviceModel • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+            onClose = onClose
+        )
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             Column(
@@ -324,15 +291,7 @@ fun SettingsScreen(
                             }
                         },
                         shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = colors.cyan,
-                            unfocusedBorderColor = colors.cardBorder,
-                            focusedContainerColor = colors.cardElevated,
-                            unfocusedContainerColor = colors.cardElevated,
-                            focusedTextColor = colors.textPrimary,
-                            unfocusedTextColor = colors.textPrimary,
-                            cursorColor = colors.cyan
-                        ),
+                        colors = skyPulseTextFieldColors(focusedAccent = colors.cyan),
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -677,13 +636,16 @@ fun SettingsScreen(
                 SettingsCard {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Appearance", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                        ThemeModeSegmentedSelector(
+                        SegmentedPillSelector(
+                            items = ThemeMode.entries,
                             selected = settings.themeMode,
+                            labelFor = { it.label },
                             onSelect = { mode ->
                                 if (mode != settings.themeMode) {
                                     onUpdateSettings(settings.copy(themeMode = mode))
                                 }
-                            }
+                            },
+                            height = 34.dp
                         )
                     }
 
@@ -842,52 +804,6 @@ fun SettingsScreen(
                         )
                     )
             )
-        }
-    }
-}
-
-@Composable
-private fun ThemeModeSegmentedSelector(
-    selected: ThemeMode,
-    onSelect: (ThemeMode) -> Unit
-) {
-    val colors = SkyPulseTheme.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.cardElevated, RoundedCornerShape(12.dp))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        ThemeMode.entries.forEach { mode ->
-            val isSelected = mode == selected
-            val bg by animateColorAsState(
-                targetValue = if (isSelected) colors.inverseSurface else Color.Transparent,
-                animationSpec = SkyPulseMotion.effectSpring(),
-                label = "theme_seg_bg_${mode.name}"
-            )
-            val fg by animateColorAsState(
-                targetValue = if (isSelected) colors.inverseOnSurface else colors.textSecondary,
-                animationSpec = SkyPulseMotion.effectSpring(),
-                label = "theme_seg_fg_${mode.name}"
-            )
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(34.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(bg)
-                    .clickable { onSelect(mode) }
-            ) {
-                Text(
-                    text = mode.label,
-                    fontSize = 12.sp,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = fg,
-                    maxLines = 1
-                )
-            }
         }
     }
 }

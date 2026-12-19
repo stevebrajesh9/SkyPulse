@@ -37,8 +37,8 @@ android {
     // compileSdk/targetSdk stay at 36; Android 17 runs API-36 packages unchanged.
     minSdk = 34
     targetSdk = 36
-    versionCode = 11
-    versionName = "4.0.0"
+    versionCode = 12
+    versionName = "4.1.0"
     buildConfigField("String", "DEFAULT_AIRLABS_API_KEY", "\"\"")
     buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
 
@@ -141,8 +141,15 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.okhttp)
 
-  // Real Black Vector Map (MapLibre Native Android — $0, no API key / no billing card)
+  // Real Black/Light Vector Map (MapLibre Native Android — $0, no API key / no billing card)
   implementation(libs.maplibre.android)
+
+  // Real backdrop frosted glass blur (Apache-2.0, $0)
+  implementation(libs.haze)
+
+  // Home screen flight widget ($0)
+  implementation(libs.androidx.glance.appwidget)
+  implementation(libs.androidx.glance.material3)
 
   // On-device Ticket OCR & Boarding Pass Barcode Scanning (IATA BCBP)
   implementation(libs.mlkit.text.recognition)

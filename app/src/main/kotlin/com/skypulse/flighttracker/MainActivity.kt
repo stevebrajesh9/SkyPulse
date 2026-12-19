@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -109,6 +111,8 @@ import com.skypulse.flighttracker.ui.StatusBanner
 import com.skypulse.flighttracker.ui.components.AddFlightBottomSheet
 import com.skypulse.flighttracker.ui.components.AirLabsOnboardingSheet
 import com.skypulse.flighttracker.ui.components.AppleSheetOverlay
+import com.skypulse.flighttracker.ui.components.LiquidGlassCircleButton
+import com.skypulse.flighttracker.ui.components.LiquidGlassSurface
 import com.skypulse.flighttracker.ui.components.SkyPulseMapView
 import com.skypulse.flighttracker.ui.screens.FlightsScreen
 import com.skypulse.flighttracker.ui.screens.MapScreen
@@ -117,6 +121,9 @@ import com.skypulse.flighttracker.ui.screens.SettingsScreen
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -132,6 +139,8 @@ class MainActivity : ComponentActivity() {
 
     private val vm: SkyPulseViewModel by viewModels()
 
+    private val pendingSharedSheetOpen = mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
@@ -141,7 +150,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
         )
-        handleNotificationIntent(intent)
+        handleIncomingIntent(intent)
         setContent {
             val settings by vm.settings.collectAsState()
             SkyPulseTheme(themeMode = settings.themeMode) {
@@ -152,7 +161,11 @@ class MainActivity : ComponentActivity() {
                     controller.isAppearanceLightStatusBars = !isDark
                     controller.isAppearanceLightNavigationBars = !isDark
                 }
-                SkyPulseApp(vm)
+                SkyPulseApp(
+                    vm = vm,
+                    openSharedSheetRequest = pendingSharedSheetOpen.value,
+                    onConsumeSharedSheetRequest = { pendingSharedSheetOpen.value = false }
+                )
             }
         }
     }
@@ -160,11 +173,32 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleNotificationIntent(intent)
+        handleIncomingIntent(intent)
     }
 
-    private fun handleNotificationIntent(intent: Intent?) {
-        val flightId = intent?.getStringExtra(EXTRA_FLIGHT_ID) ?: return
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.action == Intent.ACTION_SEND) {
+            val streamUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+            when {
+                streamUri != null -> {
+                    vm.scanUploadedTicket(streamUri)
+                    pendingSharedSheetOpen.value = true
+                }
+                !sharedText.isNullOrBlank() -> {
+                    vm.parseBookingEmailText(sharedText)
+                    pendingSharedSheetOpen.value = true
+                }
+            }
+            return
+        }
+        val flightId = intent.getStringExtra(EXTRA_FLIGHT_ID) ?: return
         vm.selectFlight(flightId)
     }
 
@@ -174,9 +208,14 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun SkyPulseApp(vm: SkyPulseViewModel) {
+fun SkyPulseApp(
+    vm: SkyPulseViewModel,
+    openSharedSheetRequest: Boolean = false,
+    onConsumeSharedSheetRequest: () -> Unit = {}
+) {
     val colors = SkyPulseTheme.colors
     val context = LocalContext.current
+    val mapHazeState = rememberHazeState()
     val appReady by vm.appReady.collectAsState()
     val flights by vm.flights.collectAsState()
     val selectedFlight by vm.selectedFlight.collectAsState()
@@ -216,6 +255,13 @@ fun SkyPulseApp(vm: SkyPulseViewModel) {
             if (AirLabsOnboardingLogic.shouldAutoShowOnboarding(settings.apiKey, settings.onboardingDismissed)) {
                 showOnboardingSheet = true
             }
+        }
+    }
+
+    LaunchedEffect(openSharedSheetRequest) {
+        if (openSharedSheetRequest) {
+            showSearchSheet = true
+            onConsumeSharedSheetRequest()
         }
     }
 
@@ -276,7 +322,7 @@ fun SkyPulseApp(vm: SkyPulseViewModel) {
                     shape = RoundedCornerShape((24f * activeSheetFraction).dp)
                 }
         ) {
-            // Persistent vector MapLibre map underneath Flights & Map tabs.
+            // Persistent vector MapLibre map (TextureView mode) tagged as Haze backdrop source.
             SkyPulseMapView(
                 flights = flights,
                 focusedFlight = selectedFlight,
@@ -289,7 +335,9 @@ fun SkyPulseApp(vm: SkyPulseViewModel) {
                 onMapTap = if (currentTab == SkyPulseTab.FLIGHTS) {
                     { currentTabName = SkyPulseTab.MAP.name }
                 } else null,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(state = mapHazeState)
             )
 
             // Tab 1: Flights foreground card & carousel (glides smoothly down when switching to Map)
@@ -308,6 +356,7 @@ fun SkyPulseApp(vm: SkyPulseViewModel) {
                     hasAvailableUpdate = updateState is AppUpdateState.Available ||
                         updateState is AppUpdateState.ReadyToInstall,
                     hasApiKey = settings.apiKey.isNotBlank(),
+                    hazeState = mapHazeState,
                     onSelectFlight = vm::selectFlight,
                     onExpandMap = { currentTabName = SkyPulseTab.MAP.name },
                     onOpenSettings = { showSettingsSheet = true },
@@ -327,6 +376,7 @@ fun SkyPulseApp(vm: SkyPulseViewModel) {
                     flights = flights,
                     selectedFlight = selectedFlight,
                     showAllRoutes = mapShowAllRoutes,
+                    hazeState = mapHazeState,
                     onToggleShowAllRoutes = {
                         mapShowAllRoutes = !mapShowAllRoutes
                         mapCameraResetKey++
@@ -379,6 +429,7 @@ fun SkyPulseApp(vm: SkyPulseViewModel) {
             // iOS 26 / 27 Slide-to-Select Liquid Glass Pill + Separate Circular Search Pill
             AppleLiquidGlassBottomBar(
                 currentTab = currentTab,
+                hazeState = mapHazeState,
                 onSelectTab = { currentTabName = it.name },
                 onOpenSearch = {
                     vm.clearParsedTicket()
@@ -395,6 +446,7 @@ fun SkyPulseApp(vm: SkyPulseViewModel) {
         // Top Floating Liquid Glass Status Banner
         FloatingStatusBanner(
             statusBanner = statusBanner,
+            hazeState = mapHazeState,
             onUndoDelete = vm::undoDeleteFlight,
             onOpenSettings = {
                 vm.dismissBanner()
@@ -429,6 +481,11 @@ fun SkyPulseApp(vm: SkyPulseViewModel) {
                 vm.importCalendarFlights(items)
                 currentTabName = SkyPulseTab.FLIGHTS.name
             },
+            onImportCsvFlights = { rows ->
+                vm.importCsvFlights(rows)
+                currentTabName = SkyPulseTab.FLIGHTS.name
+            },
+            onParseBookingEmailText = vm::parseBookingEmailText,
             onOpenFractionChanged = { searchSheetFraction = it },
             onDismiss = { showSearchSheet = false },
             onAddManualFlight = { num, orig, dest, date, dep, arr, term, gate, seat, pnr, pax, src, pin, boarding ->
@@ -571,6 +628,7 @@ private fun ColdStartTakeoffOverlay(
 @Composable
 private fun AppleLiquidGlassBottomBar(
     currentTab: SkyPulseTab,
+    hazeState: HazeState,
     onSelectTab: (SkyPulseTab) -> Unit,
     onOpenSearch: () -> Unit,
     modifier: Modifier = Modifier
@@ -582,20 +640,16 @@ private fun AppleLiquidGlassBottomBar(
     val compactLabelStyle = remember {
         TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
     }
-    val glassFill = remember(colors) { Brush.verticalGradient(listOf(colors.glassPillFillTop, colors.glassPillFillBottom)) }
-    val glassBorder = remember(colors) { Brush.verticalGradient(listOf(colors.glassPillBorderTop, colors.glassPillBorderBottom)) }
 
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left: 3-Tab Slide-to-Select Semi-Transparent Apple Liquid Glass Pill
-        Surface(
-            color = Color.Transparent,
+        // Left: 3-Tab Slide-to-Select Liquid Glass Pill (real Haze blur, zero shadow artifacts)
+        LiquidGlassSurface(
             shape = RoundedCornerShape(50),
-            border = BorderStroke(1.dp, glassBorder),
-            shadowElevation = 0.dp,
+            hazeState = hazeState,
             modifier = Modifier
                 .weight(1f)
                 .height(62.dp)
@@ -603,7 +657,6 @@ private fun AppleLiquidGlassBottomBar(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(glassFill, RoundedCornerShape(50))
                     .padding(horizontal = 5.dp, vertical = 5.dp)
             ) {
                 val slotWidthDp = maxWidth / tabs.size
@@ -747,36 +800,18 @@ private fun AppleLiquidGlassBottomBar(
             }
         }
 
-        // Right: Separated Semi-Transparent Circular Liquid Glass Search Pill
-        val searchInteraction = remember { MutableInteractionSource() }
-        Surface(
+        // Right: Separated Circular Liquid Glass Search Pill (real Haze blur, zero shadow artifacts)
+        LiquidGlassCircleButton(
+            icon = Icons.Rounded.Search,
+            contentDescription = "Search or add flight",
+            size = 62.dp,
+            iconSize = 25.dp,
+            hazeState = hazeState,
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onOpenSearch()
-            },
-            interactionSource = searchInteraction,
-            color = Color.Transparent,
-            shape = CircleShape,
-            border = BorderStroke(1.dp, glassBorder),
-            shadowElevation = 0.dp,
-            modifier = Modifier
-                .size(62.dp)
-                .bouncyPress(searchInteraction, pressedScale = 0.90f)
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(glassFill, CircleShape)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = "Search or add flight",
-                    tint = colors.textPrimary,
-                    modifier = Modifier.size(25.dp)
-                )
             }
-        }
+        )
     }
 }
 
@@ -788,6 +823,7 @@ private fun AppleLiquidGlassBottomBar(
 @Composable
 private fun FloatingStatusBanner(
     statusBanner: StatusBanner?,
+    hazeState: HazeState,
     onUndoDelete: () -> Unit,
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit,
@@ -799,9 +835,6 @@ private fun FloatingStatusBanner(
         if (statusBanner != null) lastNonNullBanner = statusBanner
     }
     val displayBanner = statusBanner ?: lastNonNullBanner
-
-    val glassFill = remember(colors) { Brush.verticalGradient(listOf(colors.glassPillFillTop, colors.glassPillFillBottom)) }
-    val glassBorder = remember(colors) { Brush.verticalGradient(listOf(colors.glassPillBorderTop, colors.glassPillBorderBottom)) }
     val bannerShape = RoundedCornerShape(26.dp)
 
     AnimatedVisibility(
@@ -814,11 +847,9 @@ private fun FloatingStatusBanner(
             fadeOut(SkyPulseMotion.bannerFadeTween()),
         modifier = modifier
     ) {
-        Surface(
-            color = Color.Transparent,
+        LiquidGlassSurface(
             shape = bannerShape,
-            border = BorderStroke(1.dp, glassBorder),
-            shadowElevation = 0.dp,
+            hazeState = hazeState,
             modifier = Modifier
                 .animateContentSize(animationSpec = SkyPulseMotion.gentleSpring())
                 .pointerInput(Unit) {
@@ -838,9 +869,7 @@ private fun FloatingStatusBanner(
                 )
         ) {
             Box(
-                modifier = Modifier
-                    .background(glassFill, bannerShape)
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 AnimatedContent(
                     targetState = displayBanner,

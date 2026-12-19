@@ -10,7 +10,9 @@ import com.skypulse.flighttracker.SkyPulseApplication
 import com.skypulse.flighttracker.data.AppUpdateManager
 import com.skypulse.flighttracker.data.AppUpdateState
 import com.skypulse.flighttracker.data.CalendarDetectedFlight
+import com.skypulse.flighttracker.data.CsvFlightRow
 import com.skypulse.flighttracker.data.FlightFactory
+import com.skypulse.flighttracker.ticket.TicketTextExtractor
 import com.skypulse.flighttracker.data.FlightRepository
 import com.skypulse.flighttracker.data.FlightSearchCandidate
 import com.skypulse.flighttracker.data.UpdateManifest
@@ -506,6 +508,56 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
                 else "Imported ${valid.size} flights from Calendar"
             )
         }
+    }
+
+    /** Imports parsed CSV flight rows into the repository. */
+    fun importCsvFlights(rows: List<CsvFlightRow>) {
+        if (rows.isEmpty()) return
+        viewModelScope.launch {
+            app.awaitReady()
+            var firstId: String? = null
+            for (row in rows) {
+                val created = FlightFactory.create(
+                    flightNumber = row.flightNumber,
+                    origin = row.origin,
+                    destination = row.destination,
+                    date = row.date,
+                    departureLocal = row.departureLocal,
+                    arrivalLocal = row.arrivalLocal,
+                    terminal = row.terminal,
+                    gate = row.gate,
+                    seat = row.seat,
+                    bookingRef = row.bookingRef,
+                    passengerName = "",
+                    sourceNote = row.sourceFormat,
+                    aircraftType = row.aircraftType
+                )
+                repository.addFlight(created)
+                if (firstId == null) firstId = created.id
+            }
+            firstId?.let { _selectedFlightId.value = it }
+            postBanner(
+                if (rows.size == 1) "Imported 1 flight from CSV"
+                else "Imported ${rows.size} flights from CSV"
+            )
+        }
+    }
+
+    /** Parses shared or pasted confirmation email text 100% on-device into ticket review mode. */
+    fun parseBookingEmailText(rawText: String): Boolean {
+        val trimmed = rawText.trim()
+        if (trimmed.isBlank()) {
+            _ticketError.value = "Paste booking confirmation email text first."
+            return false
+        }
+        val parsed = TicketTextExtractor.extractFromOcrText(trimmed)
+        if (parsed.flightNumber == null && (parsed.originIata == null || parsed.destinationIata == null)) {
+            _ticketError.value = "Could not detect a flight number or airport pair in that text."
+            return false
+        }
+        _ticketError.value = null
+        _parsedTicket.value = parsed.copy(parsedFromBarcode = false)
+        return true
     }
 
     fun resetDemoFlights() {

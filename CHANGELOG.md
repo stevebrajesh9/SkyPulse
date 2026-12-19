@@ -12,6 +12,19 @@ Newest entries are at the top. Format: **what changed** — *why*.
 
 ---
 
+## [4.1.0] – 2026-12-19
+
+### Code Reuse Refactor, Real Haze Blur, Working CSV & Share Sheet Import, Calendar Write-Back, Glance Widget & Wear OS Blueprint
+- **Shared reusable UI kit & code audit** (`SkyPulseUiKit.kt`, `MainActivity.kt`, `FlightsScreen.kt`, `MapScreen.kt`, `SettingsScreen.kt`, `AddFlightSheet.kt`, `AirLabsOnboardingSheet.kt`) — *consolidated duplicated `SheetHeader`, `SegmentedPillSelector`, `TopStatusBarFade`, `LiquidGlassSurface`, `LiquidGlassCircleButton`, and `skyPulseTextFieldColors()` into one shared module.*
+- **Real backdrop blur (`Haze 1.6.10`) & MapLibre `TextureView` mode** (`SkyPulseMapView.kt`, `SkyPulseUiKit.kt`, `MainActivity.kt`) — *enabled `textureMode(true)` so MapLibre composites cleanly with live frosted glass refraction (`Haze`) and smooth `AppleSheetOverlay` rounded-corner scale-down with zero artifacts.*
+- **Working modular on-device CSV importer** (`FlightCsvImporter.kt`, `AddFlightSheet.kt`, `SkyPulseViewModel.kt`) — *pure Kotlin RFC-4180 CSV parser supporting **Flighty**, **myFlightradar24**, and standard trip log exports via `OpenDocument` with preview checkboxes and 1-tap import.*
+- **On-device Share Sheet & pasted email booking import (`ACTION_SEND`, \$0/month)** (`AndroidManifest.xml`, `MainActivity.kt`, `AddFlightSheet.kt`, `SkyPulseViewModel.kt`) — *share any confirmation email text, `.eml`, PDF, or image directly to SkyPulse or paste text inline inside **Import & Sync** with zero OAuth or servers.*
+- **Opt-in Calendar write-back (`Intent.ACTION_INSERT`)** (`FlightsScreen.kt`) — *compact Add to Calendar button on the boarding card requiring zero `WRITE_CALENDAR` permission.*
+- **Jetpack Glance Home Screen Widget (`1.1.1`)** (`SkyPulseFlightWidget.kt`, `skypulse_widget_info.xml`, `SkyPulseApplication.kt`) — *reads directly from `skypulse_flights_v2.json` and refreshes automatically when flights change.*
+- **Lightweight empty-state vector motif & Wear OS companion blueprint** (`FlightsScreen.kt`, `DESIGN.docx`) — *added subtle Canvas arc flourish in `EmptyFlightsGuidanceBanner` and documented the standalone Wear OS architecture blueprint in `DESIGN.docx`.*
+
+---
+
 ## [4.0.0] – 2026-12-19
 
 ### Full Light & Dark Mode, Takeoff Logo, Cold-Start Animation, Import & Sync & In-App AirLabs Auth

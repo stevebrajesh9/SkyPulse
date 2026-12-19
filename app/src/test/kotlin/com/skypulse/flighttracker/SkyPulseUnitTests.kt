@@ -6,6 +6,7 @@ import com.skypulse.flighttracker.data.AirportDirectory
 import com.skypulse.flighttracker.data.AppUpdateManager
 import com.skypulse.flighttracker.data.CalendarFlightScanner
 import com.skypulse.flighttracker.data.FlightArcGeometry
+import com.skypulse.flighttracker.data.FlightCsvImporter
 import com.skypulse.flighttracker.data.FlightFactory
 import com.skypulse.flighttracker.data.FlightRepository
 import com.skypulse.flighttracker.data.FlightTelemetryService
@@ -1072,5 +1073,59 @@ class SkyPulseUnitTests {
                 endEpochMs = start + 90 * 60_000L
             )
         )
+    }
+
+    // ------------------------------------------------------------------ Modular CSV Importer
+
+    @Test
+    fun flightCsvImporter_parsesFlightyMyFr24QuotedCommasAndSkipsInvalidRows() {
+        val flightyCsv = """
+            Date,Airline,Flight,From,To,Departure,Arrival,Dep Terminal,Dep Gate,Seat,PNR
+            2026-12-20,SQ,509,BLR,SIN,11:50,19:05,T2,B14,14A,AB12CD
+            2026-12-21,BA,"117","London (LHR)","New York, JFK",09:00,12:00,T5,B36,12K,XYZ987
+            bad-date,XX,999,ZZZ,BLR,10:00,12:00,,,,,
+            2026-12-22,SQ,509,SIN,SIN,10:00,12:00,,,,,
+        """.trimIndent()
+
+        val flightyRows = FlightCsvImporter.parseCsv(flightyCsv)
+        assertEquals(2, flightyRows.size)
+        assertEquals("Flighty CSV", flightyRows[0].sourceFormat)
+        assertEquals("SQ 509", flightyRows[0].flightNumber)
+        assertEquals("BLR", flightyRows[0].origin.iata)
+        assertEquals("SIN", flightyRows[0].destination.iata)
+        assertEquals("B14", flightyRows[0].gate)
+        assertEquals("AB12CD", flightyRows[0].bookingRef)
+        assertEquals("BA 117", flightyRows[1].flightNumber)
+        assertEquals("LHR", flightyRows[1].origin.iata)
+        assertEquals("JFK", flightyRows[1].destination.iata)
+
+        val fr24Csv = """
+            Date,Flight number,From,To,Dep time,Arr time,Airline,Aircraft,Registration,Seat number
+            18/12/2026,6E1457,BLR,DEL,07:15,10:00,IndiGo,A320neo,VT-XYZ,22C
+        """.trimIndent()
+        val fr24Rows = FlightCsvImporter.parseCsv(fr24Csv)
+        assertEquals(1, fr24Rows.size)
+        assertEquals("myFlightradar24 CSV", fr24Rows[0].sourceFormat)
+        assertEquals("6E 1457", fr24Rows[0].flightNumber)
+        assertEquals("DEL", fr24Rows[0].destination.iata)
+        assertEquals("22C", fr24Rows[0].seat)
+
+        assertTrue(FlightCsvImporter.parseCsv("").isEmpty())
+        assertTrue(FlightCsvImporter.parseCsv("Header1,Header2\n1,2").isEmpty())
+    }
+
+    @Test
+    fun bookingEmailTextParser_extractsFlightRouteAndPnrOffline() {
+        val sampleEmail = """
+            Booking Confirmation: SGP42K
+            Your upcoming flight SQ 509 from BLR to SIN
+            Date: 24 Dec 2026
+            Seat: 18A
+        """.trimIndent()
+        val parsed = TicketTextExtractor.extractFromOcrText(sampleEmail)
+        assertEquals("SQ 509", parsed.flightNumber)
+        assertEquals("BLR", parsed.originIata)
+        assertEquals("SIN", parsed.destinationIata)
+        assertEquals("18A", parsed.seat)
     }
 }

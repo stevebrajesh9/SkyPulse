@@ -81,24 +81,8 @@ import androidx.compose.ui.unit.sp
 import com.skypulse.flighttracker.live.LiveFlightNotificationManager
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.FlightStatus
-import com.skypulse.flighttracker.ui.theme.AmberDelay
-import com.skypulse.flighttracker.ui.theme.CardBorderSubtle
-import com.skypulse.flighttracker.ui.theme.CardGlassDark
-import com.skypulse.flighttracker.ui.theme.CardGlassElevated
-import com.skypulse.flighttracker.ui.theme.CyanRadar
-import com.skypulse.flighttracker.ui.theme.EmeraldDim
-import com.skypulse.flighttracker.ui.theme.EmeraldPulse
-import com.skypulse.flighttracker.ui.theme.GlassPillBorder
-import com.skypulse.flighttracker.ui.theme.GlassPillBorderBottom
-import com.skypulse.flighttracker.ui.theme.GlassPillFillBottom
-import com.skypulse.flighttracker.ui.theme.GlassPillFillTop
-import com.skypulse.flighttracker.ui.theme.OledBlack
-import com.skypulse.flighttracker.ui.theme.RoseAlert
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
-import com.skypulse.flighttracker.ui.theme.TextMuted
-import com.skypulse.flighttracker.ui.theme.TextPrimary
-import com.skypulse.flighttracker.ui.theme.TextSecondary
-import com.skypulse.flighttracker.ui.theme.VioletApproach
+import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
 import java.util.Locale
 
@@ -121,12 +105,13 @@ fun FlightsScreen(
     onOpenSettings: () -> Unit,
     onSyncRadar: () -> Unit
 ) {
+    val colors = SkyPulseTheme.colors
     val deviceLabel = Build.MODEL.ifBlank { "ANDROID" }.uppercase(Locale.ROOT)
     val isSamsung = remember { LiveFlightNotificationManager.isSamsungDevice() }
     val supportsPromoted = remember { LiveFlightNotificationManager.supportsPromotedLiveUpdates() }
     val scrollState = rememberScrollState()
-    val glassFill = remember { Brush.verticalGradient(listOf(GlassPillFillTop, GlassPillFillBottom)) }
-    val glassBorder = remember { Brush.verticalGradient(listOf(GlassPillBorder, GlassPillBorderBottom)) }
+    val glassFill = remember(colors) { Brush.verticalGradient(listOf(colors.glassPillFillTop, colors.glassPillFillBottom)) }
+    val glassBorder = remember(colors) { Brush.verticalGradient(listOf(colors.glassPillBorderTop, colors.glassPillBorderBottom)) }
 
     val livePulse = rememberInfiniteTransition(label = "live_dot")
     val liveDotAlpha by livePulse.animateFloat(
@@ -153,14 +138,14 @@ fun FlightsScreen(
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
-                        0.0f to OledBlack,
-                        0.55f to OledBlack.copy(alpha = 0.80f),
+                        0.0f to colors.canvas,
+                        0.55f to colors.canvas.copy(alpha = 0.80f),
                         1.0f to Color.Transparent
                     )
                 )
         )
 
-        // Smooth vertical fade from transparent upper map window into pure OLED black below
+        // Smooth vertical fade from transparent upper map window into theme canvas below
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -168,9 +153,9 @@ fun FlightsScreen(
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.18f to OledBlack.copy(alpha = 0.88f),
-                        0.32f to OledBlack,
-                        1.0f to OledBlack
+                        0.18f to colors.canvas.copy(alpha = 0.88f),
+                        0.32f to colors.canvas,
+                        1.0f to colors.canvas
                     )
                 )
         )
@@ -196,7 +181,7 @@ fun FlightsScreen(
                         text = "SkyPulse",
                         fontSize = if (isCompact) 22.sp else 24.sp,
                         fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
+                        color = colors.textPrimary,
                         letterSpacing = (-0.5).sp
                     )
                     Text(
@@ -209,7 +194,7 @@ fun FlightsScreen(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 1.sp,
-                        color = if (activeLiveFlight != null) EmeraldPulse else TextSecondary,
+                        color = if (activeLiveFlight != null) colors.emerald else colors.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -225,7 +210,7 @@ fun FlightsScreen(
                         shape = CircleShape,
                         color = Color.Transparent,
                         border = BorderStroke(1.dp, glassBorder),
-                        shadowElevation = 6.dp,
+                        shadowElevation = 0.dp,
                         modifier = Modifier
                             .size(42.dp)
                             .bouncyPress(gearInteraction, pressedScale = 0.90f)
@@ -239,7 +224,7 @@ fun FlightsScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
                                 contentDescription = "Settings",
-                                tint = TextPrimary,
+                                tint = colors.textPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -251,7 +236,7 @@ fun FlightsScreen(
                                 .padding(top = 2.dp, end = 2.dp)
                                 .size(9.dp)
                                 .clip(CircleShape)
-                                .background(EmeraldPulse)
+                                .background(colors.emerald)
                         )
                     }
                 }
@@ -311,7 +296,7 @@ fun FlightsScreen(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.1.sp,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
                 )
 
@@ -329,15 +314,15 @@ fun FlightsScreen(
                         )
                         val borderColor by animateColorAsState(
                             targetValue = when {
-                                isLive -> EmeraldPulse
-                                isSelected -> TextPrimary.copy(alpha = 0.75f)
-                                else -> CardBorderSubtle
+                                isLive -> colors.emerald
+                                isSelected -> colors.textPrimary.copy(alpha = 0.72f)
+                                else -> colors.cardBorder
                             },
                             animationSpec = SkyPulseMotion.effectSpring(),
                             label = "trip_card_border"
                         )
                         val cardBg by animateColorAsState(
-                            targetValue = if (isSelected) CardGlassElevated else CardGlassDark,
+                            targetValue = if (isSelected) colors.cardElevated else colors.cardSurface,
                             animationSpec = SkyPulseMotion.effectSpring(),
                             label = "trip_card_bg"
                         )
@@ -372,7 +357,7 @@ fun FlightsScreen(
                                         text = item.flightNumber,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = TextPrimary,
+                                        color = colors.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -381,7 +366,7 @@ fun FlightsScreen(
                                             modifier = Modifier
                                                 .size(8.dp)
                                                 .clip(CircleShape)
-                                                .background(EmeraldPulse.copy(alpha = liveDotAlpha))
+                                                .background(colors.emerald.copy(alpha = liveDotAlpha))
                                         )
                                     } else {
                                         Text(
@@ -389,9 +374,9 @@ fun FlightsScreen(
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = when {
-                                                item.status == FlightStatus.CANCELLED -> RoseAlert
-                                                item.isPast -> TextMuted
-                                                else -> EmeraldPulse
+                                                item.status == FlightStatus.CANCELLED -> colors.rose
+                                                item.isPast -> colors.textMuted
+                                                else -> colors.emerald
                                             },
                                             maxLines = 1
                                         )
@@ -401,13 +386,13 @@ fun FlightsScreen(
                                     text = "${item.origin.iata} → ${item.destination.iata}",
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = TextPrimary,
+                                    color = colors.textPrimary,
                                     maxLines = 1
                                 )
                                 Text(
                                     text = "${item.flightDate} • ${item.departureTime}",
                                     fontSize = 11.sp,
-                                    color = TextSecondary,
+                                    color = colors.textSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -433,8 +418,8 @@ fun FlightsScreen(
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                OledBlack.copy(alpha = 0.94f * topFadeAlpha),
-                                OledBlack.copy(alpha = 0.55f * topFadeAlpha),
+                                colors.canvas.copy(alpha = 0.94f * topFadeAlpha),
+                                colors.canvas.copy(alpha = 0.55f * topFadeAlpha),
                                 Color.Transparent
                             )
                         )
@@ -454,6 +439,7 @@ private fun EmptyFlightsGuidanceBanner(
     isCompact: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val colors = SkyPulseTheme.colors
     val swayTransition = rememberInfiniteTransition(label = "arrow_sway")
     val swayY by swayTransition.animateFloat(
         initialValue = -3f,
@@ -499,9 +485,9 @@ private fun EmptyFlightsGuidanceBanner(
                     }
                     val strokeBrush = Brush.linearGradient(
                         colors = listOf(
-                            TextMuted.copy(alpha = 0.20f),
-                            CyanRadar.copy(alpha = 0.55f),
-                            CyanRadar.copy(alpha = 0.85f)
+                            colors.textMuted.copy(alpha = 0.20f),
+                            colors.cyan.copy(alpha = 0.55f),
+                            colors.cyan.copy(alpha = 0.85f)
                         ),
                         start = start,
                         end = end
@@ -518,7 +504,7 @@ private fun EmptyFlightsGuidanceBanner(
                     }
                     drawPath(
                         path = head,
-                        color = CyanRadar.copy(alpha = 0.85f),
+                        color = colors.cyan.copy(alpha = 0.85f),
                         style = Stroke(width = 4.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
                 }
@@ -526,9 +512,9 @@ private fun EmptyFlightsGuidanceBanner(
         }
 
         Surface(
-            color = CardGlassDark,
+            color = colors.cardSurface,
             shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, CardBorderSubtle),
+            border = BorderStroke(1.dp, colors.cardBorder),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -541,12 +527,12 @@ private fun EmptyFlightsGuidanceBanner(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .background(CardGlassElevated)
+                        .background(colors.cardElevated)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AirplanemodeActive,
                         contentDescription = null,
-                        tint = TextPrimary.copy(alpha = 0.85f),
+                        tint = colors.textPrimary.copy(alpha = 0.85f),
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -554,22 +540,22 @@ private fun EmptyFlightsGuidanceBanner(
                     text = "No Upcoming Flights",
                     fontSize = if (isCompact) 18.sp else 20.sp,
                     fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     letterSpacing = (-0.3).sp
                 )
                 if (!hasApiKey) {
                     Text(
-                        text = "1. Add a free airlabs.co API key in Settings (⚙) for live flight search & gate data.",
+                        text = "1. Connect your free airlabs.co account in Settings (⚙) for live flight search & gate data.",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
-                        color = CyanRadar.copy(alpha = 0.92f),
+                        color = colors.cyan.copy(alpha = 0.92f),
                         textAlign = TextAlign.Center,
                         lineHeight = 18.sp
                     )
                     Text(
                         text = "2. Tap Search (🔍) below to look up a flight or scan a boarding pass PDF.",
                         fontSize = 12.sp,
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         textAlign = TextAlign.Center,
                         lineHeight = 17.sp
                     )
@@ -578,13 +564,13 @@ private fun EmptyFlightsGuidanceBanner(
                         text = "To get started, search your flight",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
-                        color = TextPrimary.copy(alpha = 0.88f),
+                        color = colors.textPrimary.copy(alpha = 0.88f),
                         textAlign = TextAlign.Center
                     )
                     Text(
                         text = "Look up by flight number, route & date, or scan a boarding pass PDF. Live tracking activates automatically 3 hours before departure.",
                         fontSize = 12.sp,
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         textAlign = TextAlign.Center,
                         lineHeight = 18.sp
                     )
@@ -622,9 +608,9 @@ private fun EmptyFlightsGuidanceBanner(
 
                 val strokeBrush = Brush.linearGradient(
                     colors = listOf(
-                        TextMuted.copy(alpha = 0.18f),
-                        TextSecondary.copy(alpha = 0.55f),
-                        TextPrimary.copy(alpha = 0.78f)
+                        colors.textMuted.copy(alpha = 0.18f),
+                        colors.textSecondary.copy(alpha = 0.55f),
+                        colors.textPrimary.copy(alpha = 0.78f)
                     ),
                     start = start,
                     end = end
@@ -644,7 +630,7 @@ private fun EmptyFlightsGuidanceBanner(
                 }
                 drawPath(
                     path = head,
-                    color = TextPrimary.copy(alpha = 0.78f),
+                    color = colors.textPrimary.copy(alpha = 0.78f),
                     style = Stroke(width = 5.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
             }
@@ -661,6 +647,7 @@ private fun ActiveFlightBoardingCard(
     onSyncRadar: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = SkyPulseTheme.colors
     val animatedProgress by animateFloatAsState(
         targetValue = (flight.progressPercent.coerceIn(0, 100)) / 100f,
         animationSpec = SkyPulseMotion.gentleSpring(),
@@ -669,9 +656,9 @@ private fun ActiveFlightBoardingCard(
     val tnum = remember { TextStyle(fontFeatureSettings = "tnum") }
 
     Surface(
-        color = CardGlassDark,
+        color = colors.cardSurface,
         shape = RoundedCornerShape(26.dp),
-        border = BorderStroke(1.dp, CardBorderSubtle),
+        border = BorderStroke(1.dp, colors.cardBorder),
         modifier = modifier
             .fillMaxWidth()
             .animateContentSize(animationSpec = SkyPulseMotion.spatialSpring())
@@ -691,7 +678,7 @@ private fun ActiveFlightBoardingCard(
                         text = flight.flightNumber,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = TextPrimary
+                        color = colors.textPrimary
                     )
                     val subtitle = buildString {
                         append(flight.airlineName)
@@ -700,7 +687,7 @@ private fun ActiveFlightBoardingCard(
                     Text(
                         text = subtitle,
                         fontSize = 12.sp,
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -711,14 +698,14 @@ private fun ActiveFlightBoardingCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (flight.gate.isNotBlank()) {
                         Surface(
-                            color = AmberDelay,
+                            color = colors.amber,
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
                                 text = "↗ ${flight.gate}",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = OledBlack,
+                                color = colors.onAmber,
                                 maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
@@ -727,17 +714,17 @@ private fun ActiveFlightBoardingCard(
 
                     val (pillBg, pillFg, pillText) = when {
                         flight.status == FlightStatus.CANCELLED ->
-                            Triple(RoseAlert.copy(alpha = 0.18f), RoseAlert, "CANCELLED")
+                            Triple(colors.rose.copy(alpha = 0.16f), colors.rose, "CANCELLED")
                         !flight.isOnTime ->
-                            Triple(RoseAlert.copy(alpha = 0.18f), RoseAlert, "+${flight.delayMinutes}M")
+                            Triple(colors.rose.copy(alpha = 0.16f), colors.rose, "+${flight.delayMinutes}M")
                         else ->
-                            Triple(EmeraldDim, EmeraldPulse, "ON TIME")
+                            Triple(colors.emeraldDim, colors.emerald, "ON TIME")
                     }
 
                     Surface(
                         color = pillBg,
                         shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, pillFg.copy(alpha = 0.4f))
+                        border = BorderStroke(1.dp, pillFg.copy(alpha = 0.35f))
                     ) {
                         Text(
                             text = pillText,
@@ -763,7 +750,7 @@ private fun ActiveFlightBoardingCard(
                         text = flight.origin.iata,
                         fontSize = if (isCompact) 32.sp else 38.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = TextPrimary,
+                        color = colors.textPrimary,
                         letterSpacing = (-1).sp,
                         maxLines = 1
                     )
@@ -771,7 +758,7 @@ private fun ActiveFlightBoardingCard(
                         Icon(
                             imageVector = Icons.Rounded.FlightTakeoff,
                             contentDescription = "Departure time",
-                            tint = EmeraldPulse,
+                            tint = colors.emerald,
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(Modifier.width(4.dp))
@@ -780,13 +767,13 @@ private fun ActiveFlightBoardingCard(
                             style = tnum,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (flight.isOnTime) EmeraldPulse else RoseAlert
+                            color = if (flight.isOnTime) colors.emerald else colors.rose
                         )
                     }
                     Text(
                         text = flight.origin.city,
                         fontSize = 11.sp,
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -799,7 +786,7 @@ private fun ActiveFlightBoardingCard(
                     Icon(
                         imageVector = Icons.Rounded.AirplanemodeActive,
                         contentDescription = null,
-                        tint = TextPrimary,
+                        tint = colors.textPrimary,
                         modifier = Modifier.size(22.dp)
                     )
                     Spacer(Modifier.height(2.dp))
@@ -808,7 +795,7 @@ private fun ActiveFlightBoardingCard(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.8.sp,
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         maxLines = 1
                     )
                 }
@@ -818,7 +805,7 @@ private fun ActiveFlightBoardingCard(
                         text = flight.destination.iata,
                         fontSize = if (isCompact) 32.sp else 38.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = TextPrimary,
+                        color = colors.textPrimary,
                         letterSpacing = (-1).sp,
                         maxLines = 1
                     )
@@ -826,7 +813,7 @@ private fun ActiveFlightBoardingCard(
                         Icon(
                             imageVector = Icons.Rounded.FlightLand,
                             contentDescription = "Arrival time",
-                            tint = CyanRadar,
+                            tint = colors.cyan,
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(Modifier.width(4.dp))
@@ -835,13 +822,13 @@ private fun ActiveFlightBoardingCard(
                             style = tnum,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary
+                            color = colors.textPrimary
                         )
                     }
                     Text(
                         text = flight.destination.city,
                         fontSize = 11.sp,
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -852,7 +839,7 @@ private fun ActiveFlightBoardingCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(CardGlassElevated, RoundedCornerShape(14.dp))
+                    .background(colors.cardElevated, RoundedCornerShape(14.dp))
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -862,13 +849,13 @@ private fun ActiveFlightBoardingCard(
                     InfoSlot("BAGGAGE", flight.baggageBelt.ifBlank { "—" }, modifier = Modifier.weight(1f))
                     InfoSlot("SEAT", flight.seat.ifBlank { "—" }, modifier = Modifier.weight(1f))
                 }
-                HorizontalDivider(color = CardBorderSubtle.copy(alpha = 0.45f), thickness = 0.5.dp)
+                HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.65f), thickness = 0.5.dp)
                 Row(modifier = Modifier.fillMaxWidth()) {
                     val boardingLabel = if (flight.hasExplicitBoardingTime) flight.boardingTime else "~${flight.boardingTime}"
                     InfoSlot(
                         label = "BOARDING",
                         value = boardingLabel,
-                        valueColor = if (flight.status == FlightStatus.BOARDING) AmberDelay else TextPrimary,
+                        valueColor = if (flight.status == FlightStatus.BOARDING) colors.amber else colors.textPrimary,
                         useTabularNums = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -898,7 +885,7 @@ private fun ActiveFlightBoardingCard(
                         },
                         style = tnum,
                         fontSize = 12.sp,
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -907,7 +894,7 @@ private fun ActiveFlightBoardingCard(
                         style = tnum,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        color = EmeraldPulse,
+                        color = colors.emerald,
                         maxLines = 1
                     )
                 }
@@ -917,7 +904,7 @@ private fun ActiveFlightBoardingCard(
                         .fillMaxWidth()
                         .height(7.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(Color(0xFF232327))
+                        .background(colors.progressTrack)
                 ) {
                     Box(
                         modifier = Modifier
@@ -926,7 +913,7 @@ private fun ActiveFlightBoardingCard(
                             .clip(RoundedCornerShape(50))
                             .background(
                                 Brush.horizontalGradient(
-                                    colors = listOf(CyanRadar, EmeraldPulse, VioletApproach)
+                                    colors = listOf(colors.cyan, colors.emerald, colors.violet)
                                 )
                             )
                     )
@@ -937,7 +924,7 @@ private fun ActiveFlightBoardingCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(CardGlassElevated, RoundedCornerShape(12.dp))
+                        .background(colors.cardElevated, RoundedCornerShape(12.dp))
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -945,7 +932,7 @@ private fun ActiveFlightBoardingCard(
                     Text(
                         text = flight.inboundAircraftNote.ifBlank { flight.sourceNote },
                         fontSize = 11.sp,
-                        color = EmeraldPulse,
+                        color = colors.emerald,
                         modifier = Modifier.weight(1f)
                     )
                     if (flight.bookingRef.isNotBlank()) {
@@ -954,13 +941,13 @@ private fun ActiveFlightBoardingCard(
                             text = "PNR ${flight.bookingRef}",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = TextSecondary
+                            color = colors.textSecondary
                         )
                     }
                 }
             }
 
-            HorizontalDivider(color = CardBorderSubtle.copy(alpha = 0.55f))
+            HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.7f))
 
             // Clean production footer: auto live-tracking status + subtle Radar Refresh button
             Row(
@@ -975,7 +962,7 @@ private fun ActiveFlightBoardingCard(
                         else -> "Live tracking starts 3h before departure"
                     },
                     fontSize = 11.sp,
-                    color = if (isLiveActive) EmeraldPulse else TextSecondary,
+                    color = if (isLiveActive) colors.emerald else colors.textSecondary,
                     fontWeight = if (isLiveActive) FontWeight.SemiBold else FontWeight.Normal,
                     modifier = Modifier.weight(1f)
                 )
@@ -985,9 +972,9 @@ private fun ActiveFlightBoardingCard(
                     onClick = onSyncRadar,
                     enabled = !isSyncingRadar,
                     interactionSource = radarInteraction,
-                    color = CardGlassElevated,
+                    color = colors.cardElevated,
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, CardBorderSubtle),
+                    border = BorderStroke(1.dp, colors.cardBorder),
                     modifier = Modifier.bouncyPress(radarInteraction, pressedScale = 0.94f)
                 ) {
                     Row(
@@ -995,12 +982,12 @@ private fun ActiveFlightBoardingCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (isSyncingRadar) {
-                            CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp, color = TextPrimary)
+                            CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp, color = colors.textPrimary)
                         } else {
-                            Icon(Icons.Rounded.Radar, contentDescription = "Refresh radar", tint = TextPrimary, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Rounded.Radar, contentDescription = "Refresh radar", tint = colors.textPrimary, modifier = Modifier.size(15.dp))
                         }
                         Spacer(Modifier.width(5.dp))
-                        Text("Refresh", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                        Text("Refresh", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                     }
                 }
             }
@@ -1013,16 +1000,17 @@ private fun InfoSlot(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
-    valueColor: Color = TextPrimary,
+    valueColor: Color = SkyPulseTheme.colors.textPrimary,
     useTabularNums: Boolean = false
 ) {
+    val colors = SkyPulseTheme.colors
     Column(modifier = modifier, horizontalAlignment = Alignment.Start) {
         Text(
             text = label,
             fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.8.sp,
-            color = TextMuted,
+            color = colors.textMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

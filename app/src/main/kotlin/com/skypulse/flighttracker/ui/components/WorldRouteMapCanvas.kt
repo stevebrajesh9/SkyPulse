@@ -48,7 +48,7 @@ import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.ui.theme.CyanRadar
 import com.skypulse.flighttracker.ui.theme.EmeraldPulse
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
-import com.skypulse.flighttracker.ui.theme.TextPrimary
+import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -95,9 +95,11 @@ fun WorldRouteMapCanvas(
     flights: List<Flight>,
     focusedFlight: Flight?,
     interactive: Boolean = false,
+    isDarkTheme: Boolean = SkyPulseTheme.colors.isDark,
     cameraResetKey: Int = 0,
     modifier: Modifier = Modifier
 ) {
+    val palette = SkyPulseTheme.colors
     val textMeasurer = rememberTextMeasurer()
     val scope = rememberCoroutineScope()
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
@@ -265,18 +267,22 @@ fun WorldRouteMapCanvas(
 
             drawRect(
                 brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFF141417),
-                        Color(0xFF0A0A0C),
-                        Color(0xFF000000)
-                    ),
+                    colors = if (isDarkTheme) {
+                        listOf(Color(0xFF141417), Color(0xFF0A0A0C), Color(0xFF000000))
+                    } else {
+                        listOf(Color(0xFFEAF0F6), Color(0xFFE1E8F0), Color(0xFFD8E1EC))
+                    },
                     center = Offset(w * 0.5f, h * activeCamera.anchorY),
                     radius = max(w, h) * 0.85f
                 )
             )
 
             // Subtle lat/lon graticule lines
-            val gridColor = Color(0xFF242429).copy(alpha = 0.35f)
+            val gridColor = if (isDarkTheme) {
+                Color(0xFF242429).copy(alpha = 0.35f)
+            } else {
+                Color(0xFF94A3B8).copy(alpha = 0.25f)
+            }
             for (lat in listOf(-60, -30, 0, 30, 60)) {
                 val my = WorldLandDirectory.latToMercatorY(lat.toDouble())
                 val y = activeCamera.project(0f, my, w, h).y
@@ -299,9 +305,9 @@ fun WorldRouteMapCanvas(
                 }
             }
 
-            // Natural Earth 110m landmasses (matte charcoal monochrome like Flighty)
-            val landFill = Color(0xFF1A1A1E)
-            val landStroke = Color(0xFF303036).copy(alpha = 0.78f)
+            // Natural Earth 110m landmasses
+            val landFill = if (isDarkTheme) Color(0xFF1A1A1E) else Color(0xFFF8FAFC)
+            val landStroke = if (isDarkTheme) Color(0xFF303036).copy(alpha = 0.78f) else Color(0xFFCBD5E1)
             val polygons = WorldLandDirectory.landPolygons
             val path = Path()
             for (shift in floatArrayOf(-1f, 0f, 1f)) {
@@ -342,7 +348,11 @@ fun WorldRouteMapCanvas(
             animatedFocusedProgress = animatedFocusedProgress,
             mercatorCurves = mercatorCurves,
             camera = activeCamera,
-            textMeasurer = textMeasurer
+            textMeasurer = textMeasurer,
+            isDarkTheme = isDarkTheme,
+            emeraldColor = palette.emerald,
+            cyanColor = palette.cyan,
+            pillTextColor = palette.textPrimary
         )
     }
 }
@@ -354,7 +364,11 @@ private fun RoutesAndAircraftLayer(
     animatedFocusedProgress: Float,
     mercatorCurves: Map<String, FloatArray>,
     camera: MercatorCamera,
-    textMeasurer: TextMeasurer
+    textMeasurer: TextMeasurer,
+    isDarkTheme: Boolean,
+    emeraldColor: Color,
+    cyanColor: Color,
+    pillTextColor: Color
 ) {
     // Dual staggered radar waves with smooth easing (no harsh linear jump)
     val pulseTransition = rememberInfiniteTransition(label = "radar_pulse")
@@ -413,12 +427,12 @@ private fun RoutesAndAircraftLayer(
                 }
                 drawPath(
                     path = remaining,
-                    color = if (isPrimary) CyanRadar.copy(alpha = 0.28f) else CyanRadar.copy(alpha = 0.12f),
+                    color = if (isPrimary) cyanColor.copy(alpha = 0.28f) else cyanColor.copy(alpha = 0.12f),
                     style = Stroke(width = if (isPrimary) 10f else 4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
                 drawPath(
                     path = remaining,
-                    color = if (isPrimary) CyanRadar else CyanRadar.copy(alpha = 0.45f),
+                    color = if (isPrimary) cyanColor else cyanColor.copy(alpha = 0.45f),
                     style = Stroke(width = if (isPrimary) 3.2f else 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
             }
@@ -434,12 +448,12 @@ private fun RoutesAndAircraftLayer(
                 }
                 drawPath(
                     path = flown,
-                    color = if (isPrimary) EmeraldPulse.copy(alpha = 0.30f) else EmeraldPulse.copy(alpha = 0.14f),
+                    color = if (isPrimary) emeraldColor.copy(alpha = 0.30f) else emeraldColor.copy(alpha = 0.14f),
                     style = Stroke(width = if (isPrimary) 12f else 4.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
                 drawPath(
                     path = flown,
-                    color = if (isPrimary) EmeraldPulse else EmeraldPulse.copy(alpha = 0.55f),
+                    color = if (isPrimary) emeraldColor else emeraldColor.copy(alpha = 0.55f),
                     style = Stroke(width = if (isPrimary) 4.0f else 2.0f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
             }
@@ -448,15 +462,15 @@ private fun RoutesAndAircraftLayer(
             val destPt = points.last()
 
             // Origin & destination pins
-            drawCircle(color = EmeraldPulse.copy(alpha = 0.28f), radius = if (isPrimary) 11f else 6f, center = originPt)
-            drawCircle(color = EmeraldPulse, radius = if (isPrimary) 5f else 3f, center = originPt)
-            drawCircle(color = CyanRadar.copy(alpha = 0.28f), radius = if (isPrimary) 11f else 6f, center = destPt)
-            drawCircle(color = CyanRadar, radius = if (isPrimary) 5f else 3f, center = destPt)
+            drawCircle(color = emeraldColor.copy(alpha = 0.28f), radius = if (isPrimary) 11f else 6f, center = originPt)
+            drawCircle(color = emeraldColor, radius = if (isPrimary) 5f else 3f, center = originPt)
+            drawCircle(color = cyanColor.copy(alpha = 0.28f), radius = if (isPrimary) 11f else 6f, center = destPt)
+            drawCircle(color = cyanColor, radius = if (isPrimary) 5f else 3f, center = destPt)
 
             if (isPrimary) {
                 val close = abs(originPt.x - destPt.x) < 56f && abs(originPt.y - destPt.y) < 34f
-                drawAirportPill(textMeasurer, flight.origin.iata, originPt, above = false, accent = EmeraldPulse)
-                drawAirportPill(textMeasurer, flight.destination.iata, destPt, above = close, accent = CyanRadar)
+                drawAirportPill(textMeasurer, flight.origin.iata, originPt, above = false, accent = emeraldColor, textColor = pillTextColor, isDarkTheme = isDarkTheme)
+                drawAirportPill(textMeasurer, flight.destination.iata, destPt, above = close, accent = cyanColor, textColor = pillTextColor, isDarkTheme = isDarkTheme)
 
                 // In All Routes mode, only draw live pulsing aircraft for active (non-past) flights
                 // so completed history arcs don't clutter destination airport pins.
@@ -477,21 +491,21 @@ private fun RoutesAndAircraftLayer(
                     ).toFloat()
 
                     // Dual staggered radar waves
-                    drawRadarWave(planePt, FastOutSlowInEasing.transform(wavePhase))
-                    drawRadarWave(planePt, FastOutSlowInEasing.transform((wavePhase + 0.5f) % 1f))
-                    drawAirplaneIcon(center = planePt, rotationDeg = angleDeg)
+                    drawRadarWave(planePt, FastOutSlowInEasing.transform(wavePhase), emeraldColor)
+                    drawRadarWave(planePt, FastOutSlowInEasing.transform((wavePhase + 0.5f) % 1f), emeraldColor)
+                    drawAirplaneIcon(center = planePt, rotationDeg = angleDeg, isDarkTheme = isDarkTheme, accent = emeraldColor)
                 }
             }
         }
     }
 }
 
-private fun DrawScope.drawRadarWave(center: Offset, t: Float) {
+private fun DrawScope.drawRadarWave(center: Offset, t: Float, accent: Color) {
     val radius = 9f + t * 22f
     val alpha = (1f - t) * (1f - t) * 0.55f
-    drawCircle(color = EmeraldPulse.copy(alpha = alpha * 0.5f), radius = radius, center = center)
+    drawCircle(color = accent.copy(alpha = alpha * 0.5f), radius = radius, center = center)
     drawCircle(
-        color = EmeraldPulse.copy(alpha = alpha),
+        color = accent.copy(alpha = alpha),
         radius = radius,
         center = center,
         style = Stroke(width = 1.6f)
@@ -503,12 +517,14 @@ private fun DrawScope.drawAirportPill(
     iata: String,
     pin: Offset,
     above: Boolean,
-    accent: Color
+    accent: Color,
+    textColor: Color,
+    isDarkTheme: Boolean
 ) {
     val result = textMeasurer.measure(
         text = iata,
         style = TextStyle(
-            color = TextPrimary,
+            color = textColor,
             fontSize = 11.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.8.sp
@@ -523,13 +539,13 @@ private fun DrawScope.drawAirportPill(
         y = if (above) pin.y - boxH - 10f else pin.y + 10f
     )
     drawRoundRect(
-        color = Color(0xCC06101A),
+        color = if (isDarkTheme) Color(0xCC06101A) else Color(0xF0FFFFFF),
         topLeft = topLeft,
         size = Size(boxW, boxH),
         cornerRadius = CornerRadius(10f, 10f)
     )
     drawRoundRect(
-        color = accent.copy(alpha = 0.55f),
+        color = accent.copy(alpha = if (isDarkTheme) 0.55f else 0.45f),
         topLeft = topLeft,
         size = Size(boxW, boxH),
         cornerRadius = CornerRadius(10f, 10f),
@@ -541,7 +557,7 @@ private fun DrawScope.drawAirportPill(
     )
 }
 
-private fun DrawScope.drawAirplaneIcon(center: Offset, rotationDeg: Float) {
+private fun DrawScope.drawAirplaneIcon(center: Offset, rotationDeg: Float, isDarkTheme: Boolean, accent: Color) {
     rotate(degrees = rotationDeg, pivot = center) {
         val s = 14f
         val plane = Path().apply {
@@ -563,8 +579,11 @@ private fun DrawScope.drawAirplaneIcon(center: Offset, rotationDeg: Float) {
             lineTo(center.x + s * 0.2f, center.y + s * 0.25f)
             close()
         }
-        // Subtle glow halo behind the white plane silhouette
-        drawPath(plane, color = EmeraldPulse.copy(alpha = 0.35f), style = Stroke(width = 4f, join = StrokeJoin.Round))
-        drawPath(plane, color = Color.White)
+        drawPath(
+            plane,
+            color = if (isDarkTheme) accent.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.92f),
+            style = Stroke(width = 4f, join = StrokeJoin.Round)
+        )
+        drawPath(plane, color = if (isDarkTheme) Color.White else Color(0xFF0A0A0C))
     }
 }

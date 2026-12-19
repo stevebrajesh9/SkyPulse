@@ -16,6 +16,7 @@ import com.skypulse.flighttracker.model.AppSettings
 import com.skypulse.flighttracker.model.DataProviderMode
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.FlightClock
+import com.skypulse.flighttracker.model.ThemeMode
 import com.skypulse.flighttracker.ui.components.SkyPulseMapView
 import com.skypulse.flighttracker.ui.screens.FlightsScreen
 import com.skypulse.flighttracker.ui.screens.MapScreen
@@ -82,11 +83,11 @@ private fun fallbackPreviewFlights(now: Long): List<Flight> {
     )
 }
 
-@Preview(name = "Flights (Galaxy Ultra)", widthDp = 412, heightDp = 915, showBackground = true)
+@Preview(name = "Flights Dark (Galaxy Ultra)", widthDp = 412, heightDp = 915, showBackground = true)
 @Composable
-fun FlightsScreenPreview() {
+fun FlightsScreenDarkPreview() {
     val flights = rememberPreviewFlights()
-    SkyPulseTheme {
+    SkyPulseTheme(themeMode = ThemeMode.DARK) {
         Box(Modifier.fillMaxSize()) {
             SkyPulseMapView(
                 flights = flights,
@@ -108,11 +109,37 @@ fun FlightsScreenPreview() {
     }
 }
 
-@Preview(name = "Global Map (Galaxy Ultra)", widthDp = 412, heightDp = 915, showBackground = true)
+@Preview(name = "Flights Light (Galaxy Ultra)", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+fun FlightsScreenLightPreview() {
+    val flights = rememberPreviewFlights()
+    SkyPulseTheme(themeMode = ThemeMode.LIGHT) {
+        Box(Modifier.fillMaxSize()) {
+            SkyPulseMapView(
+                flights = flights,
+                focusedFlight = flights.firstOrNull(),
+                showAllRoutes = false,
+                interactive = false
+            )
+            FlightsScreen(
+                flights = flights,
+                selectedFlight = flights.firstOrNull(),
+                activeLiveFlight = flights.firstOrNull(),
+                isSyncingRadar = false,
+                onSelectFlight = {},
+                onExpandMap = {},
+                onOpenSettings = {},
+                onSyncRadar = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Global Map Dark (Galaxy Ultra)", widthDp = 412, heightDp = 915, showBackground = true)
 @Composable
 fun MapScreenPreview() {
     val flights = rememberPreviewFlights()
-    SkyPulseTheme {
+    SkyPulseTheme(themeMode = ThemeMode.DARK) {
         Box(Modifier.fillMaxSize()) {
             SkyPulseMapView(
                 flights = flights,
@@ -132,13 +159,37 @@ fun MapScreenPreview() {
     }
 }
 
-@Preview(name = "Passport (Galaxy Ultra)", widthDp = 412, heightDp = 915, showBackground = true)
+@Preview(name = "Global Map Light (Galaxy Ultra)", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+fun MapScreenLightPreview() {
+    val flights = rememberPreviewFlights()
+    SkyPulseTheme(themeMode = ThemeMode.LIGHT) {
+        Box(Modifier.fillMaxSize()) {
+            SkyPulseMapView(
+                flights = flights,
+                focusedFlight = flights.firstOrNull(),
+                showAllRoutes = true,
+                interactive = true
+            )
+            MapScreen(
+                flights = flights,
+                selectedFlight = flights.firstOrNull(),
+                showAllRoutes = true,
+                onToggleShowAllRoutes = {},
+                onRecenter = {},
+                onSelectFlight = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Passport Dark (Galaxy Ultra)", widthDp = 412, heightDp = 915, showBackground = true)
 @Composable
 fun PassportScreenPreview() {
     val flights = rememberPreviewFlights()
     val (completed, upcoming) = flights.partition { it.isPast }
     val stats = FlightRepository.computePassportStats(completed, upcomingCount = upcoming.size)
-    SkyPulseTheme {
+    SkyPulseTheme(themeMode = ThemeMode.DARK) {
         PassportScreen(
             flights = flights,
             stats = stats,
@@ -149,12 +200,27 @@ fun PassportScreenPreview() {
     }
 }
 
-@Preview(name = "Settings (Galaxy Ultra)", widthDp = 412, heightDp = 915, showBackground = true)
+@Preview(name = "Settings Dark (Galaxy Ultra)", widthDp = 412, heightDp = 915, showBackground = true)
 @Composable
 fun SettingsScreenPreview() {
-    SkyPulseTheme {
+    SkyPulseTheme(themeMode = ThemeMode.DARK) {
         SettingsScreen(
-            settings = AppSettings(providerMode = DataProviderMode.AIRLABS, apiKey = "preview-key-hidden"),
+            settings = AppSettings(providerMode = DataProviderMode.AIRLABS, apiKey = "preview-key-hidden", themeMode = ThemeMode.DARK),
+            selectedFlight = rememberPreviewFlights().firstOrNull(),
+            onUpdateSettings = {},
+            onResetDemo = {},
+            onRequestNotificationPermission = {},
+            onClose = {}
+        )
+    }
+}
+
+@Preview(name = "Settings Light (Galaxy Ultra)", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+fun SettingsScreenLightPreview() {
+    SkyPulseTheme(themeMode = ThemeMode.LIGHT) {
+        SettingsScreen(
+            settings = AppSettings(providerMode = DataProviderMode.AIRLABS, apiKey = "preview-key-hidden", themeMode = ThemeMode.LIGHT),
             selectedFlight = rememberPreviewFlights().firstOrNull(),
             onUpdateSettings = {},
             onResetDemo = {},

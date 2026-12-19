@@ -16,8 +16,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -33,6 +35,7 @@ import com.skypulse.flighttracker.data.AirportDirectory
 import com.skypulse.flighttracker.data.CurvedRouteArc
 import com.skypulse.flighttracker.data.FlightArcGeometry
 import com.skypulse.flighttracker.model.Flight
+import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import kotlin.math.hypot
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
@@ -58,6 +61,8 @@ import kotlin.math.abs
 
 private const val STYLE_CARTO_DARK = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
 private const val STYLE_OPENFREEMAP_DARK = "https://tiles.openfreemap.org/styles/dark"
+private const val STYLE_CARTO_LIGHT = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json"
+private const val STYLE_OPENFREEMAP_LIGHT = "https://tiles.openfreemap.org/styles/positron"
 
 private const val SRC_REMAINING = "skypulse-src-remaining"
 private const val SRC_FLOWN = "skypulse-src-flown"
@@ -85,6 +90,7 @@ fun SkyPulseMapView(
     focusedFlight: Flight?,
     showAllRoutes: Boolean,
     interactive: Boolean,
+    isDarkTheme: Boolean = SkyPulseTheme.colors.isDark,
     topPadding: Dp = 96.dp,
     bottomPadding: Dp = 360.dp,
     cameraResetKey: Int = 0,
@@ -96,6 +102,7 @@ fun SkyPulseMapView(
             flights = if (showAllRoutes) flights else listOfNotNull(focusedFlight),
             focusedFlight = if (showAllRoutes) null else focusedFlight,
             interactive = interactive,
+            isDarkTheme = isDarkTheme,
             cameraResetKey = cameraResetKey,
             modifier = modifier
         )
@@ -105,6 +112,7 @@ fun SkyPulseMapView(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val density = LocalDensity.current
+    val latestOnMapTap by rememberUpdatedState(onMapTap)
 
     val topPadPx = with(density) { topPadding.roundToPx() }
     val bottomPadPx = with(density) { bottomPadding.roundToPx() }
@@ -117,6 +125,7 @@ fun SkyPulseMapView(
 
     var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
     var styleReady by remember { mutableStateOf(false) }
+    var styleVersion by remember { mutableIntStateOf(0) }
     val renderedAircraft = remember { mutableMapOf<String, RenderedAircraftState>() }
 
     DisposableEffect(lifecycleOwner, mapView) {
@@ -145,29 +154,44 @@ fun SkyPulseMapView(
         if (showAllRoutes) flights else listOfNotNull(focusedFlight ?: flights.firstOrNull())
     }
 
-    // Initialize MapLibre async & install CARTO Dark Matter style + layers
+    // Acquire MapLibre reference & register a single tap listener
     LaunchedEffect(mapView) {
         mapView.getMapAsync { map ->
-            mapRef = map
             map.uiSettings.apply {
                 isCompassEnabled = false
                 isLogoEnabled = false
                 isAttributionEnabled = false
             }
-            loadDarkStyle(map, context, STYLE_CARTO_DARK) { loaded ->
-                if (loaded) {
-                    styleReady = true
-                } else {
-                    loadDarkStyle(map, context, STYLE_OPENFREEMAP_DARK) { fallbackLoaded ->
-                        styleReady = fallbackLoaded
-                    }
+            map.addOnMapClickListener {
+                val tap = latestOnMapTap
+                tap?.invoke()
+                tap != null
+            }
+            mapRef = map
+        }
+    }
+
+    // Load & reload CARTO/OpenFreeMap style cleanly whenever theme switches (Dark <-> Light)
+    LaunchedEffect(mapRef, isDarkTheme) {
+        val map = mapRef ?: return@LaunchedEffect
+        styleReady = false
+        val primaryStyle = if (isDarkTheme) STYLE_CARTO_DARK else STYLE_CARTO_LIGHT
+        val fallbackStyle = if (isDarkTheme) STYLE_OPENFREEMAP_DARK else STYLE_OPENFREEMAP_LIGHT
+        loadThemedStyle(map, context, primaryStyle, isDarkTheme) { loaded ->
+            if (loaded) {
+                styleReady = true
+                styleVersion++
+            } else {
+                loadThemedStyle(map, context, fallbackStyle, isDarkTheme) { fallbackLoaded ->
+                    styleReady = fallbackLoaded
+                    if (fallbackLoaded) styleVersion++
                 }
             }
         }
     }
 
-    // Update gesture interactivity & tap callback dynamically as user switches Flights <-> Map
-    LaunchedEffect(mapRef, interactive, onMapTap) {
+    // Update gesture interactivity dynamically as user switches Flights <-> Map
+    LaunchedEffect(mapRef, interactive) {
         val map = mapRef ?: return@LaunchedEffect
         map.uiSettings.apply {
             isScrollGesturesEnabled = interactive
@@ -176,14 +200,10 @@ fun SkyPulseMapView(
             isTiltGesturesEnabled = interactive
             isDoubleTapGesturesEnabled = interactive
         }
-        map.addOnMapClickListener {
-            onMapTap?.invoke()
-            onMapTap != null
-        }
     }
 
     // Push updated GeoJSON flight arcs, airport pills & aircraft positions to GPU layers with smooth A -> B glide
-    LaunchedEffect(mapRef, styleReady, visibleFlights, focusedFlight, showAllRoutes) {
+    LaunchedEffect(mapRef, styleReady, styleVersion, isDarkTheme, visibleFlights, focusedFlight, showAllRoutes) {
         val map = mapRef ?: return@LaunchedEffect
         if (!styleReady) return@LaunchedEffect
         val style = map.style ?: return@LaunchedEffect
@@ -211,7 +231,7 @@ fun SkyPulseMapView(
         }
 
         if (fromStates.isEmpty()) {
-            updateFlightLayers(style, context, visibleFlights, focusedArg, targetArcs)
+            updateFlightLayers(style, context, visibleFlights, focusedArg, targetArcs, isDarkTheme)
             syncRenderedAircraft(renderedAircraft, visibleFlights, targetArcs)
             return@LaunchedEffect
         }
@@ -250,10 +270,10 @@ fun SkyPulseMapView(
                     flight.id to frameArc
                 }
             }
-            updateFlightLayers(style, context, visibleFlights, focusedArg, frameArcs)
+            updateFlightLayers(style, context, visibleFlights, focusedArg, frameArcs, isDarkTheme)
         }
 
-        updateFlightLayers(style, context, visibleFlights, focusedArg, targetArcs)
+        updateFlightLayers(style, context, visibleFlights, focusedArg, targetArcs, isDarkTheme)
         syncRenderedAircraft(renderedAircraft, visibleFlights, targetArcs)
     }
 
@@ -271,15 +291,16 @@ fun SkyPulseMapView(
     )
 }
 
-private fun loadDarkStyle(
+private fun loadThemedStyle(
     map: MapLibreMap,
     context: Context,
     styleUrl: String,
+    isDarkTheme: Boolean,
     onDone: (Boolean) -> Unit
 ) {
     runCatching {
         map.setStyle(Style.Builder().fromUri(styleUrl)) { style ->
-            installSkyPulseLayers(style, context)
+            installSkyPulseLayers(style, context, isDarkTheme)
             onDone(true)
         }
     }.onFailure {
@@ -287,9 +308,15 @@ private fun loadDarkStyle(
     }
 }
 
-private fun installSkyPulseLayers(style: Style, context: Context) {
+private fun installSkyPulseLayers(style: Style, context: Context, isDarkTheme: Boolean) {
+    val remColor = if (isDarkTheme) "#3898FF" else "#0066D6"
+    val remGlow = if (isDarkTheme) "#0A84FF" else "#0066D6"
+    val flownColor = if (isDarkTheme) "#30D158" else "#15803D"
+    val dotFill = if (isDarkTheme) "#FFFFFF" else "#FFFFFF"
+    val dotStroke = if (isDarkTheme) "#0A84FF" else "#0066D6"
+
     if (style.getImage(IMG_PLANE) == null) {
-        style.addImage(IMG_PLANE, createAirplaneBitmap(context))
+        style.addImage(IMG_PLANE, createAirplaneBitmap(context, isDarkTheme))
     }
 
     if (style.getSource(SRC_REMAINING) == null) style.addSource(GeoJsonSource(SRC_REMAINING))
@@ -300,9 +327,9 @@ private fun installSkyPulseLayers(style: Style, context: Context) {
     if (style.getLayer(LAYER_REMAINING_GLOW) == null) {
         style.addLayer(
             LineLayer(LAYER_REMAINING_GLOW, SRC_REMAINING).withProperties(
-                PropertyFactory.lineColor("#0A84FF"),
-                PropertyFactory.lineOpacity(0.28f),
-                PropertyFactory.lineWidth(10f),
+                PropertyFactory.lineColor(remGlow),
+                PropertyFactory.lineOpacity(if (isDarkTheme) 0.28f else 0.20f),
+                PropertyFactory.lineWidth(if (isDarkTheme) 10f else 9f),
                 PropertyFactory.lineBlur(4f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
@@ -312,7 +339,7 @@ private fun installSkyPulseLayers(style: Style, context: Context) {
     if (style.getLayer(LAYER_REMAINING_CORE) == null) {
         style.addLayer(
             LineLayer(LAYER_REMAINING_CORE, SRC_REMAINING).withProperties(
-                PropertyFactory.lineColor("#3898FF"),
+                PropertyFactory.lineColor(remColor),
                 PropertyFactory.lineOpacity(0.95f),
                 PropertyFactory.lineWidth(3.2f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
@@ -323,9 +350,9 @@ private fun installSkyPulseLayers(style: Style, context: Context) {
     if (style.getLayer(LAYER_FLOWN_GLOW) == null) {
         style.addLayer(
             LineLayer(LAYER_FLOWN_GLOW, SRC_FLOWN).withProperties(
-                PropertyFactory.lineColor("#30D158"),
-                PropertyFactory.lineOpacity(0.32f),
-                PropertyFactory.lineWidth(11f),
+                PropertyFactory.lineColor(flownColor),
+                PropertyFactory.lineOpacity(if (isDarkTheme) 0.32f else 0.22f),
+                PropertyFactory.lineWidth(if (isDarkTheme) 11f else 9.5f),
                 PropertyFactory.lineBlur(4f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
@@ -335,7 +362,7 @@ private fun installSkyPulseLayers(style: Style, context: Context) {
     if (style.getLayer(LAYER_FLOWN_CORE) == null) {
         style.addLayer(
             LineLayer(LAYER_FLOWN_CORE, SRC_FLOWN).withProperties(
-                PropertyFactory.lineColor("#30D158"),
+                PropertyFactory.lineColor(flownColor),
                 PropertyFactory.lineOpacity(0.98f),
                 PropertyFactory.lineWidth(3.6f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
@@ -347,8 +374,8 @@ private fun installSkyPulseLayers(style: Style, context: Context) {
         style.addLayer(
             CircleLayer(LAYER_AIRPORT_HALO, SRC_AIRPORTS).withProperties(
                 PropertyFactory.circleRadius(9f),
-                PropertyFactory.circleColor("#0A84FF"),
-                PropertyFactory.circleOpacity(0.28f)
+                PropertyFactory.circleColor(remGlow),
+                PropertyFactory.circleOpacity(if (isDarkTheme) 0.28f else 0.22f)
             )
         )
     }
@@ -356,9 +383,9 @@ private fun installSkyPulseLayers(style: Style, context: Context) {
         style.addLayer(
             CircleLayer(LAYER_AIRPORT_DOT, SRC_AIRPORTS).withProperties(
                 PropertyFactory.circleRadius(4.2f),
-                PropertyFactory.circleColor("#FFFFFF"),
-                PropertyFactory.circleStrokeWidth(1.6f),
-                PropertyFactory.circleStrokeColor("#0A84FF")
+                PropertyFactory.circleColor(dotFill),
+                PropertyFactory.circleStrokeWidth(1.8f),
+                PropertyFactory.circleStrokeColor(dotStroke)
             )
         )
     }
@@ -418,13 +445,15 @@ private fun updateFlightLayers(
     context: Context,
     flights: List<Flight>,
     focusedFlight: Flight?,
-    arcsByFlightId: Map<String, CurvedRouteArc>
+    arcsByFlightId: Map<String, CurvedRouteArc>,
+    isDarkTheme: Boolean
 ) {
     val remainingFeatures = mutableListOf<Feature>()
     val flownFeatures = mutableListOf<Feature>()
     val airportFeatures = mutableListOf<Feature>()
     val planeFeatures = mutableListOf<Feature>()
     val seenAirports = HashSet<String>()
+    val themeTag = if (isDarkTheme) "dark" else "light"
 
     for (flight in flights) {
         val arc = arcsByFlightId[flight.id] ?: FlightArcGeometry.buildRouteArc(flight)
@@ -444,9 +473,9 @@ private fun updateFlightLayers(
 
         for (ap in listOf(flight.origin, flight.destination)) {
             if (seenAirports.add(ap.iata)) {
-                val pillId = "skypulse-pill-${ap.iata}"
+                val pillId = "skypulse-pill-$themeTag-${ap.iata}"
                 if (style.getImage(pillId) == null) {
-                    style.addImage(pillId, createAirportPillBitmap(context, ap.iata))
+                    style.addImage(pillId, createAirportPillBitmap(context, ap.iata, isDarkTheme))
                 }
                 val f = Feature.fromGeometry(Point.fromLngLat(ap.lon, ap.lat))
                 f.addStringProperty("pill_id", pillId)
@@ -530,8 +559,8 @@ private fun easeCameraToFlights(
     }
 }
 
-/** Crisp white airplane icon facing North (0° bearing) for MapLibre SymbolLayer rotation. */
-private fun createAirplaneBitmap(context: Context): Bitmap {
+/** Crisp themed airplane icon facing North (0° bearing) for MapLibre SymbolLayer rotation. */
+private fun createAirplaneBitmap(context: Context, isDarkTheme: Boolean): Bitmap {
     val d = context.resources.displayMetrics.density
     val size = (34 * d).toInt().coerceAtLeast(48)
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -560,26 +589,26 @@ private fun createAirplaneBitmap(context: Context): Bitmap {
         close()
     }
 
-    val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = AndroidColor.argb(120, 0, 0, 0)
+    val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (isDarkTheme) AndroidColor.argb(120, 0, 0, 0) else AndroidColor.argb(235, 255, 255, 255)
         style = Paint.Style.STROKE
         strokeWidth = 3.2f * d
         strokeJoin = Paint.Join.ROUND
     }
     val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = AndroidColor.WHITE
+        color = if (isDarkTheme) AndroidColor.WHITE else AndroidColor.rgb(10, 10, 12)
         style = Paint.Style.FILL
     }
-    c.drawPath(path, shadow)
+    c.drawPath(path, outline)
     c.drawPath(path, fill)
     return bmp
 }
 
-/** Flighty-style matte obsidian glass IATA badge rendered as a crisp bitmap for MapLibre. */
-private fun createAirportPillBitmap(context: Context, iata: String): Bitmap {
+/** Flighty-style themed IATA badge rendered as a crisp bitmap for MapLibre. */
+private fun createAirportPillBitmap(context: Context, iata: String, isDarkTheme: Boolean): Bitmap {
     val d = context.resources.displayMetrics.density
     val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = AndroidColor.WHITE
+        color = if (isDarkTheme) AndroidColor.WHITE else AndroidColor.rgb(10, 10, 12)
         textSize = 11.5f * d
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         letterSpacing = 0.08f
@@ -599,14 +628,14 @@ private fun createAirportPillBitmap(context: Context, iata: String): Bitmap {
     c.drawRoundRect(
         rect, r, r,
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = AndroidColor.argb(220, 14, 14, 16)
+            color = if (isDarkTheme) AndroidColor.argb(220, 14, 14, 16) else AndroidColor.argb(242, 255, 255, 255)
             style = Paint.Style.FILL
         }
     )
     c.drawRoundRect(
         rect, r, r,
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = AndroidColor.argb(110, 255, 255, 255)
+            color = if (isDarkTheme) AndroidColor.argb(110, 255, 255, 255) else AndroidColor.argb(42, 0, 0, 0)
             style = Paint.Style.STROKE
             strokeWidth = 1f * d
         }

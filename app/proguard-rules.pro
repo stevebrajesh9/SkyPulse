@@ -23,6 +23,12 @@
 -keep class org.maplibre.geojson.** { *; }
 -dontwarn org.maplibre.**
 
+# Keep WebView JS bridge callbacks for AirLabs in-app onboarding
+-keepattributes JavascriptInterface
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
 # OkHttp / Okio optional platform classes
 -dontwarn okhttp3.internal.platform.**
 -dontwarn org.conscrypt.**

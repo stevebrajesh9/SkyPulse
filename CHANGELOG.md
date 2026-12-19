@@ -12,6 +12,18 @@ Newest entries are at the top. Format: **what changed** — *why*.
 
 ---
 
+## [4.0.0] – 2026-12-19
+
+### Full Light & Dark Mode, Takeoff Logo, Cold-Start Animation, Import & Sync & In-App AirLabs Auth
+- **Clean takeoff adaptive launcher & splash icons** (`ic_launcher_background.xml`, `ic_launcher_foreground.xml`, `ic_launcher_monochrome.xml`, `ic_splash_logo*.xml`) — *solid `#FFFFFF` backdrop with a crisp pure black 3/4 climbing takeoff silhouette (`-28°` pitch inside the 66dp safe zone) and matching Material You monochrome icon.*
+- **Full Light Mode & Dark Mode (Default: `System`)** (`Color.kt`, `Theme.kt`, `FlightModels.kt`, `SettingsScreen.kt`, `SkyPulseMapView.kt`, `WorldRouteMapCanvas.kt`) — *semantic `LocalSkyPulseColors` palette with soft `#F6F7F9` Light Mode canvas, `#FFFFFF` cards, frosted translucent Liquid Glass pills, dynamic system bar ink, CARTO/OpenFreeMap Positron light map tiles with automatic GeoJSON layer re-attachment, and `System | Light | Dark` selector in Settings. Removed translucent `shadowElevation` to eliminate Light Mode polygon/bar shadow artifacts.*
+- **Cold-start takeoff opening animation** (`MainActivity.kt`, `ColdStartAnimationGuard.kt`, `themes.xml`) — *integrated `androidx.core:core-splashscreen:1.2.0` with a process-scoped one-shot spring glide/dissolve transition that never replays on warm resume or config changes.*
+- **Import & Sync submenu** (`AddFlightSheet.kt`, `CalendarFlightScanner.kt`) — *added an offline `CalendarContract` flight scanner (`READ_CALENDAR` requested only on tap) with selectable preview & 1-tap import, plus modular placeholders for email confirmation import and CSV flight logs.*
+- **Custom in-app AirLabs onboarding, registration & login** (`AirLabsOnboardingSheet.kt`, `AirLabsOnboardingLogic.kt`, `FlightTelemetryService.kt`) — *native Compose sheet + lazy-mounted `.clipToBounds()` embedded `WebView` JS bridge (zero external browser redirects) with inline CAPTCHA/verification fallback, `/api/v9/ping` verification, Keystore encryption, **Skip for now** persistence, and **Settings → Login / Register** re-entry. Unmounts `SettingsScreen` during auth and adds explicit Autofill `ContentType` semantics so Android Autofill targets only the onboarding email/password fields.*
+- **Removed `DESIGN.md`** — *standardized architecture documentation on `DESIGN.docx`.*
+
+---
+
 ## [3.1.3] – 2026-12-18
 
 ### Flights Header Polish

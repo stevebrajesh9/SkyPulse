@@ -77,6 +77,7 @@ class FlightTelemetryService(
     private val airLabsFlightBase: String = "https://airlabs.co/api/v9/flight",
     private val airLabsRoutesBase: String = "https://airlabs.co/api/v9/routes",
     private val airLabsSchedulesBase: String = "https://airlabs.co/api/v9/schedules",
+    private val airLabsPingBase: String = "https://airlabs.co/api/v9/ping",
     private val onAirLabsCall: ((AirLabsQuotaSnapshot) -> Unit)? = null
 ) {
 
@@ -145,6 +146,40 @@ class FlightTelemetryService(
                 LiveTelemetrySyncResult(flight, "Free radar unavailable.", false)
             }
         }
+
+    // ------------------------------------------------------------------ AirLabs Key Verification
+
+    /**
+     * Validates an AirLabs API key via `GET /api/v9/ping`.
+     * Note: AirLabs returns HTTP 200 with an `"error"` JSON object for invalid keys, so we always
+     * inspect the JSON body rather than relying on status code alone.
+     */
+    suspend fun verifyAirLabsApiKey(apiKey: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val key = apiKey.trim()
+            if (key.isBlank()) error("Enter an AirLabs API key.")
+            val url = airLabsPingBase.toHttpUrl().newBuilder()
+                .addQueryParameter("api_key", key)
+                .build()
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", "SkyPulse-Android/3.0")
+                .build()
+            client.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    error("AirLabs rejected the key (HTTP ${resp.code}).")
+                }
+                val bodyStr = resp.body?.string().orEmpty()
+                val root = json.parseToJsonElement(bodyStr).jsonObject
+                onAirLabsCall?.invoke(parseAirLabsQuota(root))
+                (root["error"] as? JsonObject)?.let { err ->
+                    val msg = err.str("message") ?: "Invalid AirLabs API key."
+                    error(redact(msg, key) ?: "Invalid AirLabs API key.")
+                }
+            }
+            Unit
+        }
+    }
 
     // ------------------------------------------------------------------ Live Flight Search (AirLabs)
 

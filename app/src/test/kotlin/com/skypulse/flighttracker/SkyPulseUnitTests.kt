@@ -1,8 +1,10 @@
 package com.skypulse.flighttracker
 
+import com.skypulse.flighttracker.data.AirLabsOnboardingLogic
 import com.skypulse.flighttracker.data.AirLabsQuotaSnapshot
 import com.skypulse.flighttracker.data.AirportDirectory
 import com.skypulse.flighttracker.data.AppUpdateManager
+import com.skypulse.flighttracker.data.CalendarFlightScanner
 import com.skypulse.flighttracker.data.FlightArcGeometry
 import com.skypulse.flighttracker.data.FlightFactory
 import com.skypulse.flighttracker.data.FlightRepository
@@ -17,7 +19,9 @@ import com.skypulse.flighttracker.model.DataProviderMode
 import com.skypulse.flighttracker.model.FlightClock
 import com.skypulse.flighttracker.model.FlightStatus
 import com.skypulse.flighttracker.model.LiveFix
+import com.skypulse.flighttracker.model.ThemeMode
 import com.skypulse.flighttracker.ticket.TicketTextExtractor
+import com.skypulse.flighttracker.ui.ColdStartAnimationGuard
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
@@ -852,5 +856,221 @@ class SkyPulseUnitTests {
         val sig = com.skypulse.flighttracker.live.LiveFlightNotificationManager.signature(flight)
         assertTrue(sig.contains(flight.status.name))
         assertFalse(com.skypulse.flighttracker.live.LiveFlightNotificationManager.supportsPromotedLiveUpdates())
+    }
+
+    // ------------------------------------------------------------------ AirLabs Onboarding & Auth State Machine
+
+    @Test
+    fun airLabsOnboarding_autoShowDecisionRules() {
+        assertTrue(AirLabsOnboardingLogic.shouldAutoShowOnboarding(apiKey = "", onboardingDismissed = false))
+        assertTrue(AirLabsOnboardingLogic.shouldAutoShowOnboarding(apiKey = "   ", onboardingDismissed = false))
+        assertFalse(AirLabsOnboardingLogic.shouldAutoShowOnboarding(apiKey = "00000000-0000-0000-0000-000000000001", onboardingDismissed = false))
+        assertFalse(AirLabsOnboardingLogic.shouldAutoShowOnboarding(apiKey = "", onboardingDismissed = true))
+        assertFalse(AirLabsOnboardingLogic.shouldAutoShowOnboarding(apiKey = "00000000-0000-0000-0000-000000000001", onboardingDismissed = true))
+    }
+
+    @Test
+    fun airLabsOnboarding_skipPersistsAndPreservesExistingFlights() = runTest {
+        val dir = tempFolder.newFolder("onboarding_skip_repo")
+        val repo = FlightRepository(dir, InMemorySecretStore())
+        repo.initialize()
+
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val sin = AirportDirectory.findByIata("SIN")!!
+        val existing = FlightFactory.create("SQ 509", blr, sin, LocalDate.of(2026, 12, 20), LocalTime.of(11, 50), LocalTime.of(19, 5))
+        repo.addFlight(existing)
+        repo.updateSettings(repo.settings.value.copy(onboardingDismissed = true))
+
+        val reloaded = FlightRepository(dir, InMemorySecretStore())
+        reloaded.initialize()
+        assertTrue(reloaded.settings.value.onboardingDismissed)
+        assertEquals(1, reloaded.flights.value.size)
+        assertEquals("SQ 509", reloaded.flights.value.first().flightNumber)
+    }
+
+    @Test
+    fun airLabsOnboarding_pingVerificationSavesValidAndNeverOverwritesOnInvalid() = runTest {
+        val validKey = "11111111-2222-3333-4444-555555555555"
+        val badKey = "99999999-8888-7777-6666-555555555555"
+        val store = InMemorySecretStore(validKey)
+        val dir = tempFolder.newFolder("onboarding_ping_repo")
+        val repo = FlightRepository(dir, store)
+        repo.initialize()
+
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val url = chain.request().url.toString()
+                val body = if (url.contains(validKey)) {
+                    """{"response":{"pong":true},"request":{"key":{"limits_by_month":1000,"limits_total":990}}}"""
+                } else {
+                    // AirLabs returns HTTP 200 with error JSON on unknown keys!
+                    """{"error":{"message":"Unknown api_key","code":"unknown_api_key"}}"""
+                }
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        var recordedQuota: AirLabsQuotaSnapshot? = null
+        val telemetry = FlightTelemetryService(
+            client = mockClient,
+            onAirLabsCall = { recordedQuota = it }
+        )
+
+        val okRes = telemetry.verifyAirLabsApiKey(validKey)
+        assertTrue("Expected valid ping to succeed", okRes.isSuccess)
+        assertEquals(990, recordedQuota?.remaining)
+
+        val badRes = telemetry.verifyAirLabsApiKey(badKey)
+        assertTrue("Expected invalid ping to fail despite HTTP 200", badRes.isFailure)
+        // Repository must still hold the previously saved valid key untouched
+        assertEquals(validKey, repo.settings.value.apiKey)
+        assertEquals(validKey, store.read())
+    }
+
+    @Test
+    fun airLabsOnboarding_validationAndJsBridgeEscaping() {
+        assertNotNull(AirLabsOnboardingLogic.validateRegistration("Short", "user@example.com", "StrongPass!1"))
+        assertNotNull(AirLabsOnboardingLogic.validateRegistration("Alex Morgan", "not-an-email", "StrongPass!1"))
+        assertNotNull(AirLabsOnboardingLogic.validateRegistration("Alex Morgan", "user@example.com", "short"))
+        assertNull(AirLabsOnboardingLogic.validateRegistration("Alex Morgan", "user@example.com", "MockPass'\"!1"))
+
+        val js = AirLabsOnboardingLogic.buildRegisterAutoFillJs(
+            fullName = "Alex O'Connor",
+            email = "placeholder@example.com",
+            password = "Pass\"With'Special!\\",
+            websiteUrl = AirLabsOnboardingLogic.defaultWebsiteUrl("owner/SkyPulse")
+        )
+        assertTrue(js.contains("Personal"))
+        assertTrue(js.contains("personal"))
+        assertTrue(js.contains("Personal flight tracking"))
+        assertTrue(js.contains("https:\\/\\/github.com\\/owner\\/SkyPulse"))
+        assertTrue("Single quote must be escaped", js.contains("O\\'Connor"))
+        assertTrue("Password double quote & backslash must be escaped", js.contains("Pass\\\"With\\'Special!\\\\"))
+        assertEquals(
+            "12345678-1234-1234-1234-1234567890ab",
+            AirLabsOnboardingLogic.extractApiKeyFromText("API Key: 12345678-1234-1234-1234-1234567890AB (active)")
+        )
+    }
+
+    // ------------------------------------------------------------------ Theme Mode Persistence
+
+    @Test
+    fun themeMode_defaultsToSystemAndPersistsAcrossReload() = runTest {
+        assertEquals(ThemeMode.SYSTEM, AppSettings().themeMode)
+
+        val dir = tempFolder.newFolder("theme_repo")
+        val repo = FlightRepository(dir, InMemorySecretStore())
+        repo.initialize()
+        assertEquals(ThemeMode.SYSTEM, repo.settings.value.themeMode)
+
+        repo.updateSettings(repo.settings.value.copy(themeMode = ThemeMode.LIGHT))
+        val lightReload = FlightRepository(dir, InMemorySecretStore())
+        lightReload.initialize()
+        assertEquals(ThemeMode.LIGHT, lightReload.settings.value.themeMode)
+
+        lightReload.updateSettings(lightReload.settings.value.copy(themeMode = ThemeMode.DARK))
+        val darkReload = FlightRepository(dir, InMemorySecretStore())
+        darkReload.initialize()
+        assertEquals(ThemeMode.DARK, darkReload.settings.value.themeMode)
+    }
+
+    // ------------------------------------------------------------------ Cold-Start Animation Guard
+
+    @Test
+    fun coldStartAnimationGuard_playsOnlyOncePerProcess() {
+        ColdStartAnimationGuard.resetForTest()
+        assertFalse(ColdStartAnimationGuard.hasPlayed())
+        assertTrue(ColdStartAnimationGuard.consumeShouldPlay())
+        assertTrue(ColdStartAnimationGuard.hasPlayed())
+        assertFalse(ColdStartAnimationGuard.consumeShouldPlay())
+        assertFalse(ColdStartAnimationGuard.consumeShouldPlay())
+    }
+
+    // ------------------------------------------------------------------ Calendar Sync Parser
+
+    @Test
+    fun calendarFlightScanner_parsesFlightEventsAndIgnoresNonFlights() {
+        val start = Instant.parse("2026-12-22T06:20:00Z").toEpochMilli()
+        val end = Instant.parse("2026-12-22T11:00:00Z").toEpochMilli()
+
+        val sq = CalendarFlightScanner.parseCalendarEvent(
+            eventId = 1L,
+            title = "Flight SQ 509 BLR -> SIN",
+            description = "Boarding at Terminal 2. PNR: AB12CD",
+            location = "BLR",
+            startEpochMs = start,
+            endEpochMs = end
+        )
+        assertNotNull(sq)
+        assertEquals("SQ 509", sq!!.flightNumber)
+        assertEquals("BLR", sq.origin?.iata)
+        assertEquals("SIN", sq.destination?.iata)
+        assertEquals("AB12CD", sq.bookingRef)
+        assertEquals(start, sq.departureEpochMs)
+        assertEquals(end, sq.arrivalEpochMs)
+
+        val ba = CalendarFlightScanner.parseCalendarEvent(
+            eventId = 2L,
+            title = "British Airways BA117 LHR to JFK",
+            description = "Confirmation: XYZ789",
+            location = null,
+            startEpochMs = start,
+            endEpochMs = 0L
+        )
+        assertNotNull(ba)
+        assertEquals("BA 117", ba!!.flightNumber)
+        assertEquals("LHR", ba.origin?.iata)
+        assertEquals("JFK", ba.destination?.iata)
+        assertEquals("XYZ789", ba.bookingRef)
+
+        val sixE = CalendarFlightScanner.parseCalendarEvent(
+            eventId = 3L,
+            title = "IndiGo 6E 1457 BLR-DEL",
+            description = null,
+            location = null,
+            startEpochMs = start,
+            endEpochMs = start + 165 * 60_000L
+        )
+        assertNotNull(sixE)
+        assertEquals("6E 1457", sixE!!.flightNumber)
+        assertEquals("BLR", sixE.origin?.iata)
+        assertEquals("DEL", sixE.destination?.iata)
+
+        assertNull(
+            CalendarFlightScanner.parseCalendarEvent(
+                eventId = 4L,
+                title = "Team Standup 101",
+                description = "Daily sync in Room B2",
+                location = "Zoom",
+                startEpochMs = start,
+                endEpochMs = start + 30 * 60_000L
+            )
+        )
+        assertNull(
+            CalendarFlightScanner.parseCalendarEvent(
+                eventId = 5L,
+                title = "Dentist Appointment",
+                description = "Annual checkup from MON to FRI",
+                location = "Downtown Clinic",
+                startEpochMs = start,
+                endEpochMs = start + 60 * 60_000L
+            )
+        )
+        assertNull(
+            CalendarFlightScanner.parseCalendarEvent(
+                eventId = 6L,
+                title = "Q1 Planning in Room B2",
+                description = "Budget review PM 30",
+                location = "HQ",
+                startEpochMs = start,
+                endEpochMs = start + 90 * 60_000L
+            )
+        )
     }
 }

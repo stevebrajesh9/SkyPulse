@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,8 +25,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -65,8 +68,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,20 +87,9 @@ import com.skypulse.flighttracker.live.LiveFlightNotificationManager
 import com.skypulse.flighttracker.model.AppSettings
 import com.skypulse.flighttracker.model.DataProviderMode
 import com.skypulse.flighttracker.model.Flight
-import com.skypulse.flighttracker.ui.theme.AmberDelay
-import com.skypulse.flighttracker.ui.theme.CardBorderSubtle
-import com.skypulse.flighttracker.ui.theme.CardGlassDark
-import com.skypulse.flighttracker.ui.theme.CardGlassElevated
-import com.skypulse.flighttracker.ui.theme.CyanDim
-import com.skypulse.flighttracker.ui.theme.CyanRadar
-import com.skypulse.flighttracker.ui.theme.EmeraldDim
-import com.skypulse.flighttracker.ui.theme.EmeraldPulse
-import com.skypulse.flighttracker.ui.theme.OledBlack
+import com.skypulse.flighttracker.model.ThemeMode
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
-import com.skypulse.flighttracker.ui.theme.SpaceNavy
-import com.skypulse.flighttracker.ui.theme.TextMuted
-import com.skypulse.flighttracker.ui.theme.TextPrimary
-import com.skypulse.flighttracker.ui.theme.TextSecondary
+import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
 import java.io.File
 import java.time.Instant
@@ -126,8 +120,10 @@ fun SettingsScreen(
     onStopLive: () -> Unit = {},
     onResetDemo: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
+    onOpenAirLabsAuth: () -> Unit = {},
     onClose: (() -> Unit)? = null
 ) {
+    val colors = SkyPulseTheme.colors
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scrollState = rememberScrollState()
@@ -171,7 +167,7 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(SpaceNavy)
+            .background(colors.sheetBackground)
             .imePadding()
             .navigationBarsPadding()
     ) {
@@ -188,13 +184,13 @@ fun SettingsScreen(
                     text = "Settings",
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     letterSpacing = (-0.5).sp
                 )
                 Text(
                     text = "$deviceModel • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
                     fontSize = 11.sp,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -204,15 +200,15 @@ fun SettingsScreen(
                 Surface(
                     onClick = onClose,
                     interactionSource = closeInteraction,
-                    color = CardGlassElevated,
+                    color = colors.cardElevated,
                     shape = CircleShape,
-                    border = BorderStroke(1.dp, CardBorderSubtle),
+                    border = BorderStroke(1.dp, colors.cardBorder),
                     modifier = Modifier
                         .size(34.dp)
                         .bouncyPress(closeInteraction, pressedScale = 0.90f)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close settings", tint = TextPrimary, modifier = Modifier.size(17.dp))
+                        Icon(Icons.Rounded.Close, contentDescription = "Close settings", tint = colors.textPrimary, modifier = Modifier.size(17.dp))
                     }
                 }
             }
@@ -242,7 +238,7 @@ fun SettingsScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Key,
                                 contentDescription = null,
-                                tint = if (hasKey) EmeraldPulse else AmberDelay,
+                                tint = if (hasKey) colors.emerald else colors.amber,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(8.dp))
@@ -250,20 +246,20 @@ fun SettingsScreen(
                                 text = "AirLabs Live Feed",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = TextPrimary,
+                                color = colors.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                         Surface(
-                            color = if (hasKey) EmeraldDim else CardGlassElevated,
+                            color = if (hasKey) colors.emeraldDim else colors.cardElevated,
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
                                 text = if (hasKey) "Connected" else "OpenSky Only",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (hasKey) EmeraldPulse else AmberDelay,
+                                color = if (hasKey) colors.emerald else colors.amber,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
@@ -273,37 +269,69 @@ fun SettingsScreen(
                         text = if (hasKey) {
                             "Encrypted in Android Keystore. Used for flight search, gates & delays with automatic OpenSky ADS-B fallback."
                         } else {
-                            "Add a free key from airlabs.co (1,000 req/mo) for flight search & gates. OpenSky ADS-B remains active at \$0."
+                            "Create or connect a free airlabs.co account (1,000 req/mo) for flight search & gates. OpenSky ADS-B remains active at \$0."
                         },
                         fontSize = 11.sp,
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         lineHeight = 15.sp
                     )
+
+                    // In-app Login / Register CTA (no external browser redirect)
+                    Button(
+                        onClick = onOpenAirLabsAuth,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.cyan,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Login,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (hasKey) "Login / Register (Switch Account)" else "Login / Register",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
 
                     OutlinedTextField(
                         value = apiKeyDraft,
                         onValueChange = { apiKeyDraft = it },
-                        placeholder = { Text("Paste AirLabs free API key", fontSize = 12.sp, color = TextMuted) },
+                        placeholder = { Text("Paste AirLabs free API key", fontSize = 12.sp, color = colors.textMuted) },
                         singleLine = true,
-                        textStyle = TextStyle(fontSize = 13.sp, color = TextPrimary),
+                        textStyle = TextStyle(fontSize = 13.sp, color = colors.textPrimary),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Ascii,
+                            autoCorrectEnabled = false
+                        ),
                         visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
                             IconButton(onClick = { showApiKey = !showApiKey }) {
                                 Icon(
                                     imageVector = if (showApiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                     contentDescription = if (showApiKey) "Hide key" else "Show key",
-                                    tint = TextSecondary,
+                                    tint = colors.textSecondary,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
                         },
                         shape = RoundedCornerShape(12.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = CyanRadar,
-                            unfocusedBorderColor = CardBorderSubtle,
-                            focusedContainerColor = CardGlassElevated,
-                            unfocusedContainerColor = CardGlassElevated,
-                            cursorColor = CyanRadar
+                            focusedBorderColor = colors.cyan,
+                            unfocusedBorderColor = colors.cardBorder,
+                            focusedContainerColor = colors.cardElevated,
+                            unfocusedContainerColor = colors.cardElevated,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary,
+                            cursorColor = colors.cyan
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -326,7 +354,10 @@ fun SettingsScreen(
                             enabled = apiKeyDraft.trim() != settings.apiKey,
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPulse, contentColor = OledBlack),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.emerald,
+                                contentColor = Color.White
+                            ),
                             modifier = Modifier.height(34.dp)
                         ) {
                             Text("Save Key", fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -344,11 +375,11 @@ fun SettingsScreen(
                                     )
                                 },
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, CardBorderSubtle),
+                                border = BorderStroke(1.dp, colors.cardBorder),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 modifier = Modifier.height(34.dp)
                             ) {
-                                Text("Clear", fontSize = 11.sp, color = TextSecondary)
+                                Text("Clear", fontSize = 11.sp, color = colors.textSecondary)
                             }
                         }
 
@@ -366,9 +397,9 @@ fun SettingsScreen(
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                             modifier = Modifier.height(32.dp)
                         ) {
-                            Text("airlabs.co", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = CyanRadar)
+                            Text("airlabs.co", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.cyan)
                             Spacer(Modifier.width(3.dp))
-                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = CyanRadar, modifier = Modifier.size(13.dp))
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = colors.cyan, modifier = Modifier.size(13.dp))
                         }
                     }
 
@@ -385,7 +416,7 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(CardGlassElevated, RoundedCornerShape(10.dp))
+                            .background(colors.cardElevated, RoundedCornerShape(10.dp))
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
@@ -397,13 +428,13 @@ fun SettingsScreen(
                                 text = "Monthly Quota ($currentMonth)",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = TextPrimary
+                                color = colors.textPrimary
                             )
                             Text(
                                 text = "$usedThisMonth / $limit used • $remaining left",
                                 style = TextStyle(fontFeatureSettings = "tnum"),
                                 fontSize = 11.sp,
-                                color = if (usageFraction > 0.85f) AmberDelay else TextSecondary
+                                color = if (usageFraction > 0.85f) colors.amber else colors.textSecondary
                             )
                         }
                         LinearProgressIndicator(
@@ -412,8 +443,8 @@ fun SettingsScreen(
                                 .fillMaxWidth()
                                 .height(4.dp)
                                 .clip(RoundedCornerShape(50)),
-                            color = if (usageFraction > 0.85f) AmberDelay else CyanRadar,
-                            trackColor = CardGlassDark
+                            color = if (usageFraction > 0.85f) colors.amber else colors.cyan,
+                            trackColor = colors.cardSurface
                         )
                     }
                 }
@@ -427,15 +458,15 @@ fun SettingsScreen(
                         Icon(
                             imageVector = Icons.Rounded.SystemUpdate,
                             contentDescription = null,
-                            tint = CyanRadar,
+                            tint = colors.cyan,
                             modifier = Modifier.size(18.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("App Updates", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                            Text("App Updates", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
                             Text(
                                 text = "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) • GitHub Releases",
                                 fontSize = 11.sp,
-                                color = TextSecondary,
+                                color = colors.textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -445,18 +476,18 @@ fun SettingsScreen(
                     when (val st = updateState) {
                         AppUpdateState.Idle -> Unit
                         AppUpdateState.Checking -> {
-                            Text("Checking GitHub Releases…", fontSize = 11.sp, color = TextSecondary)
+                            Text("Checking GitHub Releases…", fontSize = 11.sp, color = colors.textSecondary)
                             LinearProgressIndicator(
                                 modifier = Modifier.fillMaxWidth(),
-                                color = CyanRadar,
-                                trackColor = CardGlassElevated
+                                color = colors.cyan,
+                                trackColor = colors.cardElevated
                             )
                         }
                         is AppUpdateState.UpToDate -> {
                             Text(
                                 "Up to date (v${st.currentVersion}).",
                                 fontSize = 11.sp,
-                                color = EmeraldPulse,
+                                color = colors.emerald,
                                 fontWeight = FontWeight.Medium
                             )
                         }
@@ -465,46 +496,46 @@ fun SettingsScreen(
                                 text = "v${st.manifest.versionName} available" +
                                     if (st.manifest.notes.isNotBlank()) " — ${st.manifest.notes}" else "",
                                 fontSize = 11.sp,
-                                color = EmeraldPulse,
+                                color = colors.emerald,
                                 fontWeight = FontWeight.Medium,
                                 lineHeight = 15.sp
                             )
                             Button(
                                 onClick = { onDownloadUpdate(st.manifest) },
                                 shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPulse, contentColor = OledBlack),
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.emerald, contentColor = Color.White),
                                 modifier = Modifier.fillMaxWidth().height(36.dp)
                             ) {
                                 Text("Download & Install v${st.manifest.versionName}", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
                         }
                         is AppUpdateState.Downloading -> {
-                            Text("Downloading v${st.manifest.versionName}… ${st.progressPercent}%", fontSize = 11.sp, color = TextPrimary)
+                            Text("Downloading v${st.manifest.versionName}… ${st.progressPercent}%", fontSize = 11.sp, color = colors.textPrimary)
                             LinearProgressIndicator(
                                 progress = { st.progressPercent / 100f },
                                 modifier = Modifier.fillMaxWidth(),
-                                color = EmeraldPulse,
-                                trackColor = CardGlassElevated
+                                color = colors.emerald,
+                                trackColor = colors.cardElevated
                             )
                         }
                         is AppUpdateState.ReadyToInstall -> {
                             Text(
                                 "v${st.manifest.versionName} verified and ready to install.",
                                 fontSize = 11.sp,
-                                color = EmeraldPulse,
+                                color = colors.emerald,
                                 fontWeight = FontWeight.Medium
                             )
                             Button(
                                 onClick = { onInstallApk(st.apkFile) },
                                 shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPulse, contentColor = OledBlack),
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.emerald, contentColor = Color.White),
                                 modifier = Modifier.fillMaxWidth().height(36.dp)
                             ) {
                                 Text("Install Update", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
                         }
                         is AppUpdateState.Error -> {
-                            Text(st.message, fontSize = 11.sp, color = AmberDelay)
+                            Text(st.message, fontSize = 11.sp, color = colors.amber)
                         }
                     }
 
@@ -512,11 +543,11 @@ fun SettingsScreen(
                         OutlinedButton(
                             onClick = onCheckForUpdates,
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, CardBorderSubtle),
+                            border = BorderStroke(1.dp, colors.cardBorder),
                             contentPadding = PaddingValues(vertical = 6.dp),
                             modifier = Modifier.fillMaxWidth().height(34.dp)
                         ) {
-                            Text("Check for Updates", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                            Text("Check for Updates", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                         }
                     }
                 }
@@ -539,7 +570,7 @@ fun SettingsScreen(
                             Button(
                                 onClick = onRequestNotificationPermission,
                                 shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPulse, contentColor = OledBlack),
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.emerald, contentColor = Color.White),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 modifier = Modifier.weight(1f).height(34.dp)
                             ) {
@@ -549,23 +580,23 @@ fun SettingsScreen(
                             OutlinedButton(
                                 onClick = { LiveFlightNotificationManager.openExactAlarmSettings(context) },
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, CardBorderSubtle),
+                                border = BorderStroke(1.dp, colors.cardBorder),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 modifier = Modifier.weight(1f).height(34.dp)
                             ) {
-                                Text("Allow Exact Alarms", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                                Text("Allow Exact Alarms", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                             }
                         }
                         OutlinedButton(
                             onClick = { LiveFlightNotificationManager.openBatterySettings(context) },
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, CardBorderSubtle),
+                            border = BorderStroke(1.dp, colors.cardBorder),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier.weight(1f).height(34.dp)
                         ) {
-                            Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null, tint = CyanRadar, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null, tint = colors.cyan, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Battery Unrestricted", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Battery Unrestricted", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
 
@@ -575,13 +606,13 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Auto Live Updates (3h Before)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                            Text("Automatically pin & sync upcoming flights", fontSize = 11.sp, color = TextSecondary)
+                            Text("Auto Live Updates (3h Before)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                            Text("Automatically pin & sync upcoming flights", fontSize = 11.sp, color = colors.textSecondary)
                         }
                         Switch(
                             checked = settings.autoSyncLiveNotification,
                             onCheckedChange = { onUpdateSettings(settings.copy(autoSyncLiveNotification = it)) },
-                            colors = SwitchDefaults.colors(checkedThumbColor = OledBlack, checkedTrackColor = EmeraldPulse)
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = colors.emerald)
                         )
                     }
                 }
@@ -595,11 +626,11 @@ fun SettingsScreen(
                             Icon(
                                 imageVector = Icons.Rounded.NotificationsActive,
                                 contentDescription = null,
-                                tint = EmeraldPulse,
+                                tint = colors.emerald,
                                 modifier = Modifier.size(17.dp)
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text("Now Bar Lock Screen Pill", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                            Text("Now Bar Lock Screen Pill", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
                         }
 
                         val nowBarToggleOk = oneUiAllAppsEnabled ?: promotedAllowed
@@ -611,7 +642,7 @@ fun SettingsScreen(
                         Text(
                             text = "On One UI 8.5/9.0, enable 'Live notifications for all apps' in Developer Options and set Battery to Unrestricted for uninterrupted Now Bar updates.",
                             fontSize = 11.sp,
-                            color = TextSecondary,
+                            color = colors.textSecondary,
                             lineHeight = 15.sp
                         )
 
@@ -620,7 +651,7 @@ fun SettingsScreen(
                                 Button(
                                     onClick = { LiveFlightNotificationManager.openDeveloperOptions(context) },
                                     shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = TextPrimary, contentColor = OledBlack),
+                                    colors = ButtonDefaults.buttonColors(containerColor = colors.inverseSurface, contentColor = colors.inverseOnSurface),
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                                     modifier = Modifier.weight(1f).height(34.dp)
                                 ) {
@@ -630,11 +661,11 @@ fun SettingsScreen(
                             OutlinedButton(
                                 onClick = { LiveFlightNotificationManager.openLiveNotificationSettings(context) },
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, CardBorderSubtle),
+                                border = BorderStroke(1.dp, colors.cardBorder),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                                 modifier = Modifier.weight(1f).height(34.dp)
                             ) {
-                                Text("One UI Live Settings", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary, maxLines = 1)
+                                Text("One UI Live Settings", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, maxLines = 1)
                             }
                         }
                     }
@@ -644,19 +675,31 @@ fun SettingsScreen(
                 SectionHeader("PREFERENCES")
 
                 SettingsCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Appearance", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                        ThemeModeSegmentedSelector(
+                            selected = settings.themeMode,
+                            onSelect = { mode ->
+                                if (mode != settings.themeMode) {
+                                    onUpdateSettings(settings.copy(themeMode = mode))
+                                }
+                            }
+                        )
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Metric Units (km)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                            Text("Switch off for imperial miles", fontSize = 11.sp, color = TextSecondary)
+                            Text("Metric Units (km)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                            Text("Switch off for imperial miles", fontSize = 11.sp, color = colors.textSecondary)
                         }
                         Switch(
                             checked = settings.useMetricUnits,
                             onCheckedChange = { onUpdateSettings(settings.copy(useMetricUnits = it)) },
-                            colors = SwitchDefaults.colors(checkedThumbColor = OledBlack, checkedTrackColor = EmeraldPulse)
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = colors.emerald)
                         )
                     }
                 }
@@ -673,7 +716,7 @@ fun SettingsScreen(
                             "Add a flight or load sample flights to test live notifications."
                         },
                         fontSize = 11.sp,
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -690,9 +733,9 @@ fun SettingsScreen(
                             },
                             enabled = isLive || selectedFlight != null,
                             interactionSource = pinInteraction,
-                            color = if (isLive && !isSimulating) EmeraldPulse else EmeraldDim,
+                            color = if (isLive && !isSimulating) colors.emerald else colors.emeraldDim,
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, EmeraldPulse.copy(alpha = 0.5f)),
+                            border = BorderStroke(1.dp, colors.emerald.copy(alpha = 0.5f)),
                             modifier = Modifier
                                 .weight(1f)
                                 .bouncyPress(pinInteraction, pressedScale = 0.95f)
@@ -705,7 +748,7 @@ fun SettingsScreen(
                                 Icon(
                                     imageVector = if (isLive && !isSimulating) Icons.Rounded.NotificationsOff else Icons.Rounded.NotificationsActive,
                                     contentDescription = null,
-                                    tint = if (isLive && !isSimulating) OledBlack else EmeraldPulse,
+                                    tint = if (isLive && !isSimulating) Color.White else colors.emerald,
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Spacer(Modifier.width(5.dp))
@@ -717,7 +760,7 @@ fun SettingsScreen(
                                     },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isLive && !isSimulating) OledBlack else EmeraldPulse,
+                                    color = if (isLive && !isSimulating) Color.White else colors.emerald,
                                     maxLines = 1
                                 )
                             }
@@ -731,9 +774,9 @@ fun SettingsScreen(
                             },
                             enabled = isSimulating || selectedFlight != null,
                             interactionSource = simInteraction,
-                            color = if (isSimulating) CyanRadar else CyanDim,
+                            color = if (isSimulating) colors.cyan else colors.cyanDim,
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, CyanRadar.copy(alpha = 0.45f)),
+                            border = BorderStroke(1.dp, colors.cyan.copy(alpha = 0.45f)),
                             modifier = Modifier
                                 .weight(1f)
                                 .bouncyPress(simInteraction, pressedScale = 0.95f)
@@ -746,7 +789,7 @@ fun SettingsScreen(
                                 Icon(
                                     imageVector = if (isSimulating) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
                                     contentDescription = null,
-                                    tint = if (isSimulating) TextPrimary else CyanRadar,
+                                    tint = if (isSimulating) Color.White else colors.cyan,
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Spacer(Modifier.width(5.dp))
@@ -754,7 +797,7 @@ fun SettingsScreen(
                                     text = if (isSimulating) "Stop Sim" else "Sim Live",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isSimulating) TextPrimary else CyanRadar,
+                                    color = if (isSimulating) Color.White else colors.cyan,
                                     maxLines = 1
                                 )
                             }
@@ -764,8 +807,8 @@ fun SettingsScreen(
                     OutlinedButton(
                         onClick = onResetDemo,
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, CardBorderSubtle),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
+                        border = BorderStroke(1.dp, colors.cardBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textPrimary),
                         contentPadding = PaddingValues(vertical = 6.dp),
                         modifier = Modifier.fillMaxWidth().height(34.dp)
                     ) {
@@ -784,7 +827,7 @@ fun SettingsScreen(
                     .align(Alignment.TopCenter)
                     .background(
                         Brush.verticalGradient(
-                            listOf(SpaceNavy.copy(alpha = 0.92f), Color.Transparent)
+                            listOf(colors.sheetBackground.copy(alpha = 0.92f), Color.Transparent)
                         )
                     )
             )
@@ -795,10 +838,56 @@ fun SettingsScreen(
                     .align(Alignment.BottomCenter)
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.Transparent, SpaceNavy.copy(alpha = 0.85f), SpaceNavy)
+                            listOf(Color.Transparent, colors.sheetBackground.copy(alpha = 0.85f), colors.sheetBackground)
                         )
                     )
             )
+        }
+    }
+}
+
+@Composable
+private fun ThemeModeSegmentedSelector(
+    selected: ThemeMode,
+    onSelect: (ThemeMode) -> Unit
+) {
+    val colors = SkyPulseTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.cardElevated, RoundedCornerShape(12.dp))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        ThemeMode.entries.forEach { mode ->
+            val isSelected = mode == selected
+            val bg by animateColorAsState(
+                targetValue = if (isSelected) colors.inverseSurface else Color.Transparent,
+                animationSpec = SkyPulseMotion.effectSpring(),
+                label = "theme_seg_bg_${mode.name}"
+            )
+            val fg by animateColorAsState(
+                targetValue = if (isSelected) colors.inverseOnSurface else colors.textSecondary,
+                animationSpec = SkyPulseMotion.effectSpring(),
+                label = "theme_seg_fg_${mode.name}"
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(bg)
+                    .clickable { onSelect(mode) }
+            ) {
+                Text(
+                    text = mode.label,
+                    fontSize = 12.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = fg,
+                    maxLines = 1
+                )
+            }
         }
     }
 }
@@ -810,17 +899,18 @@ private fun SectionHeader(title: String) {
         fontSize = 10.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = 1.1.sp,
-        color = TextMuted,
+        color = SkyPulseTheme.colors.textMuted,
         modifier = Modifier.padding(start = 4.dp, top = 2.dp)
     )
 }
 
 @Composable
 private fun SettingsCard(content: @Composable () -> Unit) {
+    val colors = SkyPulseTheme.colors
     Surface(
-        color = CardGlassDark,
+        color = colors.cardSurface,
         shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, CardBorderSubtle),
+        border = BorderStroke(1.dp, colors.cardBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -834,13 +924,14 @@ private fun SettingsCard(content: @Composable () -> Unit) {
 
 @Composable
 private fun StatusCheckRow(label: String, ok: Boolean) {
+    val colors = SkyPulseTheme.colors
     val bg by animateColorAsState(
-        targetValue = if (ok) EmeraldDim.copy(alpha = 0.55f) else CardGlassElevated,
+        targetValue = if (ok) colors.emeraldDim.copy(alpha = 0.7f) else colors.cardElevated,
         animationSpec = SkyPulseMotion.effectSpring(),
         label = "status_row_bg"
     )
     val accent by animateColorAsState(
-        targetValue = if (ok) EmeraldPulse else AmberDelay,
+        targetValue = if (ok) colors.emerald else colors.amber,
         animationSpec = SkyPulseMotion.effectSpring(),
         label = "status_row_accent"
     )
@@ -855,7 +946,7 @@ private fun StatusCheckRow(label: String, ok: Boolean) {
         Text(
             text = label,
             fontSize = 11.sp,
-            color = TextPrimary,
+            color = colors.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)

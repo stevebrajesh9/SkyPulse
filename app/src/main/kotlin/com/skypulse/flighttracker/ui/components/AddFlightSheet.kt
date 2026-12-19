@@ -1,5 +1,7 @@
 package com.skypulse.flighttracker.ui.components
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -42,15 +44,21 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ConfirmationNumber
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.FlightLand
 import androidx.compose.material.icons.rounded.FlightTakeoff
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
@@ -73,6 +81,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -81,40 +90,35 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.skypulse.flighttracker.data.AirportDirectory
+import com.skypulse.flighttracker.data.CalendarDetectedFlight
+import com.skypulse.flighttracker.data.CalendarFlightScanner
 import com.skypulse.flighttracker.data.FlightFactory
 import com.skypulse.flighttracker.data.FlightSearchCandidate
 import com.skypulse.flighttracker.model.Airport
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.ParsedTicketResult
-import com.skypulse.flighttracker.ui.theme.CardBorderSubtle
-import com.skypulse.flighttracker.ui.theme.CardGlassDark
-import com.skypulse.flighttracker.ui.theme.CardGlassElevated
-import com.skypulse.flighttracker.ui.theme.CyanRadar
-import com.skypulse.flighttracker.ui.theme.EmeraldDim
-import com.skypulse.flighttracker.ui.theme.EmeraldPulse
-import com.skypulse.flighttracker.ui.theme.OledBlack
-import com.skypulse.flighttracker.ui.theme.RoseAlert
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
-import com.skypulse.flighttracker.ui.theme.SpaceNavy
-import com.skypulse.flighttracker.ui.theme.TextMuted
-import com.skypulse.flighttracker.ui.theme.TextPrimary
-import com.skypulse.flighttracker.ui.theme.TextSecondary
+import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private enum class AddSheetMode { SEARCH, ROUTE, MANUAL }
+private enum class AddSheetMode { SEARCH, ROUTE, IMPORT_SYNC, MANUAL }
 
 private val DISPLAY_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH)
 private val CHIP_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, dd MMM", Locale.ENGLISH)
@@ -153,6 +157,7 @@ fun AddFlightBottomSheet(
     onClearSearch: () -> Unit,
     onSelectSearchCandidate: (FlightSearchCandidate) -> Unit,
     onUploadTicketUri: (android.net.Uri) -> Unit,
+    onImportCalendarFlights: (List<CalendarDetectedFlight>) -> Unit = {},
     onOpenFractionChanged: (Float) -> Unit,
     onDismiss: () -> Unit,
     onAddManualFlight: (
@@ -234,6 +239,7 @@ fun AddFlightBottomSheet(
         onDismiss = onDismiss,
         onOpenFractionChanged = onOpenFractionChanged
     ) { requestClose ->
+        val colors = SkyPulseTheme.colors
         // Sticky Apple-style header with circular X button
         Row(
             modifier = Modifier
@@ -249,7 +255,7 @@ fun AddFlightBottomSheet(
                             modeName = AddSheetMode.SEARCH.name
                             onClearSearch()
                         },
-                        color = CardGlassElevated,
+                        color = colors.cardElevated,
                         shape = CircleShape,
                         modifier = Modifier.size(34.dp)
                     ) {
@@ -257,7 +263,7 @@ fun AddFlightBottomSheet(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = "Back",
-                                tint = TextPrimary,
+                                tint = colors.textPrimary,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -269,18 +275,19 @@ fun AddFlightBottomSheet(
                         text = when (mode) {
                             AddSheetMode.SEARCH -> "Add Flight"
                             AddSheetMode.ROUTE -> "Find by Route"
+                            AddSheetMode.IMPORT_SYNC -> "Import & Sync"
                             AddSheetMode.MANUAL -> if (parsedTicket != null) "Review Ticket" else "Manual Entry"
                         },
                         fontSize = 26.sp,
                         fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
+                        color = colors.textPrimary,
                         letterSpacing = (-0.5).sp
                     )
                     if (mode == AddSheetMode.SEARCH) {
                         Text(
                             text = "Enter airline, airport, or flight",
                             fontSize = 13.sp,
-                            color = TextSecondary
+                            color = colors.textSecondary
                         )
                     }
                 }
@@ -290,9 +297,9 @@ fun AddFlightBottomSheet(
             Surface(
                 onClick = requestClose,
                 interactionSource = closeInteraction,
-                color = CardGlassElevated,
+                color = colors.cardElevated,
                 shape = CircleShape,
-                border = BorderStroke(1.dp, CardBorderSubtle),
+                border = BorderStroke(1.dp, colors.cardBorder),
                 modifier = Modifier
                     .size(36.dp)
                     .bouncyPress(closeInteraction, pressedScale = 0.90f)
@@ -301,7 +308,7 @@ fun AddFlightBottomSheet(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Close",
-                        tint = TextPrimary,
+                        tint = colors.textPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -357,6 +364,10 @@ fun AddFlightBottomSheet(
                             onClearSearch()
                             modeName = AddSheetMode.ROUTE.name
                         },
+                        onOpenImportSyncMode = {
+                            onClearSearch()
+                            modeName = AddSheetMode.IMPORT_SYNC.name
+                        },
                         onOpenScanTicket = { documentPicker.launch(arrayOf("application/pdf", "image/*")) },
                         onOpenManualMode = { modeName = AddSheetMode.MANUAL.name }
                     )
@@ -374,6 +385,13 @@ fun AddFlightBottomSheet(
                         onRunRouteSearch = { o, d -> onSearchRoute(o, d, selectedDate) },
                         onSelectCandidate = { cand ->
                             onSelectSearchCandidate(cand)
+                            requestClose()
+                        }
+                    )
+
+                    AddSheetMode.IMPORT_SYNC -> ImportAndSyncView(
+                        onImportSelected = { items ->
+                            onImportCalendarFlights(items)
                             requestClose()
                         }
                     )
@@ -411,7 +429,7 @@ fun AddFlightBottomSheet(
                     .height(16.dp)
                     .align(Alignment.TopCenter)
                     .background(
-                        Brush.verticalGradient(listOf(SpaceNavy, Color.Transparent))
+                        Brush.verticalGradient(listOf(colors.sheetBackground, Color.Transparent))
                     )
             )
         }
@@ -435,9 +453,11 @@ private fun FlightySearchView(
     onReturnFlightTap: (Airport, Airport) -> Unit,
     onSelectCandidate: (FlightSearchCandidate) -> Unit,
     onOpenRouteMode: () -> Unit,
+    onOpenImportSyncMode: () -> Unit,
     onOpenScanTicket: () -> Unit,
     onOpenManualMode: () -> Unit
 ) {
+    val colors = SkyPulseTheme.colors
     val looksLikeFlightNum = remember(searchQuery) { FlightFactory.normalizeFlightNumber(searchQuery) }
     val matchingAirports = remember(searchQuery, looksLikeFlightNum) {
         if (searchQuery.trim().length >= 2 && looksLikeFlightNum == null) {
@@ -455,16 +475,16 @@ private fun FlightySearchView(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = onQueryChange,
-                placeholder = { Text("SQ 509, BLR, Singapore...", color = TextMuted) },
+                placeholder = { Text("SQ 509, BLR, Singapore...", color = colors.textMuted) },
                 leadingIcon = {
-                    Icon(Icons.Rounded.Search, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(20.dp))
                 },
                 trailingIcon = {
                     if (searchQuery.isNotBlank()) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Clear search",
-                            tint = TextSecondary,
+                            tint = colors.textSecondary,
                             modifier = Modifier
                                 .size(20.dp)
                                 .clickable { onQueryChange("") }
@@ -482,7 +502,7 @@ private fun FlightySearchView(
                     }
                 ),
                 shape = RoundedCornerShape(16.dp),
-                colors = obsidianFieldColors(),
+                colors = themedFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -499,9 +519,9 @@ private fun FlightySearchView(
                 Surface(
                     onClick = { onTriggerFlightSearch(looksLikeFlightNum) },
                     interactionSource = interaction,
-                    color = CyanRadar.copy(alpha = 0.16f),
+                    color = colors.cyan.copy(alpha = 0.14f),
                     shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, CyanRadar.copy(alpha = 0.55f)),
+                    border = BorderStroke(1.dp, colors.cyan.copy(alpha = 0.50f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .bouncyPress(interaction, pressedScale = 0.97f)
@@ -512,24 +532,24 @@ private fun FlightySearchView(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Search, contentDescription = null, tint = CyanRadar, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.cyan, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(10.dp))
                             Column {
                                 Text(
                                     text = "Search flight $looksLikeFlightNum",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = TextPrimary
+                                    color = colors.textPrimary
                                 )
                                 Text(
                                     text = "Live schedule for ${selectedDate.format(CHIP_DATE_FMT)}",
                                     fontSize = 12.sp,
-                                    color = TextSecondary
+                                    color = colors.textSecondary
                                 )
                             }
                         }
                         if (isSearching) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = CyanRadar)
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.cyan)
                         }
                     }
                 }
@@ -543,16 +563,16 @@ private fun FlightySearchView(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = CyanRadar)
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.cyan)
                     Spacer(Modifier.width(10.dp))
-                    Text("Searching live flights…", fontSize = 13.sp, color = TextSecondary)
+                    Text("Searching live flights…", fontSize = 13.sp, color = colors.textSecondary)
                 }
             }
         }
 
         if (searchError != null) {
             item {
-                Text(searchError, fontSize = 12.sp, color = RoseAlert)
+                Text(searchError, fontSize = 12.sp, color = colors.rose)
             }
         }
 
@@ -564,7 +584,7 @@ private fun FlightySearchView(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp,
-                    color = TextSecondary
+                    color = colors.textSecondary
                 )
             }
             items(searchResults, key = { "${it.flightNumber}_${it.origin.iata}_${it.departureLocal}" }) { cand ->
@@ -572,7 +592,7 @@ private fun FlightySearchView(
             }
         }
 
-        // Matching airports from 7,913-airport directory (Screenshot 7)
+        // Matching airports from 7,913-airport directory
         if (matchingAirports.isNotEmpty()) {
             item {
                 Text(
@@ -580,7 +600,7 @@ private fun FlightySearchView(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp,
-                    color = TextSecondary
+                    color = colors.textSecondary
                 )
             }
             items(matchingAirports, key = { it.iata }) { ap ->
@@ -588,7 +608,7 @@ private fun FlightySearchView(
             }
         }
 
-        // Default Flighty shortcuts when query is empty (Screenshots 2 & 3)
+        // Default shortcuts when query is empty
         if (searchQuery.isBlank() && searchResults.isEmpty()) {
             if (latestUpcomingFlight != null) {
                 item {
@@ -596,7 +616,7 @@ private fun FlightySearchView(
                         icon = Icons.Rounded.SwapHoriz,
                         title = "Return Flight",
                         subtitle = "${latestUpcomingFlight.destination.iata} → ${latestUpcomingFlight.origin.iata}",
-                        accent = EmeraldPulse,
+                        accent = colors.emerald,
                         onClick = { onReturnFlightTap(latestUpcomingFlight.destination, latestUpcomingFlight.origin) }
                     )
                 }
@@ -609,15 +629,15 @@ private fun FlightySearchView(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.1.sp,
-                    color = TextMuted
+                    color = colors.textMuted
                 )
             }
 
             item {
                 Surface(
-                    color = CardGlassDark,
+                    color = colors.cardSurface,
                     shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, CardBorderSubtle)
+                    border = BorderStroke(1.dp, colors.cardBorder)
                 ) {
                     Column {
                         MoreMenuRow(
@@ -626,14 +646,21 @@ private fun FlightySearchView(
                             subtitle = "Browse real flights between any two airports",
                             onClick = onOpenRouteMode
                         )
-                        HorizontalDivider(color = CardBorderSubtle.copy(alpha = 0.6f), modifier = Modifier.padding(horizontal = 16.dp))
+                        HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.7f), modifier = Modifier.padding(horizontal = 16.dp))
+                        MoreMenuRow(
+                            icon = Icons.Rounded.Sync,
+                            title = "Import & Sync",
+                            subtitle = "Calendar sync, email scan & CSV imports",
+                            onClick = onOpenImportSyncMode
+                        )
+                        HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.7f), modifier = Modifier.padding(horizontal = 16.dp))
                         MoreMenuRow(
                             icon = Icons.Rounded.ConfirmationNumber,
                             title = "Find by Flight Number",
                             subtitle = "Type e.g. SQ 509, 6E 1457, BA 117 above",
                             onClick = { onQueryChange("SQ ") }
                         )
-                        HorizontalDivider(color = CardBorderSubtle.copy(alpha = 0.6f), modifier = Modifier.padding(horizontal = 16.dp))
+                        HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.7f), modifier = Modifier.padding(horizontal = 16.dp))
                         MoreMenuRow(
                             icon = Icons.Rounded.QrCodeScanner,
                             title = if (isScanningTicket) "Scanning Ticket…" else "Scan Boarding Pass / PDF",
@@ -641,7 +668,7 @@ private fun FlightySearchView(
                             loading = isScanningTicket,
                             onClick = { if (!isScanningTicket) onOpenScanTicket() }
                         )
-                        HorizontalDivider(color = CardBorderSubtle.copy(alpha = 0.6f), modifier = Modifier.padding(horizontal = 16.dp))
+                        HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.7f), modifier = Modifier.padding(horizontal = 16.dp))
                         MoreMenuRow(
                             icon = Icons.Rounded.EditNote,
                             title = "Manual Entry",
@@ -654,10 +681,380 @@ private fun FlightySearchView(
 
             if (ticketError != null) {
                 item {
-                    Text(ticketError, fontSize = 12.sp, color = RoseAlert)
+                    Text(ticketError, fontSize = 12.sp, color = colors.rose)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ImportAndSyncView(
+    onImportSelected: (List<CalendarDetectedFlight>) -> Unit
+) {
+    val colors = SkyPulseTheme.colors
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var isScanningCalendar by remember { mutableStateOf(false) }
+    var calendarScanned by remember { mutableStateOf(false) }
+    var calendarPermDenied by remember { mutableStateOf(false) }
+    var detectedFlights by remember { mutableStateOf<List<CalendarDetectedFlight>>(emptyList()) }
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+
+    var showEmailInfo by rememberSaveable { mutableStateOf(false) }
+    var showCsvInfo by rememberSaveable { mutableStateOf(false) }
+
+    fun runCalendarScan() {
+        scope.launch {
+            isScanningCalendar = true
+            calendarPermDenied = false
+            val results = CalendarFlightScanner.scanDeviceCalendars(context)
+            detectedFlights = results
+            selectedIds = results.filter { it.canImport }.map { it.eventId }.toSet()
+            calendarScanned = true
+            isScanningCalendar = false
+        }
+    }
+
+    val calendarPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            runCalendarScan()
+        } else {
+            calendarPermDenied = true
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text(
+                text = "Pull flights into SkyPulse without leaving the app.",
+                fontSize = 13.sp,
+                color = colors.textSecondary
+            )
+        }
+
+        // 1. Calendar Sync (working offline on-device CalendarContract scanner)
+        item {
+            Surface(
+                color = colors.cardSurface,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, colors.cardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(colors.emeraldDim)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Event,
+                                contentDescription = null,
+                                tint = colors.emerald,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Calendar Sync", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                            Text("Offline on-device scan via CalendarContract", fontSize = 12.sp, color = colors.textSecondary)
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            val granted = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.READ_CALENDAR
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (granted) runCalendarScan()
+                            else calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
+                        },
+                        enabled = !isScanningCalendar,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.emerald, contentColor = Color.White),
+                        modifier = Modifier.fillMaxWidth().height(42.dp)
+                    ) {
+                        if (isScanningCalendar) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Scanning Calendar…", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        } else {
+                            Text(
+                                text = if (calendarScanned) "Scan Calendar Again" else "Scan Device Calendar",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    if (calendarPermDenied) {
+                        Text(
+                            text = "Calendar permission is required to scan flight events locally. Your events never leave your device.",
+                            fontSize = 12.sp,
+                            color = colors.amber
+                        )
+                    }
+
+                    if (calendarScanned && detectedFlights.isEmpty()) {
+                        Surface(
+                            color = colors.cardElevated,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "No flight events detected in your calendar (checked past 30 days to next 12 months).",
+                                fontSize = 12.sp,
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+
+                    if (detectedFlights.isNotEmpty()) {
+                        Text(
+                            text = "DETECTED FLIGHTS (${detectedFlights.size})",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp,
+                            color = colors.textMuted
+                        )
+
+                        detectedFlights.forEach { item ->
+                            val dateStr = remember(item.departureEpochMs) {
+                                Instant.ofEpochMilli(item.departureEpochMs)
+                                    .atZone(item.origin?.zone ?: ZoneId.systemDefault())
+                                    .toLocalDate()
+                                    .format(CHIP_DATE_FMT)
+                            }
+                            val checked = item.eventId in selectedIds
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(colors.cardElevated)
+                                    .clickable(enabled = item.canImport) {
+                                        selectedIds = if (checked) selectedIds - item.eventId else selectedIds + item.eventId
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    enabled = item.canImport,
+                                    onCheckedChange = { isChecked ->
+                                        selectedIds = if (isChecked) selectedIds + item.eventId else selectedIds - item.eventId
+                                    },
+                                    colors = CheckboxDefaults.colors(checkedColor = colors.emerald, checkmarkColor = Color.White)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    val titleLine = buildString {
+                                        append(item.flightNumber ?: item.eventTitle)
+                                        if (item.origin != null && item.destination != null) {
+                                            append(" • ${item.origin.iata} → ${item.destination.iata}")
+                                        }
+                                    }
+                                    Text(titleLine, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        text = if (item.canImport) {
+                                            "$dateStr • ${item.eventTitle}"
+                                        } else {
+                                            "$dateStr • Airport codes missing (add manually)"
+                                        },
+                                        fontSize = 11.sp,
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        val importable = detectedFlights.filter { it.eventId in selectedIds && it.canImport }
+                        Button(
+                            onClick = { onImportSelected(importable) },
+                            enabled = importable.isNotEmpty(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.inverseSurface, contentColor = colors.inverseOnSurface),
+                            modifier = Modifier.fillMaxWidth().height(42.dp)
+                        ) {
+                            Text(
+                                text = "Import Selected (${importable.size})",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Scan Email (Coming Soon stub — zero OAuth/Gmail SDKs)
+        item {
+            Surface(
+                onClick = { showEmailInfo = !showEmailInfo },
+                color = colors.cardSurface,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, colors.cardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(colors.cyanDim)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Email,
+                                contentDescription = null,
+                                tint = colors.cyan,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Scan Email", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                            Text("Auto-detect flight booking confirmations", fontSize = 12.sp, color = colors.textSecondary)
+                        }
+                        ComingSoonBadge()
+                    }
+                    if (showEmailInfo) {
+                        Surface(
+                            color = colors.cardElevated,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Automatic booking email scanning is coming in a future SkyPulse update with strict on-device privacy. For now, use Calendar Sync or Scan Boarding Pass / PDF.",
+                                fontSize = 12.sp,
+                                color = colors.textSecondary,
+                                lineHeight = 17.sp,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Import from Other Apps (.CSV) (Coming Soon modular stub)
+        item {
+            Surface(
+                onClick = { showCsvInfo = !showCsvInfo },
+                color = colors.cardSurface,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, colors.cardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(colors.cardElevated)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Description,
+                                contentDescription = null,
+                                tint = colors.violet,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Import from Other Apps (.CSV)", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                            Text("Migrate your flight history in one tap", fontSize = 12.sp, color = colors.textSecondary)
+                        }
+                        ComingSoonBadge()
+                    }
+
+                    val csvApps = listOf(
+                        "Flighty" to "Flighty export (.csv)",
+                        "myFlightradar24" to "FR24 flight logbook (.csv)",
+                        "Generic Trip Log" to "Standard flight CSV (.csv)"
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        csvApps.forEach { (appName, desc) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(colors.cardElevated)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(appName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                                    Text(desc, fontSize = 11.sp, color = colors.textSecondary)
+                                }
+                                ComingSoonBadge()
+                            }
+                        }
+                    }
+
+                    if (showCsvInfo) {
+                        Text(
+                            text = "CSV importers for Flighty, myFlightradar24, and standard trip logs are planned for an upcoming release with zero cloud uploads.",
+                            fontSize = 12.sp,
+                            color = colors.textSecondary,
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComingSoonBadge() {
+    val colors = SkyPulseTheme.colors
+    Surface(
+        color = colors.amberDim,
+        shape = RoundedCornerShape(50),
+        border = BorderStroke(0.8.dp, colors.amber.copy(alpha = 0.45f))
+    ) {
+        Text(
+            text = "Coming Soon",
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (colors.isDark) colors.amber else colors.onAmber,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
     }
 }
 
@@ -675,6 +1072,7 @@ private fun FlightyRouteSearchView(
     onRunRouteSearch: (Airport, Airport) -> Unit,
     onSelectCandidate: (FlightSearchCandidate) -> Unit
 ) {
+    val colors = SkyPulseTheme.colors
     val origin = remember(originIata) { AirportDirectory.findByIata(originIata) }
     val dest = remember(destIata) { AirportDirectory.findByIata(destIata) }
     val originHints = remember(originIata, origin) {
@@ -689,7 +1087,7 @@ private fun FlightyRouteSearchView(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Route pill inputs + swap button (Screenshot 6 style)
+        // Route pill inputs + swap button
         item {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -702,7 +1100,7 @@ private fun FlightyRouteSearchView(
                     placeholder = { Text("BLR") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                    colors = obsidianFieldColors(),
+                    colors = themedFieldColors(),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f)
                 )
@@ -712,13 +1110,13 @@ private fun FlightyRouteSearchView(
                         onOriginChange(destIata)
                         onDestChange(tmp)
                     },
-                    color = CardGlassElevated,
+                    color = colors.cardElevated,
                     shape = CircleShape,
-                    border = BorderStroke(1.dp, CardBorderSubtle),
+                    border = BorderStroke(1.dp, colors.cardBorder),
                     modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.SwapHoriz, contentDescription = "Swap airports", tint = TextPrimary, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.SwapHoriz, contentDescription = "Swap airports", tint = colors.textPrimary, modifier = Modifier.size(20.dp))
                     }
                 }
                 OutlinedTextField(
@@ -728,7 +1126,7 @@ private fun FlightyRouteSearchView(
                     placeholder = { Text("SIN") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                    colors = obsidianFieldColors(),
+                    colors = themedFieldColors(),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f)
                 )
@@ -755,13 +1153,13 @@ private fun FlightyRouteSearchView(
                 enabled = ready && !isSearching,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = TextPrimary,
-                    contentColor = OledBlack
+                    containerColor = colors.inverseSurface,
+                    contentColor = colors.inverseOnSurface
                 ),
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
                 if (isSearching) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = OledBlack)
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.inverseOnSurface)
                     Spacer(Modifier.width(8.dp))
                     Text("Searching ${origin?.iata} → ${dest?.iata}…", fontWeight = FontWeight.Bold)
                 } else {
@@ -777,7 +1175,7 @@ private fun FlightyRouteSearchView(
         }
 
         if (searchError != null) {
-            item { Text(searchError, fontSize = 12.sp, color = RoseAlert) }
+            item { Text(searchError, fontSize = 12.sp, color = colors.rose) }
         }
 
         if (searchResults.isNotEmpty()) {
@@ -787,7 +1185,7 @@ private fun FlightyRouteSearchView(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp,
-                    color = TextSecondary
+                    color = colors.textSecondary
                 )
             }
             items(searchResults, key = { "${it.flightNumber}_${it.departureLocal}" }) { cand ->
@@ -802,15 +1200,16 @@ private fun FlightSearchResultCard(
     candidate: FlightSearchCandidate,
     onClick: () -> Unit
 ) {
+    val colors = SkyPulseTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val durH = candidate.durationMinutes / 60
     val durM = candidate.durationMinutes % 60
     Surface(
         onClick = onClick,
         interactionSource = interaction,
-        color = CardGlassDark,
+        color = colors.cardSurface,
         shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, CardBorderSubtle),
+        border = BorderStroke(1.dp, colors.cardBorder),
         modifier = Modifier
             .fillMaxWidth()
             .bouncyPress(interaction, pressedScale = 0.97f)
@@ -828,14 +1227,14 @@ private fun FlightSearchResultCard(
                     text = if (durH > 0) "${durH}h" else "${durM}m",
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
-                    color = TextPrimary
+                    color = colors.textPrimary
                 )
                 if (durH > 0) {
                     Text(
                         text = "${durM}m",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
-                        color = TextSecondary
+                        color = colors.textSecondary
                     )
                 }
             }
@@ -851,7 +1250,7 @@ private fun FlightSearchResultCard(
                     Text(
                         text = "${candidate.flightNumber} • ${candidate.airlineName}",
                         fontSize = 12.sp,
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -861,38 +1260,38 @@ private fun FlightSearchResultCard(
                         text = candidate.statusLabel,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (candidate.delayMinutes > 10 || candidate.statusLabel == "Cancelled") RoseAlert else EmeraldPulse
+                        color = if (candidate.delayMinutes > 10 || candidate.statusLabel == "Cancelled") colors.rose else colors.emerald
                     )
                 }
                 Text(
                     text = "${candidate.origin.iata} to ${candidate.destination.iata}",
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    color = TextPrimary
+                    color = colors.textPrimary
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.FlightTakeoff, contentDescription = null, tint = EmeraldPulse, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Rounded.FlightTakeoff, contentDescription = null, tint = colors.emerald, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(
                         text = candidate.departureLocal.format(TIME_24_FMT),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = EmeraldPulse
+                        color = colors.emerald
                     )
                     candidate.arrivalLocal?.let { arr ->
                         Spacer(Modifier.width(14.dp))
-                        Icon(Icons.Rounded.FlightLand, contentDescription = null, tint = CyanRadar, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Rounded.FlightLand, contentDescription = null, tint = colors.cyan, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(
                             text = arr.format(TIME_24_FMT),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = CyanRadar
+                            color = colors.cyan
                         )
                     }
                     if (candidate.gate.isNotBlank()) {
                         Spacer(Modifier.width(12.dp))
-                        Text("Gate ${candidate.gate}", fontSize = 11.sp, color = TextSecondary)
+                        Text("Gate ${candidate.gate}", fontSize = 11.sp, color = colors.textSecondary)
                     }
                 }
             }
@@ -907,6 +1306,7 @@ private fun DateChipRow(
     onSelectDate: (LocalDate) -> Unit,
     allowCustomDate: Boolean = false
 ) {
+    val colors = SkyPulseTheme.colors
     val today = remember { LocalDate.now() }
     val offsets = remember { (0..7).toList() }
     val isCustomDate = remember(selectedDate, today) {
@@ -931,33 +1331,33 @@ private fun DateChipRow(
                         showDatePicker = false
                     }
                 ) {
-                    Text("OK", color = CyanRadar, fontWeight = FontWeight.Bold)
+                    Text("OK", color = colors.cyan, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) {
-                    Text("Cancel", color = TextSecondary)
+                    Text("Cancel", color = colors.textSecondary)
                 }
             },
-            colors = DatePickerDefaults.colors(containerColor = CardGlassDark)
+            colors = DatePickerDefaults.colors(containerColor = colors.cardSurface)
         ) {
             DatePicker(
                 state = pickerState,
                 colors = DatePickerDefaults.colors(
-                    containerColor = CardGlassDark,
-                    titleContentColor = TextPrimary,
-                    headlineContentColor = TextPrimary,
-                    weekdayContentColor = TextSecondary,
-                    subheadContentColor = TextSecondary,
-                    yearContentColor = TextPrimary,
-                    currentYearContentColor = CyanRadar,
-                    selectedYearContentColor = OledBlack,
-                    selectedYearContainerColor = CyanRadar,
-                    dayContentColor = TextPrimary,
-                    selectedDayContentColor = OledBlack,
-                    selectedDayContainerColor = CyanRadar,
-                    todayContentColor = CyanRadar,
-                    todayDateBorderColor = CyanRadar
+                    containerColor = colors.cardSurface,
+                    titleContentColor = colors.textPrimary,
+                    headlineContentColor = colors.textPrimary,
+                    weekdayContentColor = colors.textSecondary,
+                    subheadContentColor = colors.textSecondary,
+                    yearContentColor = colors.textPrimary,
+                    currentYearContentColor = colors.cyan,
+                    selectedYearContentColor = Color.White,
+                    selectedYearContainerColor = colors.cyan,
+                    dayContentColor = colors.textPrimary,
+                    selectedDayContentColor = Color.White,
+                    selectedDayContainerColor = colors.cyan,
+                    todayContentColor = colors.cyan,
+                    todayDateBorderColor = colors.cyan
                 )
             )
         }
@@ -968,9 +1368,9 @@ private fun DateChipRow(
             item(key = "pick_date") {
                 Surface(
                     onClick = { showDatePicker = true },
-                    color = if (isCustomDate) CyanRadar else CardGlassElevated,
+                    color = if (isCustomDate) colors.cyan else colors.cardElevated,
                     shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, if (isCustomDate) CyanRadar else CyanRadar.copy(alpha = 0.45f))
+                    border = BorderStroke(1.dp, if (isCustomDate) colors.cyan else colors.cyan.copy(alpha = 0.45f))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -980,14 +1380,14 @@ private fun DateChipRow(
                         Icon(
                             imageVector = Icons.Rounded.CalendarMonth,
                             contentDescription = "Pick any date",
-                            tint = if (isCustomDate) OledBlack else CyanRadar,
+                            tint = if (isCustomDate) Color.White else colors.cyan,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
                             text = if (isCustomDate) selectedDate.format(DISPLAY_DATE_FMT) else "Pick Date",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (isCustomDate) OledBlack else TextPrimary
+                            color = if (isCustomDate) Color.White else colors.textPrimary
                         )
                     }
                 }
@@ -1004,15 +1404,15 @@ private fun DateChipRow(
             val selected = date == selectedDate
             Surface(
                 onClick = { onSelectDate(date) },
-                color = if (selected) TextPrimary else CardGlassElevated,
+                color = if (selected) colors.inverseSurface else colors.cardElevated,
                 shape = RoundedCornerShape(50),
-                border = BorderStroke(1.dp, if (selected) TextPrimary else CardBorderSubtle)
+                border = BorderStroke(1.dp, if (selected) colors.inverseSurface else colors.cardBorder)
             ) {
                 Text(
                     text = label,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (selected) OledBlack else TextPrimary,
+                    color = if (selected) colors.inverseOnSurface else colors.textPrimary,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                 )
             }
@@ -1028,13 +1428,14 @@ private fun QuickActionRow(
     accent: Color,
     onClick: () -> Unit
 ) {
+    val colors = SkyPulseTheme.colors
     val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
         interactionSource = interaction,
-        color = CardGlassDark,
+        color = colors.cardSurface,
         shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, CardBorderSubtle),
+        border = BorderStroke(1.dp, colors.cardBorder),
         modifier = Modifier
             .fillMaxWidth()
             .bouncyPress(interaction, pressedScale = 0.98f)
@@ -1054,8 +1455,8 @@ private fun QuickActionRow(
             }
             Spacer(Modifier.width(12.dp))
             Column {
-                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                Text(subtitle, fontSize = 12.sp, color = TextSecondary)
+                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                Text(subtitle, fontSize = 12.sp, color = colors.textSecondary)
             }
         }
     }
@@ -1069,6 +1470,7 @@ private fun MoreMenuRow(
     loading: Boolean = false,
     onClick: () -> Unit
 ) {
+    val colors = SkyPulseTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1077,44 +1479,45 @@ private fun MoreMenuRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (loading) {
-            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = CyanRadar)
+            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.cyan)
         } else {
-            Icon(icon, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(21.dp))
+            Icon(icon, contentDescription = null, tint = colors.textPrimary, modifier = Modifier.size(21.dp))
         }
         Spacer(Modifier.width(14.dp))
         Column {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-            Text(subtitle, fontSize = 12.sp, color = TextSecondary)
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+            Text(subtitle, fontSize = 12.sp, color = colors.textSecondary)
         }
     }
 }
 
 @Composable
 private fun AirportResultRow(airport: Airport, onClick: () -> Unit) {
+    val colors = SkyPulseTheme.colors
     Surface(
         onClick = onClick,
-        color = CardGlassDark,
+        color = colors.cardSurface,
         shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, CardBorderSubtle),
+        border = BorderStroke(1.dp, colors.cardBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(color = CardGlassElevated, shape = RoundedCornerShape(8.dp)) {
+            Surface(color = colors.cardElevated, shape = RoundedCornerShape(8.dp)) {
                 Text(
                     text = airport.iata,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(airport.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${airport.iata} • ${airport.icao} • ${airport.city}", fontSize = 12.sp, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(airport.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${airport.iata} • ${airport.icao} • ${airport.city}", fontSize = 12.sp, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -1138,6 +1541,7 @@ private fun ManualFlightFormView(
     pinNowBar: Boolean, onPinNowBar: (Boolean) -> Unit,
     onSubmit: (String, Airport, Airport, LocalDate, LocalTime, LocalTime?, String) -> Unit
 ) {
+    val colors = SkyPulseTheme.colors
     var validationError by remember { mutableStateOf<String?>(null) }
     val resolvedOrigin = remember(originQuery) { AirportDirectory.findByIata(originQuery) }
     val resolvedDest = remember(destQuery) { AirportDirectory.findByIata(destQuery) }
@@ -1160,33 +1564,33 @@ private fun ManualFlightFormView(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(EmeraldDim, RoundedCornerShape(14.dp))
+                    .background(colors.emeraldDim, RoundedCornerShape(14.dp))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = if (parsedTicket.parsedFromBarcode) Icons.Rounded.CheckCircle else Icons.Rounded.AutoAwesome,
                     contentDescription = null,
-                    tint = EmeraldPulse,
+                    tint = colors.emerald,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(parsedTicket.rawSummary, fontSize = 12.sp, color = EmeraldPulse, fontWeight = FontWeight.Medium)
+                Text(parsedTicket.rawSummary, fontSize = 12.sp, color = colors.emerald, fontWeight = FontWeight.Medium)
             }
         }
 
-        val colors = obsidianFieldColors()
+        val fieldColors = themedFieldColors()
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 value = flightNumber, onValueChange = { onFlightNumber(it.uppercase()); validationError = null },
                 label = { Text("Flight #") }, placeholder = { Text("SQ 509") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                colors = colors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1.1f)
+                colors = fieldColors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1.1f)
             )
             OutlinedTextField(
                 value = flightDateText, onValueChange = { onFlightDateText(it); validationError = null },
                 label = { Text("Date") }, singleLine = true,
-                colors = colors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
+                colors = fieldColors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
             )
         }
 
@@ -1194,16 +1598,16 @@ private fun ManualFlightFormView(
             OutlinedTextField(
                 value = originQuery, onValueChange = { onOriginQuery(it.uppercase()); validationError = null },
                 label = { Text("From (IATA)") },
-                supportingText = { Text(resolvedOrigin?.city ?: "e.g. BLR", color = if (resolvedOrigin != null) EmeraldPulse else TextMuted, fontSize = 11.sp) },
+                supportingText = { Text(resolvedOrigin?.city ?: "e.g. BLR", color = if (resolvedOrigin != null) colors.emerald else colors.textMuted, fontSize = 11.sp) },
                 singleLine = true, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                colors = colors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
+                colors = fieldColors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
             )
             OutlinedTextField(
                 value = destQuery, onValueChange = { onDestQuery(it.uppercase()); validationError = null },
                 label = { Text("To (IATA)") },
-                supportingText = { Text(resolvedDest?.city ?: "e.g. SIN", color = if (resolvedDest != null) EmeraldPulse else TextMuted, fontSize = 11.sp) },
+                supportingText = { Text(resolvedDest?.city ?: "e.g. SIN", color = if (resolvedDest != null) colors.emerald else colors.textMuted, fontSize = 11.sp) },
                 singleLine = true, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                colors = colors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
+                colors = fieldColors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
             )
         }
 
@@ -1211,12 +1615,12 @@ private fun ManualFlightFormView(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 originSuggestions.forEach { ap ->
                     OutlinedButton(onClick = { onOriginQuery(ap.iata) }, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                        Text("From: ${ap.iata} • ${ap.city}", fontSize = 11.sp, color = TextPrimary)
+                        Text("From: ${ap.iata} • ${ap.city}", fontSize = 11.sp, color = colors.textPrimary)
                     }
                 }
                 destSuggestions.forEach { ap ->
                     OutlinedButton(onClick = { onDestQuery(ap.iata) }, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                        Text("To: ${ap.iata} • ${ap.city}", fontSize = 11.sp, color = TextPrimary)
+                        Text("To: ${ap.iata} • ${ap.city}", fontSize = 11.sp, color = colors.textPrimary)
                     }
                 }
             }
@@ -1226,55 +1630,55 @@ private fun ManualFlightFormView(
             OutlinedTextField(
                 value = depTimeText, onValueChange = { onDepTimeText(it); validationError = null },
                 label = { Text("Dep (HH:mm)") }, singleLine = true,
-                colors = colors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
+                colors = fieldColors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
             )
             OutlinedTextField(
                 value = arrTimeText, onValueChange = { onArrTimeText(it); validationError = null },
                 label = { Text("Arr (Optional)") }, placeholder = { Text("Auto") }, singleLine = true,
-                colors = colors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
+                colors = fieldColors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
             )
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(value = terminal, onValueChange = onTerminal, label = { Text("Term") }, singleLine = true, colors = colors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f))
-            OutlinedTextField(value = gate, onValueChange = { onGate(it.uppercase()) }, label = { Text("Gate") }, singleLine = true, colors = colors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f))
-            OutlinedTextField(value = seat, onValueChange = { onSeat(it.uppercase()) }, label = { Text("Seat") }, singleLine = true, colors = colors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(0.9f))
+            OutlinedTextField(value = terminal, onValueChange = onTerminal, label = { Text("Term") }, singleLine = true, colors = fieldColors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f))
+            OutlinedTextField(value = gate, onValueChange = { onGate(it.uppercase()) }, label = { Text("Gate") }, singleLine = true, colors = fieldColors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f))
+            OutlinedTextField(value = seat, onValueChange = { onSeat(it.uppercase()) }, label = { Text("Seat") }, singleLine = true, colors = fieldColors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(0.9f))
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 value = bookingRef, onValueChange = { onBookingRef(it.uppercase()) },
                 label = { Text("Booking Ref / PNR") }, singleLine = true,
-                colors = colors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1.2f)
+                colors = fieldColors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1.2f)
             )
             OutlinedTextField(
                 value = boardingTimeText, onValueChange = { onBoardingTimeText(it); validationError = null },
                 label = { Text("Boarding (Opt.)") }, placeholder = { Text("Auto") }, singleLine = true,
-                colors = colors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
+                colors = fieldColors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
             )
         }
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(CardGlassDark, RoundedCornerShape(14.dp))
+                .background(colors.cardSurface, RoundedCornerShape(14.dp))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Pin to Now Bar", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                Text("Start Live Update immediately", fontSize = 11.sp, color = TextSecondary)
+                Text("Pin to Now Bar", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                Text("Start Live Update immediately", fontSize = 11.sp, color = colors.textSecondary)
             }
             Switch(
                 checked = pinNowBar,
                 onCheckedChange = onPinNowBar,
-                colors = SwitchDefaults.colors(checkedThumbColor = OledBlack, checkedTrackColor = EmeraldPulse)
+                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = colors.emerald)
             )
         }
 
         if (validationError != null) {
-            Text(validationError.orEmpty(), fontSize = 12.sp, color = RoseAlert, fontWeight = FontWeight.Medium)
+            Text(validationError.orEmpty(), fontSize = 12.sp, color = colors.rose, fontWeight = FontWeight.Medium)
         }
 
         Button(
@@ -1303,7 +1707,7 @@ private fun ManualFlightFormView(
                 }
             },
             shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = TextPrimary, contentColor = OledBlack),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.inverseSurface, contentColor = colors.inverseOnSurface),
             modifier = Modifier.fillMaxWidth().height(52.dp)
         ) {
             Text("Add Flight", fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -1312,13 +1716,13 @@ private fun ManualFlightFormView(
 }
 
 @Composable
-private fun obsidianFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = TextPrimary,
-    unfocusedBorderColor = CardBorderSubtle,
-    focusedContainerColor = CardGlassDark,
-    unfocusedContainerColor = CardGlassDark,
-    focusedTextColor = TextPrimary,
-    unfocusedTextColor = TextPrimary,
-    focusedLabelColor = TextPrimary,
-    unfocusedLabelColor = TextSecondary
+private fun themedFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = SkyPulseTheme.colors.textPrimary,
+    unfocusedBorderColor = SkyPulseTheme.colors.cardBorder,
+    focusedContainerColor = SkyPulseTheme.colors.cardSurface,
+    unfocusedContainerColor = SkyPulseTheme.colors.cardSurface,
+    focusedTextColor = SkyPulseTheme.colors.textPrimary,
+    unfocusedTextColor = SkyPulseTheme.colors.textPrimary,
+    focusedLabelColor = SkyPulseTheme.colors.textPrimary,
+    unfocusedLabelColor = SkyPulseTheme.colors.textSecondary
 )

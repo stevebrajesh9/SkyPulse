@@ -43,6 +43,14 @@ enum class DataProviderMode(val displayName: String) {
     AIRLABS("AirLabs (free key, 1,000 requests / month)")
 }
 
+/** App appearance preference; follows Android system theme by default. */
+@Serializable
+enum class ThemeMode(val label: String) {
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark")
+}
+
 /** Last known real-world position/telemetry for a flight, from OpenSky or AirLabs. */
 @Serializable
 data class LiveFix(
@@ -205,7 +213,9 @@ data class AppSettings(
     val airLabsQuotaMonth: String = "",
     val airLabsRequestsUsed: Int = 0,
     val airLabsMonthlyLimit: Int = 1000,
-    val airLabsRemainingFromApi: Int? = null
+    val airLabsRemainingFromApi: Int? = null,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val onboardingDismissed: Boolean = false
 )
 
 data class PassportStats(

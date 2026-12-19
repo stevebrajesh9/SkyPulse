@@ -17,6 +17,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -28,6 +29,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -85,43 +87,38 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
+import com.skypulse.flighttracker.data.AirLabsOnboardingLogic
 import com.skypulse.flighttracker.data.AppUpdateState
 import com.skypulse.flighttracker.model.Flight
+import com.skypulse.flighttracker.ui.ColdStartAnimationGuard
 import com.skypulse.flighttracker.ui.SkyPulseViewModel
 import com.skypulse.flighttracker.ui.StatusBanner
 import com.skypulse.flighttracker.ui.components.AddFlightBottomSheet
+import com.skypulse.flighttracker.ui.components.AirLabsOnboardingSheet
 import com.skypulse.flighttracker.ui.components.AppleSheetOverlay
 import com.skypulse.flighttracker.ui.components.SkyPulseMapView
 import com.skypulse.flighttracker.ui.screens.FlightsScreen
 import com.skypulse.flighttracker.ui.screens.MapScreen
 import com.skypulse.flighttracker.ui.screens.PassportScreen
 import com.skypulse.flighttracker.ui.screens.SettingsScreen
-import com.skypulse.flighttracker.ui.theme.CardBorderSubtle
-import com.skypulse.flighttracker.ui.theme.CardGlassDark
-import com.skypulse.flighttracker.ui.theme.CyanRadar
-import com.skypulse.flighttracker.ui.theme.EmeraldPulse
-import com.skypulse.flighttracker.ui.theme.GlassPillActiveLens
-import com.skypulse.flighttracker.ui.theme.GlassPillBorder
-import com.skypulse.flighttracker.ui.theme.GlassPillBorderBottom
-import com.skypulse.flighttracker.ui.theme.GlassPillFillBottom
-import com.skypulse.flighttracker.ui.theme.GlassPillFillTop
-import com.skypulse.flighttracker.ui.theme.GlassPillLensBorder
-import com.skypulse.flighttracker.ui.theme.OledBlack
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
-import com.skypulse.flighttracker.ui.theme.TextPrimary
-import com.skypulse.flighttracker.ui.theme.TextSecondary
 import com.skypulse.flighttracker.ui.theme.bouncyPress
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** 3 main tabs in the iOS 26 slide-to-select Liquid Glass pill (Settings opens via top-right Gear). */
@@ -136,14 +133,25 @@ class MainActivity : ComponentActivity() {
     private val vm: SkyPulseViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
+        val app = application as SkyPulseApplication
+        splashScreen.setKeepOnScreenCondition { !app.ready.value }
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
         )
         handleNotificationIntent(intent)
         setContent {
-            SkyPulseTheme {
+            val settings by vm.settings.collectAsState()
+            SkyPulseTheme(themeMode = settings.themeMode) {
+                val isDark = SkyPulseTheme.colors.isDark
+                val view = LocalView.current
+                SideEffect {
+                    val controller = WindowCompat.getInsetsController(window, view)
+                    controller.isAppearanceLightStatusBars = !isDark
+                    controller.isAppearanceLightNavigationBars = !isDark
+                }
                 SkyPulseApp(vm)
             }
         }
@@ -167,7 +175,9 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun SkyPulseApp(vm: SkyPulseViewModel) {
+    val colors = SkyPulseTheme.colors
     val context = LocalContext.current
+    val appReady by vm.appReady.collectAsState()
     val flights by vm.flights.collectAsState()
     val selectedFlight by vm.selectedFlight.collectAsState()
     val activeLiveFlight by vm.activeLiveFlight.collectAsState()
@@ -189,16 +199,33 @@ fun SkyPulseApp(vm: SkyPulseViewModel) {
     val currentTab = runCatching { SkyPulseTab.valueOf(currentTabName) }.getOrDefault(SkyPulseTab.FLIGHTS)
     var showSearchSheet by rememberSaveable { mutableStateOf(false) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
+    var showOnboardingSheet by rememberSaveable { mutableStateOf(false) }
+    var reopenSettingsAfterAuth by rememberSaveable { mutableStateOf(false) }
+    var onboardingAutoChecked by rememberSaveable { mutableStateOf(false) }
     var mapShowAllRoutes by rememberSaveable { mutableStateOf(true) }
     var mapCameraResetKey by remember { mutableIntStateOf(0) }
     var pendingLiveAction by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
 
+    // Cold-start takeoff opening animation (plays strictly once per process cold launch)
+    var showColdStartOverlay by remember { mutableStateOf(ColdStartAnimationGuard.consumeShouldPlay()) }
+    var coldStartFinished by remember { mutableStateOf(!showColdStartOverlay) }
+
+    LaunchedEffect(coldStartFinished, appReady, settings.apiKey, settings.onboardingDismissed) {
+        if (coldStartFinished && appReady && !onboardingAutoChecked) {
+            onboardingAutoChecked = true
+            if (AirLabsOnboardingLogic.shouldAutoShowOnboarding(settings.apiKey, settings.onboardingDismissed)) {
+                showOnboardingSheet = true
+            }
+        }
+    }
+
     // Apple iOS sheet depth: scale underlying app subtly down to 0.945f when any sheet rises
     var searchSheetFraction by remember { mutableFloatStateOf(0f) }
     var settingsSheetFraction by remember { mutableFloatStateOf(0f) }
-    val activeSheetFraction = maxOf(searchSheetFraction, settingsSheetFraction)
+    var onboardingSheetFraction by remember { mutableFloatStateOf(0f) }
+    val activeSheetFraction = maxOf(searchSheetFraction, settingsSheetFraction, onboardingSheetFraction)
 
-    BackHandler(enabled = currentTab != SkyPulseTab.FLIGHTS && !showSearchSheet && !showSettingsSheet) {
+    BackHandler(enabled = currentTab != SkyPulseTab.FLIGHTS && !showSearchSheet && !showSettingsSheet && !showOnboardingSheet) {
         currentTabName = SkyPulseTab.FLIGHTS.name
     }
 
@@ -235,7 +262,7 @@ fun SkyPulseApp(vm: SkyPulseViewModel) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(OledBlack)
+            .background(colors.canvas)
     ) {
         // Underlying app content with subtle iOS scale-down & rounded corners when a sheet opens
         Box(
@@ -249,13 +276,13 @@ fun SkyPulseApp(vm: SkyPulseViewModel) {
                     shape = RoundedCornerShape((24f * activeSheetFraction).dp)
                 }
         ) {
-            // Persistent real black vector MapLibre map underneath Flights & Map tabs.
-            // Keeping one live map eliminates every clipping/flickering SharedTransition artifact!
+            // Persistent vector MapLibre map underneath Flights & Map tabs.
             SkyPulseMapView(
                 flights = flights,
                 focusedFlight = selectedFlight,
                 showAllRoutes = currentTab == SkyPulseTab.MAP && mapShowAllRoutes,
                 interactive = currentTab == SkyPulseTab.MAP,
+                isDarkTheme = colors.isDark,
                 topPadding = if (currentTab == SkyPulseTab.MAP) 104.dp else 88.dp,
                 bottomPadding = if (currentTab == SkyPulseTab.MAP) 176.dp else 430.dp,
                 cameraResetKey = mapCameraResetKey,
@@ -333,7 +360,7 @@ fun SkyPulseApp(vm: SkyPulseViewModel) {
                 )
             }
 
-            // Clean Bottom Vertical Black Fade Gradient behind the Floating Liquid Glass Pills
+            // Clean Bottom Vertical Canvas Fade Gradient behind the Floating Liquid Glass Pills
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -342,9 +369,9 @@ fun SkyPulseApp(vm: SkyPulseViewModel) {
                     .background(
                         Brush.verticalGradient(
                             0.0f to Color.Transparent,
-                            0.42f to OledBlack.copy(alpha = 0.72f),
-                            0.78f to OledBlack.copy(alpha = 0.94f),
-                            1.0f to OledBlack
+                            0.42f to colors.canvas.copy(alpha = 0.72f),
+                            0.78f to colors.canvas.copy(alpha = 0.94f),
+                            1.0f to colors.canvas
                         )
                     )
             )
@@ -398,6 +425,10 @@ fun SkyPulseApp(vm: SkyPulseViewModel) {
                 currentTabName = SkyPulseTab.FLIGHTS.name
             },
             onUploadTicketUri = vm::scanUploadedTicket,
+            onImportCalendarFlights = { items ->
+                vm.importCalendarFlights(items)
+                currentTabName = SkyPulseTab.FLIGHTS.name
+            },
             onOpenFractionChanged = { searchSheetFraction = it },
             onDismiss = { showSearchSheet = false },
             onAddManualFlight = { num, orig, dest, date, dep, arr, term, gate, seat, pnr, pax, src, pin, boarding ->
@@ -436,9 +467,98 @@ fun SkyPulseApp(vm: SkyPulseViewModel) {
                 onRequestNotificationPermission = {
                     notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 },
+                onOpenAirLabsAuth = {
+                    // Unmount SettingsScreen completely while AirLabs auth is active so Android
+                    // Autofill can never target Settings' API key field instead of the password input.
+                    reopenSettingsAfterAuth = true
+                    showSettingsSheet = false
+                    showOnboardingSheet = true
+                },
                 onClose = requestClose
             )
         }
+
+        // Custom In-App AirLabs Onboarding / Registration & Login Sheet
+        AirLabsOnboardingSheet(
+            visible = showOnboardingSheet,
+            onVerifyAndSaveKey = vm::verifyAndSaveAirLabsKey,
+            onSkip = vm::dismissOnboarding,
+            onDismiss = {
+                showOnboardingSheet = false
+                if (reopenSettingsAfterAuth) {
+                    reopenSettingsAfterAuth = false
+                    showSettingsSheet = true
+                }
+            },
+            onOpenFractionChanged = { onboardingSheetFraction = it }
+        )
+
+        // One-shot cold-start takeoff transition overlay (removed from composition once finished)
+        if (showColdStartOverlay) {
+            ColdStartTakeoffOverlay(
+                isDark = colors.isDark,
+                onFinished = {
+                    showColdStartOverlay = false
+                    coldStartFinished = true
+                }
+            )
+        }
+    }
+}
+
+/**
+ * Refined cold-start logo transition (~520ms, 120 Hz spring physics):
+ * Matches OS SplashScreen background + 108dp takeoff logo on frame 1 for an invisible handoff,
+ * holds briefly, then glides the takeoff silhouette upward-right while dissolving into the live map.
+ */
+@Composable
+private fun ColdStartTakeoffOverlay(
+    isDark: Boolean,
+    onFinished: () -> Unit
+) {
+    val bgColor = if (isDark) Color(0xFF000000) else Color(0xFFF6F7F9)
+    val logoRes = if (isDark) R.drawable.ic_splash_logo_dark else R.drawable.ic_splash_logo
+
+    val glideX = remember { Animatable(0f) }
+    val glideY = remember { Animatable(0f) }
+    val logoScale = remember { Animatable(1f) }
+    val logoAlpha = remember { Animatable(1f) }
+    val backdropAlpha = remember { Animatable(1f) }
+
+    val density = LocalDensity.current
+    val travelPx = with(density) { 54.dp.toPx() }
+
+    LaunchedEffect(Unit) {
+        delay(80L)
+        launch { glideX.animateTo(travelPx, SkyPulseMotion.spatialSpring()) }
+        launch { glideY.animateTo(-travelPx, SkyPulseMotion.spatialSpring()) }
+        launch { logoScale.animateTo(1.20f, SkyPulseMotion.gentleSpring()) }
+        launch { logoAlpha.animateTo(0f, tween(durationMillis = 360)) }
+        delay(70L)
+        backdropAlpha.animateTo(0f, tween(durationMillis = 370))
+        onFinished()
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = backdropAlpha.value }
+            .background(bgColor)
+    ) {
+        Image(
+            painter = painterResource(id = logoRes),
+            contentDescription = null,
+            modifier = Modifier
+                .size(160.dp)
+                .graphicsLayer {
+                    translationX = glideX.value
+                    translationY = glideY.value
+                    scaleX = logoScale.value
+                    scaleY = logoScale.value
+                    alpha = logoAlpha.value
+                }
+        )
     }
 }
 
@@ -455,14 +575,15 @@ private fun AppleLiquidGlassBottomBar(
     onOpenSearch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = SkyPulseTheme.colors
     val tabs = SkyPulseTab.entries
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val compactLabelStyle = remember {
         TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
     }
-    val glassFill = remember { Brush.verticalGradient(listOf(GlassPillFillTop, GlassPillFillBottom)) }
-    val glassBorder = remember { Brush.verticalGradient(listOf(GlassPillBorder, GlassPillBorderBottom)) }
+    val glassFill = remember(colors) { Brush.verticalGradient(listOf(colors.glassPillFillTop, colors.glassPillFillBottom)) }
+    val glassBorder = remember(colors) { Brush.verticalGradient(listOf(colors.glassPillBorderTop, colors.glassPillBorderBottom)) }
 
     Row(
         modifier = modifier,
@@ -474,7 +595,7 @@ private fun AppleLiquidGlassBottomBar(
             color = Color.Transparent,
             shape = RoundedCornerShape(50),
             border = BorderStroke(1.dp, glassBorder),
-            shadowElevation = 14.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier
                 .weight(1f)
                 .height(62.dp)
@@ -545,9 +666,9 @@ private fun AppleLiquidGlassBottomBar(
                 ) {
                     // Gliding Liquid Glass Active Lens Capsule with subtle top rim
                     Surface(
-                        color = GlassPillActiveLens,
+                        color = colors.glassPillActiveLens,
                         shape = RoundedCornerShape(50),
-                        border = BorderStroke(0.6.dp, GlassPillLensBorder),
+                        border = BorderStroke(0.6.dp, colors.glassPillLensBorder),
                         modifier = Modifier
                             .offset { IntOffset(currentOffsetPx.roundToInt(), 0) }
                             .width(slotWidthDp)
@@ -572,7 +693,7 @@ private fun AppleLiquidGlassBottomBar(
                                 label = "tab_icon_scale_${tab.name}"
                             )
                             val tint by animateColorAsState(
-                                targetValue = if (selected) CyanRadar else TextPrimary.copy(alpha = 0.80f),
+                                targetValue = if (selected) colors.cyan else colors.textPrimary.copy(alpha = 0.80f),
                                 animationSpec = SkyPulseMotion.effectSpring(),
                                 label = "tab_tint_${tab.name}"
                             )
@@ -637,7 +758,7 @@ private fun AppleLiquidGlassBottomBar(
             color = Color.Transparent,
             shape = CircleShape,
             border = BorderStroke(1.dp, glassBorder),
-            shadowElevation = 14.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier
                 .size(62.dp)
                 .bouncyPress(searchInteraction, pressedScale = 0.90f)
@@ -651,7 +772,7 @@ private fun AppleLiquidGlassBottomBar(
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = "Search or add flight",
-                    tint = TextPrimary,
+                    tint = colors.textPrimary,
                     modifier = Modifier.size(25.dp)
                 )
             }
@@ -672,14 +793,15 @@ private fun FloatingStatusBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = SkyPulseTheme.colors
     var lastNonNullBanner by remember { mutableStateOf<StatusBanner?>(null) }
     SideEffect {
         if (statusBanner != null) lastNonNullBanner = statusBanner
     }
     val displayBanner = statusBanner ?: lastNonNullBanner
 
-    val glassFill = remember { Brush.verticalGradient(listOf(GlassPillFillTop, GlassPillFillBottom)) }
-    val glassBorder = remember { Brush.verticalGradient(listOf(GlassPillBorder, GlassPillBorderBottom)) }
+    val glassFill = remember(colors) { Brush.verticalGradient(listOf(colors.glassPillFillTop, colors.glassPillFillBottom)) }
+    val glassBorder = remember(colors) { Brush.verticalGradient(listOf(colors.glassPillBorderTop, colors.glassPillBorderBottom)) }
     val bannerShape = RoundedCornerShape(26.dp)
 
     AnimatedVisibility(
@@ -696,7 +818,7 @@ private fun FloatingStatusBanner(
             color = Color.Transparent,
             shape = bannerShape,
             border = BorderStroke(1.dp, glassBorder),
-            shadowElevation = 12.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier
                 .animateContentSize(animationSpec = SkyPulseMotion.gentleSpring())
                 .pointerInput(Unit) {
@@ -735,19 +857,19 @@ private fun FloatingStatusBanner(
                             modifier = Modifier
                                 .size(7.dp)
                                 .clip(CircleShape)
-                                .background(EmeraldPulse)
+                                .background(colors.emerald)
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
                             text = banner?.message.orEmpty(),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = TextPrimary,
+                            color = colors.textPrimary,
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         val actionText = when {
                             banner?.canUndoDelete == true -> "UNDO"
-                            !banner?.actionLabel.isNullOrBlank() -> banner?.actionLabel
+                            !banner?.actionLabel.isNullOrBlank() -> banner.actionLabel
                             else -> null
                         }
                         if (actionText != null) {
@@ -766,7 +888,7 @@ private fun FloatingStatusBanner(
                                     text = actionText,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = EmeraldPulse
+                                    color = colors.emerald
                                 )
                             }
                         }

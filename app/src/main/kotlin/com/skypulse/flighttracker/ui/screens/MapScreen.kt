@@ -44,19 +44,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.skypulse.flighttracker.model.Flight
-import com.skypulse.flighttracker.ui.theme.CardBorderSubtle
-import com.skypulse.flighttracker.ui.theme.CardGlassDark
-import com.skypulse.flighttracker.ui.theme.CardGlassElevated
-import com.skypulse.flighttracker.ui.theme.CyanRadar
-import com.skypulse.flighttracker.ui.theme.EmeraldPulse
-import com.skypulse.flighttracker.ui.theme.GlassPillBorder
-import com.skypulse.flighttracker.ui.theme.GlassPillBorderBottom
-import com.skypulse.flighttracker.ui.theme.GlassPillFillBottom
-import com.skypulse.flighttracker.ui.theme.GlassPillFillTop
-import com.skypulse.flighttracker.ui.theme.OledBlack
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
-import com.skypulse.flighttracker.ui.theme.TextPrimary
-import com.skypulse.flighttracker.ui.theme.TextSecondary
+import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
 
 /**
@@ -73,12 +62,13 @@ fun MapScreen(
     onRecenter: () -> Unit,
     onSelectFlight: (String) -> Unit
 ) {
+    val colors = SkyPulseTheme.colors
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val glassFill = remember { Brush.verticalGradient(listOf(GlassPillFillTop, GlassPillFillBottom)) }
-    val glassBorder = remember { Brush.verticalGradient(listOf(GlassPillBorder, GlassPillBorderBottom)) }
+    val glassFill = remember(colors) { Brush.verticalGradient(listOf(colors.glassPillFillTop, colors.glassPillFillBottom)) }
+    val glassBorder = remember(colors) { Brush.verticalGradient(listOf(colors.glassPillBorderTop, colors.glassPillBorderBottom)) }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Permanent top status-bar fade gradient (Samsung Settings style: from y=0 to ~3/4 above header)
+        // Permanent top status-bar fade gradient (Samsung Settings style)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -86,8 +76,8 @@ fun MapScreen(
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
-                        0.0f to OledBlack,
-                        0.55f to OledBlack.copy(alpha = 0.80f),
+                        0.0f to colors.canvas,
+                        0.55f to colors.canvas.copy(alpha = 0.80f),
                         1.0f to Color.Transparent
                     )
                 )
@@ -103,7 +93,8 @@ fun MapScreen(
             Surface(
                 color = Color.Transparent,
                 shape = RoundedCornerShape(22.dp),
-                border = BorderStroke(1.dp, glassBorder)
+                border = BorderStroke(1.dp, glassBorder),
+                shadowElevation = 0.dp
             ) {
                 Row(
                     modifier = Modifier
@@ -118,7 +109,7 @@ fun MapScreen(
                             text = "Global Flight Map",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            color = TextPrimary
+                            color = colors.textPrimary
                         )
                         Text(
                             text = when {
@@ -127,18 +118,18 @@ fun MapScreen(
                                 else -> "Pinch • Drag • Tilt • ${flights.size} routes"
                             },
                             fontSize = 11.sp,
-                            color = TextSecondary
+                            color = colors.textSecondary
                         )
                     }
                     if (flights.isNotEmpty()) {
                         Spacer(Modifier.width(8.dp))
                         val toggleBg by animateColorAsState(
-                            targetValue = if (showAllRoutes) TextPrimary else CardGlassElevated.copy(alpha = 0.8f),
+                            targetValue = if (showAllRoutes) colors.inverseSurface else colors.cardElevated.copy(alpha = 0.85f),
                             animationSpec = SkyPulseMotion.effectSpring(),
                             label = "map_toggle_bg"
                         )
                         val toggleFg by animateColorAsState(
-                            targetValue = if (showAllRoutes) OledBlack else TextPrimary,
+                            targetValue = if (showAllRoutes) colors.inverseOnSurface else colors.textPrimary,
                             animationSpec = SkyPulseMotion.effectSpring(),
                             label = "map_toggle_fg"
                         )
@@ -171,7 +162,7 @@ fun MapScreen(
             color = Color.Transparent,
             shape = CircleShape,
             border = BorderStroke(1.dp, glassBorder),
-            shadowElevation = 6.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
@@ -187,7 +178,7 @@ fun MapScreen(
                 Icon(
                     imageVector = Icons.Rounded.CenterFocusStrong,
                     contentDescription = "Fit routes to screen",
-                    tint = TextPrimary,
+                    tint = colors.textPrimary,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -206,7 +197,7 @@ fun MapScreen(
                 items(flights, key = { it.id }) { item ->
                     val active = !showAllRoutes && item.id == selectedFlight?.id
                     val borderColor by animateColorAsState(
-                        targetValue = if (active) CyanRadar else CardBorderSubtle,
+                        targetValue = if (active) colors.cyan else colors.cardBorder,
                         animationSpec = SkyPulseMotion.effectSpring(),
                         label = "route_pill_border"
                     )
@@ -217,7 +208,7 @@ fun MapScreen(
                     )
                     val pillInteraction = remember { MutableInteractionSource() }
                     Surface(
-                        color = if (active) CardGlassElevated.copy(alpha = 0.88f) else CardGlassDark.copy(alpha = 0.80f),
+                        color = if (active) colors.cardElevated.copy(alpha = 0.92f) else colors.cardSurface.copy(alpha = 0.88f),
                         shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(if (active) 1.5.dp else 1.dp, borderColor),
                         modifier = Modifier
@@ -235,12 +226,12 @@ fun MapScreen(
                                 text = "${item.origin.iata} → ${item.destination.iata}",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = TextPrimary
+                                color = colors.textPrimary
                             )
                             Text(
                                 text = "${item.flightNumber} • ${item.progressPercent}%",
                                 fontSize = 11.sp,
-                                color = if (item.isPast) TextSecondary else EmeraldPulse
+                                color = if (item.isPast) colors.textSecondary else colors.emerald
                             )
                         }
                     }

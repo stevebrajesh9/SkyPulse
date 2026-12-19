@@ -49,10 +49,13 @@ class SkyPulseApplication : Application() {
         )
         LiveFlightNotificationManager.ensureChannel(this)
         appScope.launch {
-            AirportDirectory.loadFromAssets(this@SkyPulseApplication)
-            WorldLandDirectory.loadFromAssets(this@SkyPulseApplication)
-            repository.initialize()
-            _ready.value = true
+            try {
+                AirportDirectory.loadFromAssets(this@SkyPulseApplication)
+                WorldLandDirectory.loadFromAssets(this@SkyPulseApplication)
+                repository.initialize()
+            } finally {
+                _ready.value = true
+            }
 
             // Keep the T-3h automatic Live Notification alarm in sync with saved flights
             combine(repository.flights, repository.settings) { flights, settings -> flights to settings }

@@ -9,6 +9,7 @@ import com.skypulse.flighttracker.BuildConfig
 import com.skypulse.flighttracker.SkyPulseApplication
 import com.skypulse.flighttracker.data.AppUpdateManager
 import com.skypulse.flighttracker.data.AppUpdateState
+import com.skypulse.flighttracker.data.CalendarDetectedFlight
 import com.skypulse.flighttracker.data.FlightFactory
 import com.skypulse.flighttracker.data.FlightRepository
 import com.skypulse.flighttracker.data.FlightSearchCandidate
@@ -17,6 +18,7 @@ import com.skypulse.flighttracker.live.LiveFlightNotificationManager
 import com.skypulse.flighttracker.live.LiveFlightService
 import com.skypulse.flighttracker.model.Airport
 import com.skypulse.flighttracker.model.AppSettings
+import com.skypulse.flighttracker.model.DataProviderMode
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.FlightClock
 import com.skypulse.flighttracker.model.ParsedTicketResult
@@ -33,6 +35,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.concurrent.atomic.AtomicLong
@@ -87,6 +90,7 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
     val updateState: StateFlow<AppUpdateState> = _updateState.asStateFlow()
 
     val settings: StateFlow<AppSettings> = repository.settings
+    val appReady: StateFlow<Boolean> = app.ready
 
     private val clockTicker = flow {
         while (true) {
@@ -436,6 +440,71 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.updateSettings(newSettings)
             postBanner("Settings saved")
+        }
+    }
+
+    /** Validates an AirLabs key via `/api/v9/ping` and saves it encrypted ONLY if valid. */
+    suspend fun verifyAndSaveAirLabsKey(rawKey: String): Result<Unit> {
+        val trimmed = rawKey.trim()
+        val result = telemetryService.verifyAirLabsApiKey(trimmed)
+        if (result.isSuccess) {
+            app.awaitReady()
+            repository.updateSettings(
+                settings.value.copy(
+                    apiKey = trimmed,
+                    providerMode = DataProviderMode.AIRLABS,
+                    onboardingDismissed = true
+                )
+            )
+            postBanner("AirLabs connected & encrypted")
+        }
+        return result
+    }
+
+    /** Dismisses first-launch AirLabs onboarding while keeping existing flights untouched. */
+    fun dismissOnboarding() {
+        viewModelScope.launch {
+            app.awaitReady()
+            if (!settings.value.onboardingDismissed) {
+                repository.updateSettings(settings.value.copy(onboardingDismissed = true))
+            }
+        }
+    }
+
+    /** Imports flights detected from the on-device calendar scanner into the repository. */
+    fun importCalendarFlights(items: List<CalendarDetectedFlight>) {
+        val valid = items.filter { it.origin != null && it.destination != null }
+        if (valid.isEmpty()) return
+        viewModelScope.launch {
+            app.awaitReady()
+            var firstId: String? = null
+            for (item in valid) {
+                val orig = item.origin ?: continue
+                val dest = item.destination ?: continue
+                val depZdt = Instant.ofEpochMilli(item.departureEpochMs).atZone(orig.zone)
+                val arrZdt = Instant.ofEpochMilli(item.arrivalEpochMs).atZone(dest.zone)
+                val flight = FlightFactory.create(
+                    flightNumber = item.flightNumber ?: "${orig.iata} ${dest.iata}",
+                    origin = orig,
+                    destination = dest,
+                    date = depZdt.toLocalDate(),
+                    departureLocal = depZdt.toLocalTime(),
+                    arrivalLocal = arrZdt.toLocalTime(),
+                    terminal = "",
+                    gate = "",
+                    seat = "",
+                    bookingRef = item.bookingRef,
+                    passengerName = "",
+                    sourceNote = "Calendar Sync"
+                )
+                repository.addFlight(flight)
+                if (firstId == null) firstId = flight.id
+            }
+            firstId?.let { _selectedFlightId.value = it }
+            postBanner(
+                if (valid.size == 1) "Imported 1 flight from Calendar"
+                else "Imported ${valid.size} flights from Calendar"
+            )
         }
     }
 

@@ -19,10 +19,10 @@ A matte-black, 120 Hz Android flight tracker built for **Android 14+ (API 34+)**
 
 ## Getting Started (Public Release APK)
 
-1. Download **`SkyPulse-v3.0.0-arm64-v8a.apk`** from the **Releases** page of this repository.
+1. Download **`SkyPulse-v4.0.0-arm64-v8a.apk`** from the **Releases** page of this repository.
 2. **Install on phone** (open from *Files* / *My Files* and allow installation if prompted), or install via ADB:
    ```powershell
-   adb install -r SkyPulse-v3.0.0-arm64-v8a.apk
+   adb install -r SkyPulse-v4.0.0-arm64-v8a.apk
    ```
 3. Launch **SkyPulse** and allow **Notifications** when prompted.
 4. **Add your free AirLabs API key (Recommended for Flight Search, Gates & Delays):**
@@ -84,10 +84,16 @@ A typical 4–6 hour flight uses **~10–14 AirLabs requests** (~1% of the 1,000
 
 ---
 
-## Roadmap / Future Releases
+## Actionable, \$0/Month Takeaways for Future SkyPulse Updates
 
-- **Multi-API-Key Support & Automatic Rotation:** Add multiple free AirLabs keys in Settings with automatic rotation when a key approaches its monthly quota.
-- **Additional Free Telemetry Providers:** Optional user-supplied keys for complementary aviation feeds.
+1. **Real Backdrop Blur (`Haze`):** Adding `dev.chrisbanes.haze` (Apache-2.0, \$0) to `AppleLiquidGlassBottomBar`, detached Search pill, `MapScreen` HUD, and `FloatingStatusBanner` to upgrade translucent fills to genuine live-map frosted glass refraction on API 34+.
+2. **Modular On-Device CSV Importers:** A pure Kotlin parser module mapping **Flighty**, **myFlightradar24**, and standard trip log `.csv` header schemas via `ActivityResultContracts.OpenDocument` (\$0/month, zero permissions, 100% offline).
+3. **Lightweight Vector Empty-State Animations:** Keep SkyPulse lean (avoid heavy MP4 onboarding videos or bulky PDFBox CMaps); prefer pure Compose Canvas / `graphics-shapes` vector motion.
+4. **Email Scanning Strategy (\$0/Month Friendly):** Rather than `gmail.readonly` OAuth (which requires CASA audits and paid backend hosting), support **Android Share Sheet (`ACTION_SEND`) for `.eml`/`.pdf`/confirmation text** completely on-device — zero OAuth, zero servers, \$0/month, maximum privacy.
+5. **Home Screen Widget (`Glance`):** `androidx.glance:glance-appwidget` (\$0) reading directly from `skypulse_flights_v2.json`.
+6. **Optional Calendar Write-Back:** Building on the offline `READ_CALENDAR` scanner, an opt-in **"Add to Calendar"** button using `Intent.ACTION_INSERT` (no `WRITE_CALENDAR` permission required).
+7. **Wear OS Companion App:** Explore a lightweight standalone Wear OS companion build sharing flight models and clock logic.
+8. **Multi-API-Key Rotation:** Optional multiple free-tier AirLabs keys with automatic quota-aware rotation.
 
 ---
 

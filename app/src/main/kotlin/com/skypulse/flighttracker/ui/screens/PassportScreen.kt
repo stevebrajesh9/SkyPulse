@@ -49,20 +49,8 @@ import androidx.compose.ui.unit.sp
 import com.skypulse.flighttracker.data.AirportDirectory
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.PassportStats
-import com.skypulse.flighttracker.ui.theme.CardBorderSubtle
-import com.skypulse.flighttracker.ui.theme.CardGlassDark
-import com.skypulse.flighttracker.ui.theme.CardGlassElevated
-import com.skypulse.flighttracker.ui.theme.CyanRadar
-import com.skypulse.flighttracker.ui.theme.EmeraldDim
-import com.skypulse.flighttracker.ui.theme.EmeraldPulse
-import com.skypulse.flighttracker.ui.theme.OledBlack
-import com.skypulse.flighttracker.ui.theme.RoseAlert
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
-import com.skypulse.flighttracker.ui.theme.SpaceNavy
-import com.skypulse.flighttracker.ui.theme.TextMuted
-import com.skypulse.flighttracker.ui.theme.TextPrimary
-import com.skypulse.flighttracker.ui.theme.TextSecondary
-import com.skypulse.flighttracker.ui.theme.VioletApproach
+import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
 import java.util.Locale
 
@@ -75,6 +63,7 @@ fun PassportScreen(
     onSelectFlight: (String) -> Unit,
     onDeleteFlight: (String) -> Unit
 ) {
+    val colors = SkyPulseTheme.colors
     var pendingDelete by remember { mutableStateOf<Flight?>(null) }
 
     val animatedDistanceKm by animateFloatAsState(
@@ -104,7 +93,7 @@ fun PassportScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(OledBlack)
+            .background(colors.canvas)
     ) {
     LazyColumn(
         state = listState,
@@ -125,7 +114,7 @@ fun PassportScreen(
                 text = "Flight Passport",
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
-                color = TextPrimary
+                color = colors.textPrimary
             )
             Text(
                 text = if (stats.upcomingFlights > 0) {
@@ -134,93 +123,95 @@ fun PassportScreen(
                     "Your personal aviation logbook & lifetime telemetry"
                 },
                 fontSize = 13.sp,
-                color = TextSecondary
+                color = colors.textSecondary
             )
         }
 
         // Hero Passport Booklet Card (completed flights only)
         item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        brush = Brush.linearGradient(
-                            colors = listOf(Color(0xFF18181B), Color(0xFF121214), Color(0xFF0E1612))
-                        ),
-                        shape = RoundedCornerShape(26.dp)
-                    )
-                    .padding(20.dp)
+            Surface(
+                color = Color.Transparent,
+                shape = RoundedCornerShape(26.dp),
+                border = BorderStroke(1.dp, colors.cardBorder),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.Public,
-                                contentDescription = null,
-                                tint = EmeraldPulse,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(brush = Brush.linearGradient(colors = colors.passportGradient))
+                        .padding(20.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Public,
+                                    contentDescription = null,
+                                    tint = colors.emerald,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "SKYPULSE PASSPORT",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 1.6.sp,
+                                    color = colors.emerald
+                                )
+                            }
                             Text(
-                                text = "SKYPULSE PASSPORT",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 1.6.sp,
-                                color = EmeraldPulse
+                                text = String.format(Locale.US, "%.2fx EARTH", animatedOrbits),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.cyan
                             )
                         }
-                        Text(
-                            text = String.format(Locale.US, "%.2fx EARTH", animatedOrbits),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = CyanRadar
-                        )
-                    }
 
-                    val distValue = if (useMetricUnits) {
-                        String.format(Locale.US, "%,.0f km", animatedDistanceKm)
-                    } else {
-                        String.format(Locale.US, "%,.0f mi", animatedDistanceKm * 0.621371f)
-                    }
+                        val distValue = if (useMetricUnits) {
+                            String.format(Locale.US, "%,.0f km", animatedDistanceKm)
+                        } else {
+                            String.format(Locale.US, "%,.0f mi", animatedDistanceKm * 0.621371f)
+                        }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        BigStat("DISTANCE", distValue, EmeraldPulse)
-                        BigStat(
-                            "TIME IN AIR",
-                            String.format(Locale.US, "%.1f hrs", animatedHours),
-                            CyanRadar
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        MiniStat("FLOWN", "${stats.totalFlights}")
-                        MiniStat("AIRPORTS", "${stats.uniqueAirports}")
-                        MiniStat("AIRLINES", "${stats.uniqueAirlines}")
-                        MiniStat("COUNTRIES", "${stats.uniqueCountries}")
-                    }
-
-                    Surface(
-                        color = OledBlack.copy(alpha = 0.45f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("LONGEST ROUTE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextMuted)
-                            Text(stats.longestRouteLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = VioletApproach)
+                            BigStat("DISTANCE", distValue, colors.emerald)
+                            BigStat(
+                                "TIME IN AIR",
+                                String.format(Locale.US, "%.1f hrs", animatedHours),
+                                colors.cyan
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            MiniStat("FLOWN", "${stats.totalFlights}")
+                            MiniStat("AIRPORTS", "${stats.uniqueAirports}")
+                            MiniStat("AIRLINES", "${stats.uniqueAirlines}")
+                            MiniStat("COUNTRIES", "${stats.uniqueCountries}")
+                        }
+
+                        Surface(
+                            color = if (colors.isDark) colors.canvas.copy(alpha = 0.45f) else colors.cardElevated,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("LONGEST ROUTE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.textMuted)
+                                Text(stats.longestRouteLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.violet)
+                            }
                         }
                     }
                 }
@@ -235,7 +226,7 @@ fun PassportScreen(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.1.sp,
-                    color = TextSecondary
+                    color = colors.textSecondary
                 )
                 Spacer(Modifier.height(8.dp))
                 FlowRow(
@@ -244,15 +235,15 @@ fun PassportScreen(
                 ) {
                     visitedAirports.forEach { code ->
                         Surface(
-                            color = CardGlassElevated,
+                            color = colors.cardElevated,
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, EmeraldPulse.copy(alpha = 0.35f))
+                            border = BorderStroke(1.dp, colors.emerald.copy(alpha = 0.35f))
                         ) {
                             Text(
                                 text = code,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = EmeraldPulse,
+                                color = colors.emerald,
                                 letterSpacing = 1.sp,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
@@ -268,7 +259,7 @@ fun PassportScreen(
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.1.sp,
-                color = TextSecondary
+                color = colors.textSecondary
             )
         }
 
@@ -278,9 +269,9 @@ fun PassportScreen(
             val rowInteraction = remember { MutableInteractionSource() }
 
             Surface(
-                color = CardGlassDark,
+                color = colors.cardSurface,
                 shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.dp, CardBorderSubtle),
+                border = BorderStroke(1.dp, colors.cardBorder),
                 modifier = Modifier
                     .animateItem(
                         fadeInSpec = SkyPulseMotion.effectSpring(),
@@ -306,18 +297,18 @@ fun PassportScreen(
                                 text = "${flight.origin.iata} → ${flight.destination.iata}",
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = TextPrimary
+                                color = colors.textPrimary
                             )
                             Spacer(Modifier.width(8.dp))
                             Surface(
-                                color = if (flight.isPast) EmeraldDim else CardGlassElevated,
+                                color = if (flight.isPast) colors.emeraldDim else colors.cardElevated,
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
                                     text = flight.flightNumber,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (flight.isPast) EmeraldPulse else CyanRadar,
+                                    color = if (flight.isPast) colors.emerald else colors.cyan,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                 )
                             }
@@ -327,7 +318,7 @@ fun PassportScreen(
                                     text = "UPCOMING",
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = CyanRadar
+                                    color = colors.cyan
                                 )
                             }
                         }
@@ -335,7 +326,7 @@ fun PassportScreen(
                         Text(
                             text = "${flight.airlineName} • ${flight.flightDate} • $distText",
                             fontSize = 12.sp,
-                            color = TextSecondary
+                            color = colors.textSecondary
                         )
                         val detail = buildString {
                             if (flight.aircraftType.isNotBlank()) append("${flight.aircraftType} • ")
@@ -344,7 +335,7 @@ fun PassportScreen(
                         Text(
                             text = detail,
                             fontSize = 11.sp,
-                            color = TextMuted
+                            color = colors.textMuted
                         )
                     }
 
@@ -352,7 +343,7 @@ fun PassportScreen(
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
                             contentDescription = "Delete ${flight.flightNumber}",
-                            tint = TextMuted
+                            tint = colors.textMuted
                         )
                     }
                 }
@@ -375,8 +366,8 @@ fun PassportScreen(
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                OledBlack.copy(alpha = 0.96f * topFadeAlpha),
-                                OledBlack.copy(alpha = 0.60f * topFadeAlpha),
+                                colors.canvas.copy(alpha = 0.96f * topFadeAlpha),
+                                colors.canvas.copy(alpha = 0.60f * topFadeAlpha),
                                 Color.Transparent
                             )
                         )
@@ -388,9 +379,9 @@ fun PassportScreen(
     pendingDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            containerColor = SpaceNavy,
-            titleContentColor = TextPrimary,
-            textContentColor = TextSecondary,
+            containerColor = colors.sheetBackground,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
             title = { Text("Remove ${target.flightNumber}?") },
             text = {
                 Text("Remove ${target.origin.iata} → ${target.destination.iata} (${target.flightDate}) from your logbook? You can undo right after.")
@@ -402,12 +393,12 @@ fun PassportScreen(
                         onDeleteFlight(target.id)
                     }
                 ) {
-                    Text("Remove", color = RoseAlert, fontWeight = FontWeight.Bold)
+                    Text("Remove", color = colors.rose, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) {
-                    Text("Cancel", color = TextSecondary)
+                    Text("Cancel", color = colors.textSecondary)
                 }
             }
         )
@@ -416,16 +407,18 @@ fun PassportScreen(
 
 @Composable
 private fun BigStat(label: String, value: String, color: Color) {
+    val colors = SkyPulseTheme.colors
     Column {
-        Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = TextSecondary)
+        Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = colors.textSecondary)
         Text(value, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = color)
     }
 }
 
 @Composable
 private fun MiniStat(label: String, value: String) {
+    val colors = SkyPulseTheme.colors
     Column(horizontalAlignment = Alignment.Start) {
-        Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-        Text(label, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = TextSecondary)
+        Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+        Text(label, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = colors.textSecondary)
     }
 }

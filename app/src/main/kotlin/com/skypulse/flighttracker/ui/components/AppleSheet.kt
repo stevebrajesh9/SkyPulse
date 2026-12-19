@@ -42,8 +42,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import com.skypulse.flighttracker.ui.theme.CardBorderSubtle
-import com.skypulse.flighttracker.ui.theme.SpaceNavy
+import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -155,12 +154,14 @@ fun AppleSheetOverlay(
         }
     }
 
+    val palette = SkyPulseTheme.colors
+
     Box(modifier = Modifier.fillMaxSize()) {
         // Dimmed backdrop scrim (tap anywhere above sheet to close)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.58f * openFraction))
+                .background(palette.scrim.copy(alpha = palette.scrim.alpha * openFraction))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -170,9 +171,9 @@ fun AppleSheetOverlay(
 
         // Sheet container anchored at bottom
         Surface(
-            color = SpaceNavy,
+            color = palette.sheetBackground,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            border = BorderStroke(1.dp, CardBorderSubtle.copy(alpha = 0.85f)),
+            border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.85f)),
             shadowElevation = 24.dp,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -227,7 +228,7 @@ fun AppleSheetOverlay(
                         modifier = Modifier
                             .width(38.dp)
                             .height(4.5.dp)
-                            .background(Color(0xFF48484E), RoundedCornerShape(50))
+                            .background(palette.sheetHandle, RoundedCornerShape(50))
                     )
                 }
 

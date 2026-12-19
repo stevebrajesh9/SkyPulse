@@ -19,10 +19,10 @@ A matte-black, 120 Hz Android flight tracker built for **Android 14+ (API 34+)**
 
 ## Getting Started (Public Release APK)
 
-1. Download **`SkyPulse-v4.1.1-arm64-v8a.apk`** from the **Releases** page of this repository.
+1. Download **`SkyPulse-v4.1.2-arm64-v8a.apk`** from the **Releases** page of this repository.
 2. **Install on phone** (open from *Files* / *My Files* and allow installation if prompted), or install via ADB:
    ```powershell
-   adb install -r SkyPulse-v4.1.1-arm64-v8a.apk
+   adb install -r SkyPulse-v4.1.2-arm64-v8a.apk
    ```
 3. Launch **SkyPulse** and allow **Notifications** when prompted.
 4. **Add your free AirLabs API key (Recommended for Flight Search, Gates & Delays):**

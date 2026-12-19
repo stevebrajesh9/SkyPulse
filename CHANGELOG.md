@@ -12,6 +12,14 @@ Newest entries are at the top. Format: **what changed** — *why*.
 
 ---
 
+## [4.1.2] – 2026-12-19
+
+### Fix Release Startup Crash (`WorkDatabase_Impl`)
+- **Added R8 keep rules for WorkManager & Room** (`app/proguard-rules.pro`) — *fixed immediate startup crash in minified Release builds (`Failed to create an instance of androidx.work.impl.WorkDatabase` inside `androidx.work.WorkManagerInitializer`, pulled in transitively by Jetpack Glance `1.1.1`) by keeping `WorkDatabase`, `WorkDatabase_Impl`, and `RoomDatabase` subclass no-arg constructors.*
+- **Bumped unified version to `4.1.2` (`versionCode = 14`)** (`app/build.gradle.kts`) — *Debug and Release match identically.*
+
+---
+
 ## [4.1.1] – 2026-12-19
 
 ### Release Clean-Start Fix, Unified Versioning, Manual Quota Refresh & Architecture Docs

@@ -29,6 +29,13 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 
+# WorkManager & Room (pulled in transitively by Jetpack Glance AppWidget)
+-keep class androidx.work.impl.WorkDatabase { *; }
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keep class * extends androidx.room.RoomDatabase {
+    public <init>();
+}
+
 # OkHttp / Okio optional platform classes
 -dontwarn okhttp3.internal.platform.**
 -dontwarn org.conscrypt.**

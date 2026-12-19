@@ -19,10 +19,10 @@ A matte-black, 120 Hz Android flight tracker built for **Android 14+ (API 34+)**
 
 ## Getting Started (Public Release APK)
 
-1. Download **`SkyPulse-v4.1.0-arm64-v8a.apk`** from the **Releases** page of this repository.
+1. Download **`SkyPulse-v4.1.1-arm64-v8a.apk`** from the **Releases** page of this repository.
 2. **Install on phone** (open from *Files* / *My Files* and allow installation if prompted), or install via ADB:
    ```powershell
-   adb install -r SkyPulse-v4.1.0-arm64-v8a.apk
+   adb install -r SkyPulse-v4.1.1-arm64-v8a.apk
    ```
 3. Launch **SkyPulse** and allow **Notifications** when prompted.
 4. **Add your free AirLabs API key (Recommended for Flight Search, Gates & Delays):**
@@ -94,6 +94,7 @@ A typical 4–6 hour flight uses **~10–14 AirLabs requests** (~1% of the 1,000
 6. **Optional Calendar Write-Back:** Building on the offline `READ_CALENDAR` scanner, an opt-in **"Add to Calendar"** button using `Intent.ACTION_INSERT` (no `WRITE_CALENDAR` permission required).
 7. **Wear OS Companion App:** Explore a lightweight standalone Wear OS companion build sharing flight models and clock logic.
 8. **Multi-API-Key Rotation:** Optional multiple free-tier AirLabs keys with automatic quota-aware rotation.
+9. **Pluggable \$0 Multi-API Aviation Stack (Planned Blueprint):** Keyless-first 4-layer pipeline combining keyless live ADS-B (`adsb.lol`, `adsb.fi`, OpenSky), aircraft/route metadata (`ADSBdb`, `HexDB.io`), NOAA/FAA worldwide airport weather (`AviationWeather.gov`), and pluggable free-tier schedule/gate/delay providers (OAG, AirLabs, AeroDataBox, Aviationstack) to cut schedule-provider usage from ~10–14 to ~3–4 calls/flight. See `DESIGN.docx` for full specs.
 
 ---
 

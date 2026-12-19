@@ -222,6 +222,7 @@ fun SkyPulseApp(
     val activeLiveFlight by vm.activeLiveFlight.collectAsState()
     val isSimulating by vm.isSimulatingLive.collectAsState()
     val isSyncingRadar by vm.isSyncingRadar.collectAsState()
+    val isRefreshingQuota by vm.isRefreshingQuota.collectAsState()
     val settings by vm.settings.collectAsState()
     val passportStats by vm.passportStats.collectAsState()
     val statusBanner by vm.statusBanner.collectAsState()
@@ -531,6 +532,8 @@ fun SkyPulseApp(
                     showSettingsSheet = false
                     showOnboardingSheet = true
                 },
+                isRefreshingQuota = isRefreshingQuota,
+                onRefreshQuota = vm::refreshAirLabsQuota,
                 onClose = requestClose
             )
         }

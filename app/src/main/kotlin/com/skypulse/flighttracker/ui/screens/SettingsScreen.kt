@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -124,6 +126,8 @@ fun SettingsScreen(
     onResetDemo: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onOpenAirLabsAuth: () -> Unit = {},
+    isRefreshingQuota: Boolean = false,
+    onRefreshQuota: () -> Unit = {},
     onClose: (() -> Unit)? = null
 ) {
     val colors = SkyPulseTheme.colors
@@ -297,7 +301,7 @@ fun SettingsScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Button(
@@ -312,14 +316,14 @@ fun SettingsScreen(
                             },
                             enabled = apiKeyDraft.trim() != settings.apiKey,
                             shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = colors.emerald,
                                 contentColor = Color.White
                             ),
                             modifier = Modifier.height(34.dp)
                         ) {
-                            Text("Save Key", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("Save Key", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
 
                         if (hasKey) {
@@ -335,10 +339,53 @@ fun SettingsScreen(
                                 },
                                 shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, colors.cardBorder),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp),
                                 modifier = Modifier.height(34.dp)
                             ) {
-                                Text("Clear", fontSize = 11.sp, color = colors.textSecondary)
+                                Text("Clear", fontSize = 11.sp, color = colors.textSecondary, maxLines = 1, softWrap = false)
+                            }
+                        }
+
+                        val refreshInteraction = remember { MutableInteractionSource() }
+                        Surface(
+                            onClick = onRefreshQuota,
+                            enabled = hasKey && !isRefreshingQuota,
+                            interactionSource = refreshInteraction,
+                            color = if (hasKey) colors.cyanDim else colors.cardElevated,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, if (hasKey) colors.cyan.copy(alpha = 0.45f) else colors.cardBorder),
+                            shadowElevation = 0.dp,
+                            modifier = Modifier
+                                .height(34.dp)
+                                .bouncyPress(refreshInteraction, pressedScale = 0.94f)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 10.dp)
+                            ) {
+                                if (isRefreshingQuota) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(13.dp),
+                                        strokeWidth = 1.8.dp,
+                                        color = colors.cyan
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = "Refresh quota",
+                                        tint = if (hasKey) colors.cyan else colors.textMuted,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (isRefreshingQuota) "Syncing" else "Refresh",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (hasKey) colors.cyan else colors.textMuted,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
 
@@ -356,7 +403,7 @@ fun SettingsScreen(
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                             modifier = Modifier.height(32.dp)
                         ) {
-                            Text("airlabs.co", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.cyan)
+                            Text("airlabs.co", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.cyan, maxLines = 1, softWrap = false)
                             Spacer(Modifier.width(3.dp))
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = colors.cyan, modifier = Modifier.size(13.dp))
                         }

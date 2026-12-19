@@ -215,7 +215,9 @@ data class AppSettings(
     val airLabsMonthlyLimit: Int = 1000,
     val airLabsRemainingFromApi: Int? = null,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val onboardingDismissed: Boolean = false
+    val onboardingDismissed: Boolean = false,
+    /** Explicit user opt-in via "Load Sample Flights" so Release never leaks Debug demo flights. */
+    val demoFlightsOptIn: Boolean = false
 )
 
 data class PassportStats(

@@ -12,6 +12,16 @@ Newest entries are at the top. Format: **what changed** — *why*.
 
 ---
 
+## [4.1.1] – 2026-12-19
+
+### Release Clean-Start Fix, Unified Versioning, Manual Quota Refresh & Architecture Docs
+- **Guaranteed zero pre-loaded flights in Release builds** (`FlightModels.kt`, `FlightRepository.kt`) — *root cause: Debug and Release share `applicationId`, and `backup_rules.xml` / `data_extraction_rules.xml` restore `skypulse_flights_v2.json` without `skypulse_settings_v2.json`, allowing Debug-seeded `isDemo` (`demo-*`) flights to leak into Release via Auto Backup or in-place Release-over-Debug installs. Added `demoFlightsOptIn` to `AppSettings` (persisted on explicit Settings "Load Sample Flights" tap, cleared when all demo flights are deleted); Release `initialize()` now strips unrequested `isDemo` / `demo-*` flights and rewrites `skypulse_flights_v2.json` atomically while preserving 100% of real user flights.*
+- **Unified version across Debug and Release builds** (`app/build.gradle.kts`) — *bumped `versionCode = 13` and `versionName = "4.1.1"` with identical versioning across Debug and Release (no `versionNameSuffix` divergence) and `DEFAULT_AIRLABS_API_KEY` left empty.*
+- **Manual AirLabs Quota Refresh button in Settings** (`FlightTelemetryService.kt`, `SkyPulseViewModel.kt`, `SettingsScreen.kt`, `MainActivity.kt`) — *extracted shared `pingAirLabs()` helper (`/api/v9/ping`) with `requests_left` parsing fallback and added a compact **Refresh** button next to **Save Key** / **Clear** inside Settings → AirLabs Live Feed so users can re-sync remaining monthly quota on demand.*
+- **Expanded `DESIGN.docx` to v4.1.1 & corrected Haze version note** (`DESIGN.docx`, `README.md`) — *corrected Haze note from `1.7.3` to `1.6.10` (pinned for `compileSdk 36` / AGP `9.0.1`), fixed OOXML `sectPr` placement, and added the ER diagram, end-to-end data flow & API call diagram, 9-category storage & data-leak threat model (with WebView cookie/storage hardening note), and the docs-only Future Pluggable $0 Multi-API Aviation Stack blueprint.*
+
+---
+
 ## [4.1.0] – 2026-12-19
 
 ### Code Reuse Refactor, Real Haze Blur, Working CSV & Share Sheet Import, Calendar Write-Back, Glance Widget & Wear OS Blueprint

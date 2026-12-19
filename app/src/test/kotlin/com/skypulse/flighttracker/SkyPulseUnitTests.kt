@@ -1114,6 +1114,111 @@ class SkyPulseUnitTests {
         assertTrue(FlightCsvImporter.parseCsv("Header1,Header2\n1,2").isEmpty())
     }
 
+    // ------------------------------------------------------------------ v4.1.1 Release demo-flight guard
+
+    @Test
+    fun repository_releaseStripsUnrequestedDemoFlightsAndRespectsOptIn() = runTest {
+        val now = Instant.parse("2026-12-17T12:00:00Z").toEpochMilli()
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val sin = AirportDirectory.findByIata("SIN")!!
+        val real = FlightFactory.create("SQ 509", blr, sin, LocalDate.of(2027, 1, 10), LocalTime.of(11, 50), LocalTime.of(19, 5))
+
+        // Debug first launch seeds demo flights; Release first launch is empty
+        val debugDir = tempFolder.newFolder("v411_debug")
+        val debugRepo = FlightRepository(debugDir, InMemorySecretStore(), seedDemoOnFirstLaunch = true) { now }
+        debugRepo.initialize()
+        assertTrue(debugRepo.flights.value.isNotEmpty())
+        assertTrue(debugRepo.flights.value.all { it.isDemo })
+
+        val releaseFresh = FlightRepository(tempFolder.newFolder("v411_release_fresh"), InMemorySecretStore(), seedDemoOnFirstLaunch = false) { now }
+        releaseFresh.initialize()
+        assertEquals(emptyList<com.skypulse.flighttracker.model.Flight>(), releaseFresh.flights.value)
+
+        // Release launched over Debug-seeded (or Auto-Backup restored) data strips demo flights but keeps real ones
+        debugRepo.addFlight(real)
+        val releaseOverDebug = FlightRepository(debugDir, InMemorySecretStore(), seedDemoOnFirstLaunch = false) { now }
+        releaseOverDebug.initialize()
+        assertEquals(listOf(real.id), releaseOverDebug.flights.value.map { it.id })
+        // Cleanup is persisted to disk
+        val reloaded = FlightRepository(debugDir, InMemorySecretStore(), seedDemoOnFirstLaunch = false) { now }
+        reloaded.initialize()
+        assertEquals(listOf(real.id), reloaded.flights.value.map { it.id })
+
+        // Explicit opt-in ("Load Sample Flights") survives restart in Release; deleting all demos clears opt-in
+        releaseOverDebug.resetToDemoFlights()
+        assertTrue(releaseOverDebug.settings.value.demoFlightsOptIn)
+        val optedIn = FlightRepository(debugDir, InMemorySecretStore(), seedDemoOnFirstLaunch = false) { now }
+        optedIn.initialize()
+        assertTrue(optedIn.flights.value.any { it.isDemo })
+        assertTrue(optedIn.flights.value.any { it.id == real.id })
+        for (f in optedIn.flights.value.filter { it.isDemo }) optedIn.deleteFlight(f.id)
+        assertFalse(optedIn.settings.value.demoFlightsOptIn)
+    }
+
+    // ------------------------------------------------------------------ v4.1.1 Manual AirLabs quota refresh
+
+    @Test
+    fun telemetryAndRepository_manualPingQuotaRefreshUpdatesStateAndHandlesErrors() = runTest {
+        val goodKey = "11111111-2222-3333-4444-555555555555"
+        val badKey = "99999999-8888-7777-6666-555555555555"
+        val limitedKey = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+        val noFieldKey = "12121212-3434-5656-7878-909090909090"
+        var calls = 0
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                calls++
+                val url = chain.request().url.toString()
+                val (code, body) = when {
+                    url.contains(goodKey) -> 200 to """{"response":{"pong":true},"request":{"key":{"limits_by_month":1000,"requests_left":957}}}"""
+                    url.contains(limitedKey) -> 429 to ""
+                    url.contains(noFieldKey) -> 200 to """{"response":{"pong":true},"request":{"key":{}}}"""
+                    else -> 200 to """{"error":{"message":"Unknown api_key","code":"unknown_api_key"}}"""
+                }
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(code)
+                    .message("x")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val repo = FlightRepository(
+            tempFolder.newFolder("quota_refresh_repo"),
+            InMemorySecretStore(goodKey),
+            nowMs = { Instant.parse("2026-12-19T10:00:00Z").toEpochMilli() }
+        )
+        repo.initialize()
+        val svc = FlightTelemetryService(client)
+
+        // Blank key: zero network
+        assertTrue(svc.refreshAirLabsQuota("  ").isFailure)
+        assertEquals(0, calls)
+
+        // Valid key: parses limit + requests_left and updates repository
+        val snap = svc.refreshAirLabsQuota(goodKey).getOrThrow()
+        assertEquals(1000, snap.monthlyLimit)
+        assertEquals(957, snap.remaining)
+        repo.recordAirLabsUsage(snap)
+        assertEquals(43, repo.settings.value.airLabsRequestsUsed)
+        assertEquals(957, repo.settings.value.airLabsRemainingFromApi)
+
+        // Missing quota fields: still valid, falls back to local counter (+1)
+        val fallback = svc.refreshAirLabsQuota(noFieldKey).getOrThrow()
+        assertNull(fallback.remaining)
+        repo.recordAirLabsUsage(fallback)
+        assertEquals(44, repo.settings.value.airLabsRequestsUsed)
+
+        // HTTP 429 and HTTP-200 error JSON both fail cleanly and never touch stored quota
+        val limited = svc.refreshAirLabsQuota(limitedKey)
+        assertTrue(limited.isFailure)
+        assertTrue(limited.exceptionOrNull()!!.message!!.contains("429"))
+        val bad = svc.refreshAirLabsQuota(badKey)
+        assertTrue(bad.isFailure)
+        assertEquals(44, repo.settings.value.airLabsRequestsUsed)
+    }
+
     @Test
     fun bookingEmailTextParser_extractsFlightRouteAndPnrOffline() {
         val sampleEmail = """

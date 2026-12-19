@@ -19,6 +19,7 @@ import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.Locale
@@ -154,32 +155,54 @@ class FlightTelemetryService(
      * Note: AirLabs returns HTTP 200 with an `"error"` JSON object for invalid keys, so we always
      * inspect the JSON body rather than relying on status code alone.
      */
-    suspend fun verifyAirLabsApiKey(apiKey: String): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+    suspend fun verifyAirLabsApiKey(apiKey: String): Result<Unit> =
+        pingAirLabs(apiKey, notifyCallback = true).map { Unit }
+
+    /** Refreshes the AirLabs monthly quota snapshot via `GET /api/v9/ping` without triggering the callback. */
+    suspend fun refreshAirLabsQuota(apiKey: String): Result<AirLabsQuotaSnapshot> =
+        pingAirLabs(apiKey, notifyCallback = false)
+
+    private suspend fun pingAirLabs(apiKey: String, notifyCallback: Boolean): Result<AirLabsQuotaSnapshot> =
+        withContext(Dispatchers.IO) {
             val key = apiKey.trim()
-            if (key.isBlank()) error("Enter an AirLabs API key.")
-            val url = airLabsPingBase.toHttpUrl().newBuilder()
-                .addQueryParameter("api_key", key)
-                .build()
-            val request = Request.Builder()
-                .url(url)
-                .header("User-Agent", "SkyPulse-Android/3.0")
-                .build()
-            client.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    error("AirLabs rejected the key (HTTP ${resp.code}).")
-                }
-                val bodyStr = resp.body?.string().orEmpty()
-                val root = json.parseToJsonElement(bodyStr).jsonObject
-                onAirLabsCall?.invoke(parseAirLabsQuota(root))
-                (root["error"] as? JsonObject)?.let { err ->
-                    val msg = err.str("message") ?: "Invalid AirLabs API key."
-                    error(redact(msg, key) ?: "Invalid AirLabs API key.")
-                }
+            if (key.isBlank()) {
+                return@withContext Result.failure(IllegalArgumentException("No AirLabs API key configured."))
             }
-            Unit
+            try {
+                val url = airLabsPingBase.toHttpUrl().newBuilder()
+                    .addQueryParameter("api_key", key)
+                    .build()
+                val request = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "SkyPulse-Android/3.0")
+                    .build()
+                client.newCall(request).execute().use { resp ->
+                    if (resp.code == 429) {
+                        error("AirLabs rate limit reached (HTTP 429). Try again later.")
+                    }
+                    if (!resp.isSuccessful) {
+                        error("AirLabs quota check failed (HTTP ${resp.code}).")
+                    }
+                    val bodyStr = resp.body?.string().orEmpty()
+                    val root = json.parseToJsonElement(bodyStr).jsonObject
+                    (root["error"] as? JsonObject)?.let { err ->
+                        val msg = err.str("message") ?: "Invalid AirLabs API key."
+                        error(redact(msg, key) ?: "Invalid AirLabs API key.")
+                    }
+                    val snapshot = parseAirLabsQuota(root)
+                    if (notifyCallback) {
+                        onAirLabsCall?.invoke(snapshot)
+                    }
+                    Result.success(snapshot)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                Result.failure(IOException("Could not reach AirLabs. Check your connection.", e))
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
         }
-    }
 
     // ------------------------------------------------------------------ Live Flight Search (AirLabs)
 
@@ -551,6 +574,7 @@ class FlightTelemetryService(
         val monthly = keyObj.int("limits_by_month")?.takeIf { it > 0 }
         val remaining = (keyObj.int("limits_total")
             ?: keyObj.int("limits_remaining")
+            ?: keyObj.int("requests_left")
             ?: keyObj.int("remaining"))
             ?.takeIf { rem -> rem >= 0 && (monthly == null || rem <= monthly) }
         return AirLabsQuotaSnapshot(monthlyLimit = monthly, remaining = remaining)

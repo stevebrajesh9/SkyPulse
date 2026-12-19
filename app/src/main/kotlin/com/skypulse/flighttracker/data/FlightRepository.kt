@@ -65,26 +65,6 @@ class FlightRepository(
     suspend fun initialize() = withContext(Dispatchers.IO) {
         mutex.withLock {
             dir.mkdirs()
-            when (val result = readFlightsFile()) {
-                is ReadResult.Ok -> _flights.value = result.flights
-                is ReadResult.Corrupt -> {
-                    val backup = File(dir, "${flightsFile.name}.corrupt-${nowMs()}")
-                    runCatching { Files.move(flightsFile.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING) }
-                    _flights.value = emptyList()
-                    _notice.value = "Your flights file was unreadable. A copy was saved as ${backup.name}."
-                }
-                ReadResult.Missing -> {
-                    val migrated = LegacyMigration.migrateFlights(dir)
-                    val initial = when {
-                        migrated.isNotEmpty() -> migrated
-                        seedDemoOnFirstLaunch -> DemoFlights.build(nowMs())
-                        else -> emptyList()
-                    }
-                    _flights.value = initial
-                    writeAtomically(flightsFile, json.encodeToString(initial))
-                }
-            }
-
             val stored: AppSettings? = if (settingsFile.exists()) {
                 runCatching { json.decodeFromString<AppSettings>(settingsFile.readText()) }.getOrNull()
             } else {
@@ -108,6 +88,39 @@ class FlightRepository(
                 writeAtomically(settingsFile, json.encodeToString(resolvedSettings))
             }
             _settings.value = resolvedSettings.copy(apiKey = secretKey)
+
+            when (val result = readFlightsFile()) {
+                is ReadResult.Ok -> {
+                    val loaded = result.flights
+                    if (!seedDemoOnFirstLaunch && !resolvedSettings.demoFlightsOptIn) {
+                        val cleaned = loaded.filterNot { it.isDemo || it.id.startsWith("demo-") }
+                        if (cleaned.size != loaded.size) {
+                            _flights.value = cleaned
+                            writeAtomically(flightsFile, json.encodeToString(cleaned))
+                        } else {
+                            _flights.value = loaded
+                        }
+                    } else {
+                        _flights.value = loaded
+                    }
+                }
+                is ReadResult.Corrupt -> {
+                    val backup = File(dir, "${flightsFile.name}.corrupt-${nowMs()}")
+                    runCatching { Files.move(flightsFile.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING) }
+                    _flights.value = emptyList()
+                    _notice.value = "Your flights file was unreadable. A copy was saved as ${backup.name}."
+                }
+                ReadResult.Missing -> {
+                    val migrated = LegacyMigration.migrateFlights(dir)
+                    val initial = when {
+                        migrated.isNotEmpty() -> migrated
+                        seedDemoOnFirstLaunch -> DemoFlights.build(nowMs())
+                        else -> emptyList()
+                    }
+                    _flights.value = initial
+                    writeAtomically(flightsFile, json.encodeToString(initial))
+                }
+            }
         }
     }
 
@@ -119,10 +132,26 @@ class FlightRepository(
     /** Deletes a flight and returns it (with its index) so the caller can offer "Undo". */
     suspend fun deleteFlight(flightId: String): Pair<Int, Flight>? {
         var removed: Pair<Int, Flight>? = null
-        mutate { list ->
+        mutex.withLock {
+            val list = _flights.value
             val idx = list.indexOfFirst { it.id == flightId }
             if (idx >= 0) removed = idx to list[idx]
-            list.filterNot { it.id == flightId }
+            val updatedFlights = list.filterNot { it.id == flightId }
+            _flights.value = updatedFlights
+            val clearOptIn = removed != null &&
+                _settings.value.demoFlightsOptIn &&
+                updatedFlights.none { it.isDemo || it.id.startsWith("demo-") }
+            val updatedSettings = if (clearOptIn) {
+                _settings.value.copy(demoFlightsOptIn = false).also { _settings.value = it }
+            } else {
+                null
+            }
+            withContext(Dispatchers.IO) {
+                writeAtomically(flightsFile, json.encodeToString(updatedFlights))
+                if (updatedSettings != null) {
+                    writeAtomically(settingsFile, json.encodeToString(updatedSettings))
+                }
+            }
         }
         return removed
     }
@@ -132,7 +161,19 @@ class FlightRepository(
         else list.toMutableList().apply { add(index.coerceIn(0, size), flight) }
     }
 
-    suspend fun resetToDemoFlights() = mutate { DemoFlights.build(nowMs()) + it.filterNot { f -> f.isDemo } }
+    suspend fun resetToDemoFlights() {
+        mutex.withLock {
+            val updatedFlights = DemoFlights.build(nowMs()) +
+                _flights.value.filterNot { it.isDemo || it.id.startsWith("demo-") }
+            _flights.value = updatedFlights
+            val updatedSettings = _settings.value.copy(demoFlightsOptIn = true)
+            _settings.value = updatedSettings
+            withContext(Dispatchers.IO) {
+                writeAtomically(flightsFile, json.encodeToString(updatedFlights))
+                writeAtomically(settingsFile, json.encodeToString(updatedSettings))
+            }
+        }
+    }
 
     suspend fun updateSettings(newSettings: AppSettings) {
         mutex.withLock {

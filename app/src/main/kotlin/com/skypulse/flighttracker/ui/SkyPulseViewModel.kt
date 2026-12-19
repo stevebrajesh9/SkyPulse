@@ -70,6 +70,9 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
     private val _isSyncingRadar = MutableStateFlow(false)
     val isSyncingRadar: StateFlow<Boolean> = _isSyncingRadar.asStateFlow()
 
+    private val _isRefreshingQuota = MutableStateFlow(false)
+    val isRefreshingQuota: StateFlow<Boolean> = _isRefreshingQuota.asStateFlow()
+
     private val _isScanningTicket = MutableStateFlow(false)
     val isScanningTicket: StateFlow<Boolean> = _isScanningTicket.asStateFlow()
 
@@ -442,6 +445,40 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.updateSettings(newSettings)
             postBanner("Settings saved")
+        }
+    }
+
+    /** Manually syncs the AirLabs monthly quota via `/api/v9/ping` without losing track of key validity. */
+    fun refreshAirLabsQuota() {
+        if (_isRefreshingQuota.value) return
+        val key = settings.value.apiKey.trim()
+        if (key.isBlank()) {
+            postBanner("Add an AirLabs API key first to refresh quota.")
+            return
+        }
+        viewModelScope.launch {
+            _isRefreshingQuota.value = true
+            try {
+                app.awaitReady()
+                telemetryService.refreshAirLabsQuota(key)
+                    .onSuccess { snapshot ->
+                        repository.recordAirLabsUsage(snapshot)
+                        val updated = settings.value
+                        val used = updated.airLabsRequestsUsed
+                        val limit = updated.airLabsMonthlyLimit.coerceAtLeast(1)
+                        val remaining = updated.airLabsRemainingFromApi ?: (limit - used).coerceAtLeast(0)
+                        if (snapshot.remaining != null) {
+                            postBanner("AirLabs quota synced: $remaining / $limit left")
+                        } else {
+                            postBanner("AirLabs key valid • $used / $limit used this month")
+                        }
+                    }
+                    .onFailure { err ->
+                        postBanner(err.message ?: "Unable to refresh AirLabs quota.")
+                    }
+            } finally {
+                _isRefreshingQuota.value = false
+            }
         }
     }
 

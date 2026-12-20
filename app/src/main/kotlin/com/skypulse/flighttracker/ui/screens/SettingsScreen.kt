@@ -28,11 +28,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
@@ -90,6 +92,7 @@ import com.skypulse.flighttracker.model.AppSettings
 import com.skypulse.flighttracker.model.DataProviderMode
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.ThemeMode
+import com.skypulse.flighttracker.ui.components.LocalDisplayCornerRadii
 import com.skypulse.flighttracker.ui.components.SegmentedPillSelector
 import com.skypulse.flighttracker.ui.components.SheetHeader
 import com.skypulse.flighttracker.ui.components.skyPulseTextFieldColors
@@ -116,6 +119,7 @@ fun SettingsScreen(
     activeLiveFlight: Flight? = null,
     isSimulating: Boolean = false,
     updateState: AppUpdateState = AppUpdateState.Idle,
+    updaterEnabled: Boolean = BuildConfig.ENABLE_IN_APP_UPDATER,
     onCheckForUpdates: () -> Unit = {},
     onDownloadUpdate: (UpdateManifest) -> Unit = {},
     onInstallApk: (File) -> Unit = {},
@@ -126,6 +130,7 @@ fun SettingsScreen(
     onResetDemo: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onOpenAirLabsAuth: () -> Unit = {},
+    onOpenAttributions: () -> Unit = {},
     isRefreshingQuota: Boolean = false,
     onRefreshQuota: () -> Unit = {},
     onClose: (() -> Unit)? = null
@@ -195,7 +200,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // ── 1. API & UPDATES ─────────────────────────────────────────────
-                SectionHeader("API & UPDATES")
+                SectionHeader(if (updaterEnabled) "API & UPDATES" else "LIVE DATA & API")
 
                 // AirLabs API Key + Monthly Quota Card
                 SettingsCard {
@@ -455,105 +460,107 @@ fun SettingsScreen(
                     }
                 }
 
-                // App Updates Card (GitHub Releases)
-                SettingsCard {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SystemUpdate,
-                            contentDescription = null,
-                            tint = colors.cyan,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("App Updates", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                            Text(
-                                text = "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) • GitHub Releases",
-                                fontSize = 11.sp,
-                                color = colors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    when (val st = updateState) {
-                        AppUpdateState.Idle -> Unit
-                        AppUpdateState.Checking -> {
-                            Text("Checking GitHub Releases…", fontSize = 11.sp, color = colors.textSecondary)
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth(),
-                                color = colors.cyan,
-                                trackColor = colors.cardElevated
-                            )
-                        }
-                        is AppUpdateState.UpToDate -> {
-                            Text(
-                                "Up to date (v${st.currentVersion}).",
-                                fontSize = 11.sp,
-                                color = colors.emerald,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                        is AppUpdateState.Available -> {
-                            Text(
-                                text = "v${st.manifest.versionName} available" +
-                                    if (st.manifest.notes.isNotBlank()) " — ${st.manifest.notes}" else "",
-                                fontSize = 11.sp,
-                                color = colors.emerald,
-                                fontWeight = FontWeight.Medium,
-                                lineHeight = 15.sp
-                            )
-                            Button(
-                                onClick = { onDownloadUpdate(st.manifest) },
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = colors.emerald, contentColor = Color.White),
-                                modifier = Modifier.fillMaxWidth().height(36.dp)
-                            ) {
-                                Text("Download & Install v${st.manifest.versionName}", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            }
-                        }
-                        is AppUpdateState.Downloading -> {
-                            Text("Downloading v${st.manifest.versionName}… ${st.progressPercent}%", fontSize = 11.sp, color = colors.textPrimary)
-                            LinearProgressIndicator(
-                                progress = { st.progressPercent / 100f },
-                                modifier = Modifier.fillMaxWidth(),
-                                color = colors.emerald,
-                                trackColor = colors.cardElevated
-                            )
-                        }
-                        is AppUpdateState.ReadyToInstall -> {
-                            Text(
-                                "v${st.manifest.versionName} verified and ready to install.",
-                                fontSize = 11.sp,
-                                color = colors.emerald,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Button(
-                                onClick = { onInstallApk(st.apkFile) },
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = colors.emerald, contentColor = Color.White),
-                                modifier = Modifier.fillMaxWidth().height(36.dp)
-                            ) {
-                                Text("Install Update", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            }
-                        }
-                        is AppUpdateState.Error -> {
-                            Text(st.message, fontSize = 11.sp, color = colors.amber)
-                        }
-                    }
-
-                    if (updateState !is AppUpdateState.Checking && updateState !is AppUpdateState.Downloading) {
-                        OutlinedButton(
-                            onClick = onCheckForUpdates,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, colors.cardBorder),
-                            contentPadding = PaddingValues(vertical = 6.dp),
-                            modifier = Modifier.fillMaxWidth().height(34.dp)
+                // App Updates Card (GitHub Releases — strictly hidden on Play flavor)
+                if (updaterEnabled) {
+                    SettingsCard {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("Check for Updates", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = null,
+                                tint = colors.cyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("App Updates", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                                Text(
+                                    text = "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) • GitHub Releases",
+                                    fontSize = 11.sp,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        when (val st = updateState) {
+                            AppUpdateState.Idle -> Unit
+                            AppUpdateState.Checking -> {
+                                Text("Checking GitHub Releases…", fontSize = 11.sp, color = colors.textSecondary)
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = colors.cyan,
+                                    trackColor = colors.cardElevated
+                                )
+                            }
+                            is AppUpdateState.UpToDate -> {
+                                Text(
+                                    "Up to date (v${st.currentVersion}).",
+                                    fontSize = 11.sp,
+                                    color = colors.emerald,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            is AppUpdateState.Available -> {
+                                Text(
+                                    text = "v${st.manifest.versionName} available" +
+                                        if (st.manifest.notes.isNotBlank()) " — ${st.manifest.notes}" else "",
+                                    fontSize = 11.sp,
+                                    color = colors.emerald,
+                                    fontWeight = FontWeight.Medium,
+                                    lineHeight = 15.sp
+                                )
+                                Button(
+                                    onClick = { onDownloadUpdate(st.manifest) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = colors.emerald, contentColor = Color.White),
+                                    modifier = Modifier.fillMaxWidth().height(36.dp)
+                                ) {
+                                    Text("Download & Install v${st.manifest.versionName}", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+                            is AppUpdateState.Downloading -> {
+                                Text("Downloading v${st.manifest.versionName}… ${st.progressPercent}%", fontSize = 11.sp, color = colors.textPrimary)
+                                LinearProgressIndicator(
+                                    progress = { st.progressPercent / 100f },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = colors.emerald,
+                                    trackColor = colors.cardElevated
+                                )
+                            }
+                            is AppUpdateState.ReadyToInstall -> {
+                                Text(
+                                    "v${st.manifest.versionName} verified and ready to install.",
+                                    fontSize = 11.sp,
+                                    color = colors.emerald,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Button(
+                                    onClick = { onInstallApk(st.apkFile) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = colors.emerald, contentColor = Color.White),
+                                    modifier = Modifier.fillMaxWidth().height(36.dp)
+                                ) {
+                                    Text("Install Update", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+                            is AppUpdateState.Error -> {
+                                Text(st.message, fontSize = 11.sp, color = colors.amber)
+                            }
+                        }
+
+                        if (updateState !is AppUpdateState.Checking && updateState !is AppUpdateState.Downloading) {
+                            OutlinedButton(
+                                onClick = onCheckForUpdates,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, colors.cardBorder),
+                                contentPadding = PaddingValues(vertical = 6.dp),
+                                modifier = Modifier.fillMaxWidth().height(34.dp)
+                            ) {
+                                Text("Check for Updates", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                            }
                         }
                     }
                 }
@@ -826,6 +833,58 @@ fun SettingsScreen(
                         Text("Load Sample Flights (keeps yours)", fontSize = 11.sp)
                     }
                 }
+
+                // ── 6. ABOUT & DATA ATTRIBUTIONS ─────────────────────────────────
+                SectionHeader("ABOUT & ATTRIBUTIONS")
+
+                val attrInteraction = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = onOpenAttributions,
+                    interactionSource = attrInteraction,
+                    color = colors.cardSurface,
+                    shape = RoundedCornerShape(LocalDisplayCornerRadii.current.compactCardCornerRadius),
+                    border = BorderStroke(1.dp, colors.cardBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bouncyPress(attrInteraction, pressedScale = 0.98f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = colors.cyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Data Sources & Attributions",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = "OSM, CARTO, ADSB.lol, adsb.fi, OpenSky, NOAA METAR & more • v${BuildConfig.VERSION_NAME}",
+                                fontSize = 11.sp,
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "Open data attributions",
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
 
             // Smooth top & bottom scroll fade gradients
@@ -870,9 +929,10 @@ private fun SectionHeader(title: String) {
 @Composable
 private fun SettingsCard(content: @Composable () -> Unit) {
     val colors = SkyPulseTheme.colors
+    val cornerRadius = LocalDisplayCornerRadii.current.compactCardCornerRadius
     Surface(
         color = colors.cardSurface,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(cornerRadius),
         border = BorderStroke(1.dp, colors.cardBorder),
         modifier = Modifier.fillMaxWidth()
     ) {

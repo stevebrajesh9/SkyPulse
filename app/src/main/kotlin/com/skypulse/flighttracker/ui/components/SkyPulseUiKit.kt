@@ -1,5 +1,8 @@
 package com.skypulse.flighttracker.ui.components
 
+import android.os.Build
+import android.view.RoundedCorner
+import android.view.View
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -29,8 +32,14 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +47,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -51,6 +63,169 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
+
+/**
+ * Hardware-adaptive display corner metrics derived from Android 12+ `WindowInsets.getRoundedCorner`.
+ * Scales sheet corners, background viewport clip, card concentricity, and floating bottom-bar
+ * clearance cleanly across sharp Samsung Ultra corners, high-radius Pixel/Galaxy S/OnePlus/Nothing
+ * screens, and emulator/preview fallbacks.
+ */
+@Immutable
+data class DisplayCornerRadii(
+    val topRadiusDp: Dp,
+    val bottomRadiusDp: Dp,
+    val backgroundCornerRadius: Dp,
+    val sheetTopCornerRadius: Dp,
+    val cardCornerRadius: Dp,
+    val compactCardCornerRadius: Dp,
+    val bottomBarExtraHorizontalPadding: Dp,
+    val bottomBarExtraBottomPadding: Dp
+) {
+    companion object {
+        val Default: DisplayCornerRadii = computeAdaptiveDisplayCornerRadii(
+            topLeftPx = 0f,
+            topRightPx = 0f,
+            bottomLeftPx = 0f,
+            bottomRightPx = 0f,
+            density = 1f,
+            hasHardwareCorners = false
+        )
+    }
+}
+
+/**
+ * Pure, unit-testable helper that clamps physical screen corner radii (in px) and computes
+ * visually concentric radii & safe bottom-bar clearance for any flagship Android display.
+ */
+fun computeAdaptiveDisplayCornerRadii(
+    topLeftPx: Float,
+    topRightPx: Float,
+    bottomLeftPx: Float,
+    bottomRightPx: Float,
+    density: Float,
+    hasHardwareCorners: Boolean = true
+): DisplayCornerRadii {
+    val safeDensity = if (density.isFinite() && density > 0f) density else 1f
+    val topPx = maxOf(
+        if (topLeftPx.isFinite()) topLeftPx.coerceAtLeast(0f) else 0f,
+        if (topRightPx.isFinite()) topRightPx.coerceAtLeast(0f) else 0f
+    )
+    val bottomPx = maxOf(
+        if (bottomLeftPx.isFinite()) bottomLeftPx.coerceAtLeast(0f) else 0f,
+        if (bottomRightPx.isFinite()) bottomRightPx.coerceAtLeast(0f) else 0f
+    )
+
+    val clampedTop = (topPx / safeDensity).coerceIn(0f, 56f)
+    val clampedBottom = (bottomPx / safeDensity).coerceIn(0f, 56f)
+
+    if (!hasHardwareCorners) {
+        return DisplayCornerRadii(
+            topRadiusDp = 0.dp,
+            bottomRadiusDp = 0.dp,
+            backgroundCornerRadius = 22.dp,
+            sheetTopCornerRadius = 28.dp,
+            cardCornerRadius = 24.dp,
+            compactCardCornerRadius = 16.dp,
+            bottomBarExtraHorizontalPadding = 0.dp,
+            bottomBarExtraBottomPadding = 0.dp
+        )
+    }
+
+    val dominantCorner = maxOf(clampedTop, clampedBottom)
+
+    // Scaled-down background viewport (0.948x) stays concentric with the physical bezel
+    val backgroundRadius = if (clampedTop <= 14f) {
+        (14f + clampedTop * 0.25f).coerceIn(14f, 18f)
+    } else {
+        (clampedTop - 8f).coerceIn(16f, 36f)
+    }
+
+    // Sheet top corners soften gracefully on high-radius displays while staying crisp on Ultra
+    val sheetTopRadius = (22f + dominantCorner * 0.24f).coerceIn(22f, 34f)
+
+    // Primary & compact cards maintain balanced concentric geometry across 360dp–412dp+ widths
+    val cardRadius = (20f + clampedBottom * 0.16f).coerceIn(20f, 28f)
+    val compactCardRadius = (14f + clampedBottom * 0.10f).coerceIn(14f, 19f)
+
+    // High-radius displays (>24dp bottom corners) get extra bottom-pill clearance so curved bezels
+    // never clip or crowd the floating Liquid Glass nav bar or detached Search pill
+    val extraHorizontal = ((clampedBottom - 24f) * 0.30f).coerceIn(0f, 8f)
+    val extraBottom = ((clampedBottom - 24f) * 0.22f).coerceIn(0f, 6f)
+
+    return DisplayCornerRadii(
+        topRadiusDp = clampedTop.dp,
+        bottomRadiusDp = clampedBottom.dp,
+        backgroundCornerRadius = backgroundRadius.dp,
+        sheetTopCornerRadius = sheetTopRadius.dp,
+        cardCornerRadius = cardRadius.dp,
+        compactCardCornerRadius = compactCardRadius.dp,
+        bottomBarExtraHorizontalPadding = extraHorizontal.dp,
+        bottomBarExtraBottomPadding = extraBottom.dp
+    )
+}
+
+val LocalDisplayCornerRadii = staticCompositionLocalOf { DisplayCornerRadii.Default }
+
+/**
+ * Reads physical rounded display corners via `WindowInsets.getRoundedCorner` (API 31+)
+ * without replacing Compose's own insets listener, and provides [LocalDisplayCornerRadii].
+ */
+@Composable
+fun ProvideDisplayCornerRadii(content: @Composable () -> Unit) {
+    if (LocalInspectionMode.current || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        CompositionLocalProvider(
+            LocalDisplayCornerRadii provides DisplayCornerRadii.Default,
+            content = content
+        )
+        return
+    }
+
+    val view = LocalView.current
+    val density = LocalDensity.current.density
+
+    fun readCurrentRadii(): DisplayCornerRadii {
+        val insets = view.rootWindowInsets ?: return DisplayCornerRadii.Default
+        val tl = insets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)
+        val tr = insets.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)
+        val bl = insets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)
+        val br = insets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)
+        val hasHardware = tl != null || tr != null || bl != null || br != null
+        return computeAdaptiveDisplayCornerRadii(
+            topLeftPx = tl?.radius?.toFloat() ?: 0f,
+            topRightPx = tr?.radius?.toFloat() ?: 0f,
+            bottomLeftPx = bl?.radius?.toFloat() ?: 0f,
+            bottomRightPx = br?.radius?.toFloat() ?: 0f,
+            density = density,
+            hasHardwareCorners = hasHardware
+        )
+    }
+
+    var radii by remember(view, density) { mutableStateOf(readCurrentRadii()) }
+
+    DisposableEffect(view, density) {
+        fun refresh() {
+            val latest = readCurrentRadii()
+            if (latest != radii) radii = latest
+        }
+        val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refresh() }
+        val attachListener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = refresh()
+            override fun onViewDetachedFromWindow(v: View) = Unit
+        }
+        view.addOnLayoutChangeListener(layoutListener)
+        view.addOnAttachStateChangeListener(attachListener)
+        refresh()
+        onDispose {
+            view.removeOnLayoutChangeListener(layoutListener)
+            view.removeOnAttachStateChangeListener(attachListener)
+        }
+    }
+
+    CompositionLocalProvider(
+        LocalDisplayCornerRadii provides radii,
+        content = content
+    )
+}
 
 /**
  * Shared reusable UI primitives for SkyPulse v4.1.0+:

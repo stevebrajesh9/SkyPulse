@@ -1,5 +1,6 @@
 package com.skypulse.flighttracker.data
 
+import com.skypulse.flighttracker.model.AircraftMetadata
 import com.skypulse.flighttracker.model.AppSettings
 import com.skypulse.flighttracker.model.DataProviderMode
 import com.skypulse.flighttracker.model.Flight
@@ -128,6 +129,17 @@ class FlightRepository(
 
     /** Replaces the flight with the same id. No-op when it no longer exists. */
     suspend fun updateFlight(flight: Flight) = mutate { list -> list.map { if (it.id == flight.id) flight else it } }
+
+    /**
+     * Safely merges optional Layer 1/2 aircraft metadata onto an existing flight without
+     * clobbering concurrent live fixes, gates, or user edits.
+     */
+    suspend fun mergeAircraftMetadata(flightId: String, metadata: AircraftMetadata) = mutate { list ->
+        list.map { flight ->
+            if (flight.id != flightId) flight
+            else flight.mergeAircraftMetadata(metadata)
+        }
+    }
 
     /** Deletes a flight and returns it (with its index) so the caller can offer "Undo". */
     suspend fun deleteFlight(flightId: String): Pair<Int, Flight>? {

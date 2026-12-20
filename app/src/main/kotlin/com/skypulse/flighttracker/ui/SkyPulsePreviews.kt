@@ -3,6 +3,7 @@ package com.skypulse.flighttracker.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -12,12 +13,17 @@ import com.skypulse.flighttracker.data.DemoFlights
 import com.skypulse.flighttracker.data.FlightRepository
 import com.skypulse.flighttracker.data.WorldLandDirectory
 import com.skypulse.flighttracker.model.Airport
+import com.skypulse.flighttracker.model.AirportWeather
 import com.skypulse.flighttracker.model.AppSettings
 import com.skypulse.flighttracker.model.DataProviderMode
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.FlightClock
 import com.skypulse.flighttracker.model.ThemeMode
+import com.skypulse.flighttracker.ui.components.AttributionsSheetContent
+import com.skypulse.flighttracker.ui.components.LocalDisplayCornerRadii
+import com.skypulse.flighttracker.ui.components.MapTileSource
 import com.skypulse.flighttracker.ui.components.SkyPulseMapView
+import com.skypulse.flighttracker.ui.components.computeAdaptiveDisplayCornerRadii
 import com.skypulse.flighttracker.ui.screens.FlightsScreen
 import com.skypulse.flighttracker.ui.screens.MapScreen
 import com.skypulse.flighttracker.ui.screens.PassportScreen
@@ -83,6 +89,23 @@ private fun fallbackPreviewFlights(now: Long): List<Flight> {
     )
 }
 
+private fun samplePreviewWeather(): Map<String, AirportWeather> = mapOf(
+    "LHR" to AirportWeather(
+        iata = "LHR",
+        icao = "EGLL",
+        tempCelsius = 14.0,
+        windSpeedKnots = 12,
+        conditionSummary = "Partly Cloudy"
+    ),
+    "JFK" to AirportWeather(
+        iata = "JFK",
+        icao = "KJFK",
+        tempCelsius = 9.0,
+        windSpeedKnots = 8,
+        conditionSummary = "Clear"
+    )
+)
+
 @Preview(name = "Flights Dark (Galaxy Ultra)", widthDp = 412, heightDp = 915, showBackground = true)
 @Composable
 fun FlightsScreenDarkPreview() {
@@ -100,6 +123,7 @@ fun FlightsScreenDarkPreview() {
                 selectedFlight = flights.firstOrNull(),
                 activeLiveFlight = flights.firstOrNull(),
                 isSyncingRadar = false,
+                airportWeather = samplePreviewWeather(),
                 onSelectFlight = {},
                 onExpandMap = {},
                 onOpenSettings = {},
@@ -227,5 +251,92 @@ fun SettingsScreenLightPreview() {
             onRequestNotificationPermission = {},
             onClose = {}
         )
+    }
+}
+
+@Preview(name = "Settings Play Flavor (No Updater)", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+fun SettingsScreenPlayFlavorPreview() {
+    SkyPulseTheme(themeMode = ThemeMode.DARK) {
+        SettingsScreen(
+            settings = AppSettings(providerMode = DataProviderMode.OPENSKY, apiKey = "", themeMode = ThemeMode.DARK),
+            selectedFlight = rememberPreviewFlights().firstOrNull(),
+            updaterEnabled = false,
+            onUpdateSettings = {},
+            onResetDemo = {},
+            onRequestNotificationPermission = {},
+            onClose = {}
+        )
+    }
+}
+
+@Preview(name = "Flights Compact Rounded (360dp Pixel)", widthDp = 360, heightDp = 800, showBackground = true)
+@Composable
+fun FlightsScreenCompactRoundedPreview() {
+    val flights = rememberPreviewFlights()
+    val pixelCorners = remember {
+        computeAdaptiveDisplayCornerRadii(
+            topLeftPx = 126f,
+            topRightPx = 126f,
+            bottomLeftPx = 126f,
+            bottomRightPx = 126f,
+            density = 3f,
+            hasHardwareCorners = true
+        )
+    }
+    SkyPulseTheme(themeMode = ThemeMode.DARK) {
+        CompositionLocalProvider(LocalDisplayCornerRadii provides pixelCorners) {
+            Box(Modifier.fillMaxSize()) {
+                SkyPulseMapView(
+                    flights = flights,
+                    focusedFlight = flights.firstOrNull(),
+                    showAllRoutes = false,
+                    interactive = false
+                )
+                FlightsScreen(
+                    flights = flights,
+                    selectedFlight = flights.firstOrNull(),
+                    activeLiveFlight = flights.firstOrNull(),
+                    isSyncingRadar = false,
+                    onSelectFlight = {},
+                    onExpandMap = {},
+                    onOpenSettings = {},
+                    onSyncRadar = {}
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "Map OpenFreeMap Fallback", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+fun MapScreenOpenFreeMapPreview() {
+    val flights = rememberPreviewFlights()
+    SkyPulseTheme(themeMode = ThemeMode.DARK) {
+        Box(Modifier.fillMaxSize()) {
+            SkyPulseMapView(
+                flights = flights,
+                focusedFlight = flights.firstOrNull(),
+                showAllRoutes = true,
+                interactive = true
+            )
+            MapScreen(
+                flights = flights,
+                selectedFlight = flights.firstOrNull(),
+                showAllRoutes = true,
+                activeTileSource = MapTileSource.OPENFREEMAP,
+                onToggleShowAllRoutes = {},
+                onRecenter = {},
+                onSelectFlight = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Data Attributions Sheet", widthDp = 412, heightDp = 840, showBackground = true)
+@Composable
+fun AttributionsSheetPreview() {
+    SkyPulseTheme(themeMode = ThemeMode.DARK) {
+        AttributionsSheetContent(onClose = {})
     }
 }

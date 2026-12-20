@@ -9,6 +9,7 @@ import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.animation.AnimatedVisibility
@@ -91,6 +92,71 @@ import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/**
+ * Abstraction over Android WebView/Cookie/WebStorage cleanup operations so
+ * [purgeAirLabsWebViewSession] is deterministically unit-testable on the JVM.
+ */
+interface AirLabsWebViewCleaner {
+    fun removeAllCookies()
+    fun flushCookies()
+    fun deleteWebStorage()
+    fun clearCache()
+    fun clearHistory()
+    fun clearFormData()
+}
+
+/**
+ * Purges all ephemeral AirLabs WebView cookies, DOM storage, cache, history, and form data.
+ * Isolates each step so a single platform failure never skips subsequent cleanup steps.
+ */
+fun purgeAirLabsWebViewSession(cleaner: AirLabsWebViewCleaner): Boolean {
+    var allSucceeded = true
+    val steps: List<() -> Unit> = listOf(
+        cleaner::removeAllCookies,
+        cleaner::flushCookies,
+        cleaner::deleteWebStorage,
+        cleaner::clearCache,
+        cleaner::clearHistory,
+        cleaner::clearFormData
+    )
+    for (step in steps) {
+        if (runCatching { step() }.isFailure) {
+            allSucceeded = false
+        }
+    }
+    return allSucceeded
+}
+
+/** Live Android [WebView] session purge invoked on [AuthStep.SUCCESS] and sheet dismiss/dispose. */
+fun purgeAirLabsWebViewSession(webView: WebView?): Boolean =
+    purgeAirLabsWebViewSession(
+        object : AirLabsWebViewCleaner {
+            override fun removeAllCookies() {
+                CookieManager.getInstance().removeAllCookies(null)
+            }
+
+            override fun flushCookies() {
+                CookieManager.getInstance().flush()
+            }
+
+            override fun deleteWebStorage() {
+                WebStorage.getInstance().deleteAllData()
+            }
+
+            override fun clearCache() {
+                webView?.clearCache(true)
+            }
+
+            override fun clearHistory() {
+                webView?.clearHistory()
+            }
+
+            override fun clearFormData() {
+                webView?.clearFormData()
+            }
+        }
+    )
 
 private enum class AuthTab(val label: String) {
     REGISTER("New Account"),
@@ -176,6 +242,8 @@ fun AirLabsOnboardingSheet(
             res.onSuccess {
                 showInlineWebView = false
                 statusMessage = null
+                password = ""
+                purgeAirLabsWebViewSession(webViewRef)
                 stepName = AuthStep.SUCCESS.name
             }.onFailure { err ->
                 errorMessage = err.message ?: "Could not verify that AirLabs key."
@@ -239,13 +307,17 @@ fun AirLabsOnboardingSheet(
         )
     }
 
-    // Cleanly destroy WebView when sheet leaves composition
+    // Purge ephemeral WebView session & destroy cleanly when sheet leaves composition
     DisposableEffect(visible) {
         onDispose {
-            webViewRef?.let { wv ->
+            val wv = webViewRef
+            if (wv != null) {
                 wv.stopLoading()
+                purgeAirLabsWebViewSession(wv)
                 wv.removeJavascriptInterface("SkyPulseAuthBridge")
                 wv.destroy()
+            } else if (webSessionStarted) {
+                purgeAirLabsWebViewSession(null as WebView?)
             }
             webViewRef = null
         }
@@ -253,7 +325,13 @@ fun AirLabsOnboardingSheet(
 
     AppleSheetOverlay(
         visible = visible,
-        onDismiss = onDismiss,
+        onDismiss = {
+            if (webViewRef != null || webSessionStarted) {
+                purgeAirLabsWebViewSession(webViewRef)
+            }
+            password = ""
+            onDismiss()
+        },
         onOpenFractionChanged = onOpenFractionChanged,
         heightFraction = 0.94f
     ) { requestClose ->

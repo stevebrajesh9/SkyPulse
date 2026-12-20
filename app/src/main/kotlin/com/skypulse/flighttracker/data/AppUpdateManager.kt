@@ -52,6 +52,7 @@ class AppUpdateManager(
     private val githubRepo: String = BuildConfig.GITHUB_REPO,
     private val currentVersionName: String = BuildConfig.VERSION_NAME,
     private val currentVersionCode: Int = BuildConfig.VERSION_CODE,
+    private val inAppUpdaterEnabled: Boolean = BuildConfig.ENABLE_IN_APP_UPDATER,
     private val apiBaseUrl: String = "https://api.github.com",
     private val manifestClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)
@@ -66,10 +67,16 @@ class AppUpdateManager(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
+    val isUpdaterEnabled: Boolean
+        get() = isInAppUpdaterEnabled(inAppUpdaterEnabled)
+
     val isConfigured: Boolean
-        get() = githubRepo.isNotBlank()
+        get() = isUpdaterEnabled && githubRepo.isNotBlank()
 
     suspend fun checkForUpdate(): Result<UpdateManifest?> = withContext(Dispatchers.IO) {
+        if (!isUpdaterEnabled) {
+            return@withContext Result.success(null)
+        }
         if (githubRepo.isBlank()) {
             return@withContext Result.failure(IllegalStateException("Update repository is not configured."))
         }
@@ -78,7 +85,7 @@ class AppUpdateManager(
             val req = Request.Builder()
                 .url(url)
                 .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "SkyPulse-Android/${BuildConfig.VERSION_NAME}")
+                .header("User-Agent", "SkyPulse-Android/$currentVersionName")
                 .build()
             manifestClient.newCall(req).execute().use { resp ->
                 if (resp.code == 404) {
@@ -138,7 +145,7 @@ class AppUpdateManager(
     private fun fetchSha256Asset(url: String): String = runCatching {
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "SkyPulse-Android/${BuildConfig.VERSION_NAME}")
+            .header("User-Agent", "SkyPulse-Android/$currentVersionName")
             .build()
         manifestClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@use ""
@@ -152,6 +159,9 @@ class AppUpdateManager(
         manifest: UpdateManifest,
         onProgress: (Int) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
+        if (!isUpdaterEnabled) {
+            return@withContext Result.failure(IllegalStateException("In-app updates are disabled for this build."))
+        }
         val updatesDir = File(cacheDir, "updates").apply { mkdirs() }
         val safeName = manifest.versionName.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val targetFile = File(updatesDir, "SkyPulse-$safeName.apk")
@@ -159,7 +169,7 @@ class AppUpdateManager(
         try {
             val req = Request.Builder()
                 .url(manifest.apkUrl)
-                .header("User-Agent", "SkyPulse-Android/${BuildConfig.VERSION_NAME}")
+                .header("User-Agent", "SkyPulse-Android/$currentVersionName")
                 .build()
             downloadClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
@@ -224,9 +234,10 @@ class AppUpdateManager(
     }
 
     fun canRequestPackageInstalls(context: Context): Boolean =
-        context.packageManager.canRequestPackageInstalls()
+        isUpdaterEnabled && context.packageManager.canRequestPackageInstalls()
 
     fun openUnknownSourcesSettings(context: Context) {
+        if (!isUpdaterEnabled) return
         val intent = Intent(
             Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
             Uri.parse("package:${context.packageName}")
@@ -250,6 +261,9 @@ class AppUpdateManager(
         (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() && it != "null" }
 
     companion object {
+        fun isInAppUpdaterEnabled(buildFlag: Boolean = BuildConfig.ENABLE_IN_APP_UPDATER): Boolean =
+            buildFlag
+
         fun isNewerVersion(
             remoteVersionName: String,
             remoteVersionCode: Int?,

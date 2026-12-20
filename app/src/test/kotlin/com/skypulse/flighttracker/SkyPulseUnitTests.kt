@@ -1,20 +1,34 @@
 package com.skypulse.flighttracker
 
+import com.skypulse.flighttracker.data.AdsbDbMetadataProvider
+import com.skypulse.flighttracker.data.AdsbFiProvider
+import com.skypulse.flighttracker.data.AdsbLolProvider
+import com.skypulse.flighttracker.data.AdsbLolRoutesetProvider
 import com.skypulse.flighttracker.data.AirLabsOnboardingLogic
 import com.skypulse.flighttracker.data.AirLabsQuotaSnapshot
+import com.skypulse.flighttracker.data.AirlineDirectory
 import com.skypulse.flighttracker.data.AirportDirectory
 import com.skypulse.flighttracker.data.AppUpdateManager
+import com.skypulse.flighttracker.data.AviationWeatherProvider
 import com.skypulse.flighttracker.data.CalendarFlightScanner
 import com.skypulse.flighttracker.data.FlightArcGeometry
 import com.skypulse.flighttracker.data.FlightCsvImporter
 import com.skypulse.flighttracker.data.FlightFactory
 import com.skypulse.flighttracker.data.FlightRepository
 import com.skypulse.flighttracker.data.FlightTelemetryService
+import com.skypulse.flighttracker.data.HexDbMetadataProvider
+import com.skypulse.flighttracker.data.HttpFetcher
+import com.skypulse.flighttracker.data.HttpResponseData
 import com.skypulse.flighttracker.data.InMemorySecretStore
+import com.skypulse.flighttracker.data.OkHttpFetcher
+import com.skypulse.flighttracker.data.OpenSkyAdsBProvider
 import com.skypulse.flighttracker.data.UpdateManifest
 import com.skypulse.flighttracker.data.WorldLandDirectory
+import com.skypulse.flighttracker.data.parseAdsbExchangeV2
 import com.skypulse.flighttracker.live.FlightLiveScheduler
 import com.skypulse.flighttracker.live.TelemetryPollPolicy
+import com.skypulse.flighttracker.model.AircraftMetadata
+import com.skypulse.flighttracker.model.AirportWeather
 import com.skypulse.flighttracker.model.AppSettings
 import com.skypulse.flighttracker.model.DataProviderMode
 import com.skypulse.flighttracker.model.FlightClock
@@ -23,6 +37,10 @@ import com.skypulse.flighttracker.model.LiveFix
 import com.skypulse.flighttracker.model.ThemeMode
 import com.skypulse.flighttracker.ticket.TicketTextExtractor
 import com.skypulse.flighttracker.ui.ColdStartAnimationGuard
+import com.skypulse.flighttracker.ui.components.AirLabsWebViewCleaner
+import com.skypulse.flighttracker.ui.components.DisplayCornerRadii
+import com.skypulse.flighttracker.ui.components.computeAdaptiveDisplayCornerRadii
+import com.skypulse.flighttracker.ui.components.purgeAirLabsWebViewSession
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
@@ -62,6 +80,15 @@ class SkyPulseUnitTests {
             val file = candidates.firstOrNull { it.exists() }
                 ?: error("Could not find bundled airports.json for tests")
             file.inputStream().use { AirportDirectory.load(it) }
+            file.inputStream().use { AirlineDirectory.loadAirportIcaoMap(it) }
+
+            val airlineCandidates = listOf(
+                File("src/main/assets/airlines.json"),
+                File("app/src/main/assets/airlines.json")
+            )
+            val airlinesFile = airlineCandidates.firstOrNull { it.exists() }
+                ?: error("Could not find bundled airlines.json for tests")
+            airlinesFile.inputStream().use { AirlineDirectory.load(it) }
         }
     }
 
@@ -409,13 +436,21 @@ class SkyPulseUnitTests {
             .build()
 
         // 1) Far future -> zero network requests made (quota saved)
-        val futureSvc = FlightTelemetryService(mockClient, nowMs = { flight.departureEpochMs - 24 * 3_600_000L })
+        val futureSvc = FlightTelemetryService(
+            mockClient,
+            nowMs = { flight.departureEpochMs - 24 * 3_600_000L },
+            adsbProviders = listOf(OpenSkyAdsBProvider(OkHttpFetcher(mockClient)))
+        )
         val skipped = futureSvc.syncFlight(flight, AppSettings(providerMode = DataProviderMode.OPENSKY))
         assertFalse(skipped.liveMatchFound)
         assertEquals(0, requestsMade)
 
         // 2) Inside window -> parses OpenSky match accurately
-        val activeSvc = FlightTelemetryService(mockClient, nowMs = { midNow })
+        val activeSvc = FlightTelemetryService(
+            mockClient,
+            nowMs = { midNow },
+            adsbProviders = listOf(OpenSkyAdsBProvider(OkHttpFetcher(mockClient)))
+        )
         val synced = activeSvc.syncFlight(flight, AppSettings(providerMode = DataProviderMode.OPENSKY))
         assertTrue(synced.liveMatchFound)
         assertEquals(1, requestsMade)
@@ -447,7 +482,11 @@ class SkyPulseUnitTests {
             }
             .build()
 
-        val svc = FlightTelemetryService(client429, nowMs = { midNow })
+        val svc = FlightTelemetryService(
+            client429,
+            nowMs = { midNow },
+            adsbProviders = listOf(OpenSkyAdsBProvider(OkHttpFetcher(client429)))
+        )
         val first = svc.syncFlight(flight, AppSettings(providerMode = DataProviderMode.OPENSKY))
         assertFalse(first.liveMatchFound)
         assertTrue(first.message.contains("rate limit", ignoreCase = true))
@@ -743,6 +782,7 @@ class SkyPulseUnitTests {
             githubRepo = "example/SkyPulse",
             currentVersionName = "3.0.0",
             currentVersionCode = 6,
+            inAppUpdaterEnabled = true,
             apiBaseUrl = "https://api.example.test",
             manifestClient = mockClient,
             downloadClient = mockClient
@@ -1232,5 +1272,560 @@ class SkyPulseUnitTests {
         assertEquals("BLR", parsed.originIata)
         assertEquals("SIN", parsed.destinationIata)
         assertEquals("18A", parsed.seat)
+    }
+
+    // ------------------------------------------------------------------ v4.2.0 AirlineDirectory
+
+    @Test
+    fun airlineDirectory_loadsBundledAssetAndMapsIataToIcaoCallsigns() {
+        assertTrue("Expected bundled airlines.json loaded", AirlineDirectory.isLoaded)
+        assertTrue("Expected >500 bundled airlines, got ${AirlineDirectory.size}", AirlineDirectory.size > 500)
+
+        assertEquals("SIA509", AirlineDirectory.toIcaoCallsign("SQ509"))
+        assertEquals("SIA509", AirlineDirectory.toIcaoCallsign("SQ 0509"))
+        assertEquals("IGO204", AirlineDirectory.toIcaoCallsign("6E204"))
+        assertEquals("AIC101", AirlineDirectory.toIcaoCallsign("AI101"))
+        assertEquals("BAW117", AirlineDirectory.toIcaoCallsign("BA117"))
+        assertEquals("DLH755", AirlineDirectory.toIcaoCallsign("LH 755"))
+        assertEquals("UAE569", AirlineDirectory.toIcaoCallsign("EK569"))
+        assertEquals("AKJ1342", AirlineDirectory.toIcaoCallsign("QP 1342"))
+
+        // Unknown prefix and already-ICAO callsign pass through cleanly
+        assertEquals("ZZ999", AirlineDirectory.toIcaoCallsign("ZZ999"))
+        assertEquals("SIA509", AirlineDirectory.toIcaoCallsign("SIA509"))
+        assertEquals("", AirlineDirectory.toIcaoCallsign("   "))
+
+        // ICAO -> IATA airport resolution for ICAO-only feeds
+        assertEquals("BLR", AirlineDirectory.airportIataForIcao("VOBL"))
+        assertEquals("SIN", AirlineDirectory.airportIataForIcao("WSSS"))
+        assertEquals("LHR", AirlineDirectory.airportIataForIcao("EGLL"))
+    }
+
+    // ------------------------------------------------------------------ v4.2.0 Layer 1 ADS-B Chain
+
+    @Test
+    fun layer1AdsB_parsesAdsbLolAndAdsbFiAndFailsOverWithCooldownAndOpenSky() = runTest {
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val sin = AirportDirectory.findByIata("SIN")!!
+        val flight = FlightFactory.create("SQ 509", blr, sin, LocalDate.of(2026, 12, 18), LocalTime.of(11, 50), LocalTime.of(19, 5))
+        val midNow = (flight.departureEpochMs + flight.arrivalEpochMs) / 2
+
+        // Direct ADS-B Exchange v2 parsing: airborne + string "ground"
+        val airborneSample = parseAdsbExchangeV2(
+            """{"ac":[{"hex":"76ce61","flight":"SIA509  ","r":"9V-SCA","t":"B78X","alt_baro":39000,"gs":492.4,"track":118.5,"lat":8.4,"lon":91.2}]}""",
+            "ADSB.lol"
+        )
+        assertNotNull(airborneSample)
+        assertEquals(39000, airborneSample!!.altitudeFeet)
+        assertEquals(492, airborneSample.speedKnots)
+        assertFalse(airborneSample.onGround)
+        assertEquals("9V-SCA", airborneSample.registration)
+        assertEquals("B78X", airborneSample.aircraftType)
+        assertEquals("76ce61", airborneSample.icao24Hex)
+
+        val groundSample = parseAdsbExchangeV2(
+            """{"ac":[{"hex":"76ce61","flight":"SIA509","alt_baro":"ground","gs":14.0,"lat":1.35,"lon":103.99}]}""",
+            "adsb.fi"
+        )
+        assertNotNull(groundSample)
+        assertTrue(groundSample!!.onGround)
+        assertEquals(0, groundSample.altitudeFeet)
+
+        // Scenario A: adsb.lol returns HTTP 429 -> enters cooldown -> fails over to adsb.fi and succeeds
+        var currentTime = midNow
+        var lolCalls = 0
+        var fiCalls = 0
+        var openSkyCalls = 0
+        var fiMode = "match"
+
+        val fetcher = HttpFetcher { url, _, _, _ ->
+            when {
+                url.contains("api.adsb.lol") -> {
+                    lolCalls++
+                    HttpResponseData(429, "", mapOf("Retry-After" to "600"))
+                }
+                url.contains("opendata.adsb.fi") -> {
+                    fiCalls++
+                    when (fiMode) {
+                        "match" -> HttpResponseData(
+                            200,
+                            """{"ac":[{"hex":"76ce61","flight":"SIA509","r":"9V-SCA","t":"B78X","alt_baro":38000,"gs":485.0,"track":115.0,"lat":7.5,"lon":92.0}]}"""
+                        )
+                        "429" -> HttpResponseData(429, "", mapOf("Retry-After" to "600"))
+                        else -> HttpResponseData(200, """{"ac":[]}""")
+                    }
+                }
+                url.contains("opensky-network.org") -> {
+                    openSkyCalls++
+                    HttpResponseData(
+                        200,
+                        """{"time":1700000000,"states":[["76ce61","SIA509  ","Singapore",1700000000,1700000000,93.5,6.2,11500.0,false,250.0,120.0,0.0,null,11600.0,null,false,0]]}"""
+                    )
+                }
+                else -> HttpResponseData(404, "")
+            }
+        }
+
+        val svc = FlightTelemetryService(
+            nowMs = { currentTime },
+            httpFetcher = fetcher,
+            adsbProviders = listOf(
+                AdsbLolProvider(fetcher),
+                AdsbFiProvider(fetcher, minIntervalMs = 0L, throttleWait = {}, clockMs = { currentTime }),
+                OpenSkyAdsBProvider(fetcher)
+            )
+        )
+
+        val firstRes = svc.syncAirbornePositionFree(flight)
+        assertTrue("Expected failover to adsb.fi to succeed", firstRes.liveMatchFound)
+        assertEquals(1, lolCalls)
+        assertEquals(1, fiCalls)
+        assertEquals(0, openSkyCalls)
+        assertEquals("adsb.fi", firstRes.updatedFlight.live?.providerName)
+        assertEquals("9V-SCA", firstRes.updatedFlight.aircraftRegistration)
+        assertEquals("76ce61", firstRes.updatedFlight.icao24Hex)
+
+        // Scenario B: adsb.lol is still in cooldown -> skipped completely; adsb.fi hits 429 -> fails over to OpenSky
+        currentTime += 60_000L
+        fiMode = "429"
+        val secondRes = svc.syncAirbornePositionFree(flight)
+        assertTrue("Expected secondary failover to OpenSky to succeed", secondRes.liveMatchFound)
+        assertEquals("adsb.lol must stay skipped during 429 cooldown", 1, lolCalls)
+        assertEquals(2, fiCalls)
+        assertEquals(1, openSkyCalls)
+        assertEquals("OpenSky", secondRes.updatedFlight.live?.providerName)
+    }
+
+    // ------------------------------------------------------------------ v4.2.0 Autonomous Phase & Ground-Speed ETA
+
+    @Test
+    fun flightClock_autonomousAdsbInFlightGroundSpeedEtaAndLandedDetection() {
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val sin = AirportDirectory.findByIata("SIN")!!
+        val flight = FlightFactory.create("SQ 509", blr, sin, LocalDate.of(2026, 12, 18), LocalTime.of(11, 50), LocalTime.of(19, 5))
+
+        // 1) Even 15 min before scheduled departure, a fresh airborne ADS-B fix promotes status to IN_FLIGHT with live ETA
+        val earlyNow = flight.departureEpochMs - 15 * 60_000L
+        val midLat = (blr.lat + sin.lat) / 2.0
+        val midLon = (blr.lon + sin.lon) / 2.0
+        val airborneFix = LiveFix(
+            lat = midLat,
+            lon = midLon,
+            altitudeFeet = 37000,
+            speedKnots = 480,
+            onGround = false,
+            progressPercent = 50,
+            atEpochMs = earlyNow
+        )
+        val resolvedAirborne = FlightClock.resolve(flight.copy(live = airborneFix), earlyNow)
+        assertEquals(FlightStatus.IN_FLIGHT, resolvedAirborne.status)
+        assertNotNull("Expected live ground-speed ETA epoch", resolvedAirborne.liveEtaEpochMs)
+        val expectedRemainingKm = AirportDirectory.distanceKm(midLat, midLon, sin.lat, sin.lon)
+        val expectedMin = ((expectedRemainingKm / FlightClock.KM_PER_NM) / 480.0 * 60.0).toInt()
+        assertTrue(
+            "Expected live minutesToArrival ~$expectedMin, got ${resolvedAirborne.minutesToArrival}",
+            abs(resolvedAirborne.minutesToArrival - expectedMin) <= 3
+        )
+
+        // 2) On-ground fix near destination (SIN) autonomously transitions flight to LANDED early
+        val beforeSchedArr = flight.arrivalEpochMs - 25 * 60_000L
+        val landedFix = LiveFix(
+            lat = sin.lat + 0.02,
+            lon = sin.lon + 0.02,
+            altitudeFeet = 0,
+            speedKnots = 12,
+            onGround = true,
+            progressPercent = 99,
+            atEpochMs = beforeSchedArr
+        )
+        assertTrue(FlightClock.isNearDestination(flight, landedFix.lat, landedFix.lon))
+        val resolvedLanded = FlightClock.resolve(flight.copy(live = landedFix), beforeSchedArr)
+        assertEquals(FlightStatus.LANDED, resolvedLanded.status)
+        assertEquals(100, resolvedLanded.progressPercent)
+        assertTrue(resolvedLanded.isPast)
+        assertNull(resolvedLanded.liveEtaEpochMs)
+
+        // 3) On-ground fix near origin (BLR taxiing) must NOT falsely trigger LANDED
+        val taxiAtOrigin = LiveFix(
+            lat = blr.lat + 0.01,
+            lon = blr.lon + 0.01,
+            altitudeFeet = 0,
+            speedKnots = 15,
+            onGround = true,
+            progressPercent = 1,
+            atEpochMs = flight.departureEpochMs
+        )
+        assertFalse(FlightClock.isNearDestination(flight, taxiAtOrigin.lat, taxiAtOrigin.lon))
+        val resolvedTaxi = FlightClock.resolve(flight.copy(live = taxiAtOrigin), flight.departureEpochMs)
+        assertFalse(resolvedTaxi.status == FlightStatus.LANDED)
+
+        // 4) Out-of-bounds ground speed returns null for live ETA
+        assertNull(FlightClock.computeLiveRemainingMinutes(flight, airborneFix.copy(speedKnots = 30), earlyNow))
+        assertNull(FlightClock.computeLiveRemainingMinutes(flight, airborneFix.copy(speedKnots = 900), earlyNow))
+        assertNull(FlightClock.computeLiveRemainingMinutes(flight, airborneFix.copy(onGround = true), earlyNow))
+    }
+
+    // ------------------------------------------------------------------ v4.2.0 Layer 2 Metadata & Backwards-Compat JSON
+
+    @Test
+    fun layer2Metadata_parsesAdsbDbRoutesetAndHexDbWithFailover() = runTest {
+        // 1) Primary ADSBdb route & aircraft parsing
+        val adsbDbFetcher = HttpFetcher { url, _, _, _ ->
+            when {
+                url.contains("/callsign/SIA509") -> HttpResponseData(
+                    200,
+                    """{"response":{"flightroute":{"callsign_icao":"SIA509","airline":{"iata":"SQ","name":"Singapore Airlines"},"origin":{"iata_code":"BLR","icao_code":"VOBL"},"destination":{"iata_code":"SIN","icao_code":"WSSS"}}}}"""
+                )
+                url.contains("/aircraft/76ce61") -> HttpResponseData(
+                    200,
+                    """{"response":{"aircraft":{"type":"787-10","manufacturer":"Boeing","registration":"9V-SCA","mode_s":"76CE61","registered_owner":"Singapore Airlines","url_photo":"https://example.test/9v-sca.jpg"}}}"""
+                )
+                else -> HttpResponseData(404, "")
+            }
+        }
+        val primarySvc = FlightTelemetryService(
+            httpFetcher = adsbDbFetcher,
+            metadataProviders = listOf(
+                AdsbDbMetadataProvider(adsbDbFetcher),
+                AdsbLolRoutesetProvider(adsbDbFetcher),
+                HexDbMetadataProvider(adsbDbFetcher)
+            )
+        )
+        val route = primarySvc.lookupRouteKeyless("SQ 509").getOrThrow()
+        assertNotNull(route)
+        assertEquals("BLR", route!!.originIata)
+        assertEquals("SIN", route.destinationIata)
+        assertEquals("ADSBdb", route.source)
+
+        val aircraft = primarySvc.fetchAircraftMetadata("76ce61", null)
+        assertNotNull(aircraft)
+        assertEquals("787-10", aircraft!!.aircraftType)
+        assertEquals("Boeing", aircraft.aircraftManufacturer)
+        assertEquals("9V-SCA", aircraft.aircraftRegistration)
+        assertEquals("Singapore Airlines", aircraft.aircraftOperator)
+        assertEquals("https://example.test/9v-sca.jpg", aircraft.aircraftPhotoUrl)
+
+        // 2) Failover to HexDB.io when ADSBdb & adsb.lol routeset miss
+        val hexDbFetcher = HttpFetcher { url, _, _, _ ->
+            when {
+                url.contains("hexdb.io/api/v1/route/icao/SIA509") -> HttpResponseData(
+                    200,
+                    """{"flight":"SIA509","route":"VOBL-WSSS"}"""
+                )
+                url.contains("hexdb.io/api/v1/aircraft/icao/76ce61") -> HttpResponseData(
+                    200,
+                    """{"ModeS":"76CE61","Registration":"9V-SCA","Manufacturer":"Boeing","Type":"787-10","RegisteredOwners":"Singapore Airlines"}"""
+                )
+                else -> HttpResponseData(404, "")
+            }
+        }
+        val fallbackSvc = FlightTelemetryService(
+            httpFetcher = hexDbFetcher,
+            metadataProviders = listOf(
+                AdsbDbMetadataProvider(hexDbFetcher),
+                AdsbLolRoutesetProvider(hexDbFetcher),
+                HexDbMetadataProvider(hexDbFetcher)
+            )
+        )
+        val hexRoute = fallbackSvc.lookupRouteKeyless("SQ509").getOrThrow()
+        assertNotNull(hexRoute)
+        assertEquals("BLR", hexRoute!!.originIata)
+        assertEquals("SIN", hexRoute.destinationIata)
+        assertEquals("HexDB.io", hexRoute.source)
+
+        val hexAircraft = fallbackSvc.fetchAircraftMetadata("76ce61", null)
+        assertNotNull(hexAircraft)
+        assertEquals("9V-SCA", hexAircraft!!.aircraftRegistration)
+        assertEquals("HexDB.io", hexAircraft.source)
+    }
+
+    @Test
+    fun repository_loadsLegacyV41xFlightsJsonWithoutNewFieldsAndMergesMetadata() = runTest {
+        val dir = tempFolder.newFolder("legacy_v41x_repo")
+        // Exact v4.1.x schema without aircraftRegistration / aircraftManufacturer / aircraftOperator / aircraftPhotoUrl / icao24Hex / trackDeg / providerName
+        val legacyJson = """
+            [
+              {
+                "id": "legacy-flight-1",
+                "flightNumber": "SQ 509",
+                "airlineName": "Singapore Airlines",
+                "airlineCode": "SQ",
+                "origin": {
+                  "iata": "BLR", "icao": "VOBL", "name": "Kempegowda International",
+                  "city": "Bengaluru", "country": "India", "lat": 13.1986, "lon": 77.7066, "zoneId": "Asia/Kolkata"
+                },
+                "destination": {
+                  "iata": "SIN", "icao": "WSSS", "name": "Singapore Changi",
+                  "city": "Singapore", "country": "Singapore", "lat": 1.3644, "lon": 103.9915, "zoneId": "Asia/Singapore"
+                },
+                "departureEpochMs": 1797574800000,
+                "arrivalEpochMs": 1797591900000,
+                "terminal": "2",
+                "gate": "C4",
+                "tailNumber": "9V-SCA",
+                "aircraftType": "B78X",
+                "live": {
+                  "lat": 8.5, "lon": 90.2, "altitudeFeet": 39000, "speedKnots": 490,
+                  "onGround": false, "progressPercent": 52, "atEpochMs": 1797583000000
+                }
+              }
+            ]
+        """.trimIndent()
+        File(dir, "skypulse_flights_v2.json").writeText(legacyJson)
+
+        val repo = FlightRepository(dir, InMemorySecretStore(), seedDemoOnFirstLaunch = false)
+        repo.initialize()
+        assertEquals(1, repo.flights.value.size)
+        val loaded = repo.flights.value.first()
+        assertEquals("SQ 509", loaded.flightNumber)
+        assertEquals("9V-SCA", loaded.displayRegistration)
+        assertNull(loaded.aircraftManufacturer)
+        assertNull(loaded.icao24Hex)
+        assertNull(loaded.live?.providerName)
+
+        // Enrich with Layer 2 metadata and verify safe persistence across restart
+        repo.mergeAircraftMetadata(
+            loaded.id,
+            AircraftMetadata(
+                icao24Hex = "76ce61",
+                aircraftRegistration = "9V-SCA",
+                aircraftType = "787-10",
+                aircraftManufacturer = "Boeing",
+                aircraftOperator = "Singapore Airlines",
+                source = "ADSBdb"
+            )
+        )
+        val reloaded = FlightRepository(dir, InMemorySecretStore(), seedDemoOnFirstLaunch = false)
+        reloaded.initialize()
+        val enriched = reloaded.flights.value.first()
+        assertEquals("Boeing 787-10 · 9V-SCA", enriched.displayAircraftLabel)
+        assertEquals("76ce61", enriched.icao24Hex)
+    }
+
+    // ------------------------------------------------------------------ v4.2.0 Layer 3 METAR Weather
+
+    @Test
+    fun layer3Weather_parsesMetarFormatsMetricImperialAndRespects25MinCacheTtl() = runTest {
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val sin = AirportDirectory.findByIata("SIN")!!
+        var now = Instant.parse("2026-12-20T08:00:00Z").toEpochMilli()
+        var networkCalls = 0
+        var capturedUserAgent: String? = null
+
+        val fetcher = HttpFetcher { _, _, headers, _ ->
+            networkCalls++
+            capturedUserAgent = headers["User-Agent"]
+            HttpResponseData(
+                200,
+                """
+                [
+                  {"icaoId":"VOBL","temp":28.0,"wspd":10,"wdir":240,"cover":"SCT","fltCat":"VFR","rawOb":"VOBL 200800Z 24010KT 9999 SCT025 28/18 Q1012","obsTime":1797753600},
+                  {"icaoId":"WSSS","temp":30.0,"wspd":12,"wdir":180,"wxString":"-RA","fltCat":"MVFR","rawOb":"WSSS 200800Z 18012KT 6000 -RA BKN018 30/25 Q1009","obsTime":1797753600}
+                ]
+                """.trimIndent()
+            )
+        }
+
+        val weatherProvider = AviationWeatherProvider(fetcher)
+        val svc = FlightTelemetryService(
+            nowMs = { now },
+            httpFetcher = fetcher,
+            weatherProvider = weatherProvider
+        )
+
+        val first = svc.fetchAirportWeather(listOf(blr, sin))
+        assertEquals(1, networkCalls)
+        assertEquals("SkyPulse/4.2.0 (Android)", capturedUserAgent)
+        assertEquals(2, first.size)
+
+        val blrWx = first["BLR"]!!
+        assertEquals("28°C", blrWx.formatTemperature(useMetricUnits = true))
+        assertEquals("82°F", blrWx.formatTemperature(useMetricUnits = false))
+        assertEquals("19 km/h", blrWx.formatWind(useMetricUnits = true))
+        assertEquals("12 mph", blrWx.formatWind(useMetricUnits = false))
+        assertEquals("10 kt", blrWx.formatWindKnots())
+        assertEquals("Partly Cloudy", blrWx.conditionSummary)
+        assertEquals("28°C · Partly Cloudy", blrWx.compactBadgeText(useMetricUnits = true))
+
+        val sinWx = first["SIN"]!!
+        assertEquals("Light Rain", sinWx.conditionSummary)
+        assertEquals("86°F · Light Rain", sinWx.compactBadgeText(useMetricUnits = false))
+
+        // Within 25-min cache TTL (t + 24 min) -> zero new network calls
+        now += 24 * 60_000L
+        val cached = svc.fetchAirportWeather(listOf(blr, sin))
+        assertEquals(1, networkCalls)
+        assertEquals(2, cached.size)
+
+        // Past 25-min cache TTL (t + 26 min) -> refreshes from AviationWeather.gov
+        now += 2 * 60_000L
+        val refreshed = svc.fetchAirportWeather(listOf(blr, sin))
+        assertEquals(2, networkCalls)
+        assertEquals(2, refreshed.size)
+    }
+
+    // ------------------------------------------------------------------ v4.2.0 WebView Session Hygiene
+
+    @Test
+    fun webViewHygiene_purgeAirLabsWebViewSessionRunsAllStepsAndIsolatesFailures() {
+        val log = mutableListOf<String>()
+        val cleanOk = purgeAirLabsWebViewSession(
+            object : AirLabsWebViewCleaner {
+                override fun removeAllCookies() { log += "removeAllCookies" }
+                override fun flushCookies() { log += "flushCookies" }
+                override fun deleteWebStorage() { log += "deleteWebStorage" }
+                override fun clearCache() { log += "clearCache" }
+                override fun clearHistory() { log += "clearHistory" }
+                override fun clearFormData() { log += "clearFormData" }
+            }
+        )
+        assertTrue(cleanOk)
+        assertEquals(
+            listOf("removeAllCookies", "flushCookies", "deleteWebStorage", "clearCache", "clearHistory", "clearFormData"),
+            log
+        )
+
+        // Single failure must not short-circuit subsequent cleanup steps
+        val partialLog = mutableListOf<String>()
+        val cleanPartial = purgeAirLabsWebViewSession(
+            object : AirLabsWebViewCleaner {
+                override fun removeAllCookies() { partialLog += "removeAllCookies" }
+                override fun flushCookies() { partialLog += "flushCookies" }
+                override fun deleteWebStorage() { throw IllegalStateException("storage unavailable") }
+                override fun clearCache() { partialLog += "clearCache" }
+                override fun clearHistory() { partialLog += "clearHistory" }
+                override fun clearFormData() { partialLog += "clearFormData" }
+            }
+        )
+        assertFalse(cleanPartial)
+        assertEquals(
+            listOf("removeAllCookies", "flushCookies", "clearCache", "clearHistory", "clearFormData"),
+            partialLog
+        )
+    }
+
+    // ------------------------------------------------------------------ v4.2.0 Cold-Start Reduced Motion
+
+    @Test
+    fun coldStartAnimationGuard_respectsReducedMotionScale() {
+        assertTrue(ColdStartAnimationGuard.isReducedMotion(0f))
+        assertTrue(ColdStartAnimationGuard.isReducedMotion(-0.5f))
+        assertTrue(ColdStartAnimationGuard.isReducedMotion(Float.NaN))
+        assertFalse(ColdStartAnimationGuard.isReducedMotion(1.0f))
+
+        ColdStartAnimationGuard.resetForTest()
+        assertFalse(ColdStartAnimationGuard.consumeShouldPlay(animatorDurationScale = 0f))
+        assertTrue(ColdStartAnimationGuard.hasPlayed())
+        assertFalse(ColdStartAnimationGuard.consumeShouldPlay(animatorDurationScale = 1.0f))
+
+        ColdStartAnimationGuard.resetForTest()
+        assertTrue(ColdStartAnimationGuard.consumeShouldPlay(animatorDurationScale = 1.0f))
+        assertFalse(ColdStartAnimationGuard.consumeShouldPlay(animatorDurationScale = 1.0f))
+    }
+
+    // ------------------------------------------------------------------ v4.2.0 Hardware-Adaptive Display Corners
+
+    @Test
+    fun adaptiveDisplayCornerRadii_clampsSamsungUltraFlagshipAndFallbackScreens() {
+        // 1) Sharp Samsung Ultra corners (~5.7dp physical radius)
+        val ultra = computeAdaptiveDisplayCornerRadii(
+            topLeftPx = 20f,
+            topRightPx = 20f,
+            bottomLeftPx = 20f,
+            bottomRightPx = 20f,
+            density = 3.5f,
+            hasHardwareCorners = true
+        )
+        assertTrue("Ultra background radius should stay crisp (14..18dp), got ${ultra.backgroundCornerRadius.value}", ultra.backgroundCornerRadius.value in 14f..18f)
+        assertEquals(0f, ultra.bottomBarExtraHorizontalPadding.value, 1e-4f)
+        assertEquals(0f, ultra.bottomBarExtraBottomPadding.value, 1e-4f)
+
+        // 2) High-radius flagship (Pixel / Galaxy S / OnePlus / Nothing: ~46.7dp)
+        val flagship = computeAdaptiveDisplayCornerRadii(
+            topLeftPx = 140f,
+            topRightPx = 140f,
+            bottomLeftPx = 140f,
+            bottomRightPx = 140f,
+            density = 3.0f,
+            hasHardwareCorners = true
+        )
+        assertTrue(flagship.backgroundCornerRadius.value > ultra.backgroundCornerRadius.value)
+        assertTrue(flagship.sheetTopCornerRadius.value in 28f..34f)
+        assertTrue(flagship.bottomBarExtraHorizontalPadding.value in 4f..8f)
+        assertTrue(flagship.bottomBarExtraBottomPadding.value in 3f..6f)
+
+        // 3) Emulator / preview / no hardware corners fallback
+        val fallback = computeAdaptiveDisplayCornerRadii(
+            topLeftPx = 0f,
+            topRightPx = 0f,
+            bottomLeftPx = 0f,
+            bottomRightPx = 0f,
+            density = 3.0f,
+            hasHardwareCorners = false
+        )
+        assertEquals(DisplayCornerRadii.Default, fallback)
+        assertEquals(22f, fallback.backgroundCornerRadius.value, 1e-4f)
+        assertEquals(28f, fallback.sheetTopCornerRadius.value, 1e-4f)
+        assertEquals(0f, fallback.bottomBarExtraHorizontalPadding.value, 1e-4f)
+
+        // 4) Extreme / NaN inputs safely clamped
+        val clamped = computeAdaptiveDisplayCornerRadii(
+            topLeftPx = 9999f,
+            topRightPx = Float.NaN,
+            bottomLeftPx = -50f,
+            bottomRightPx = 9999f,
+            density = 0f,
+            hasHardwareCorners = true
+        )
+        assertEquals(56f, clamped.topRadiusDp.value, 1e-4f)
+        assertEquals(56f, clamped.bottomRadiusDp.value, 1e-4f)
+        assertTrue(clamped.bottomBarExtraHorizontalPadding.value <= 8f)
+        assertTrue(clamped.bottomBarExtraBottomPadding.value <= 6f)
+    }
+
+    // ------------------------------------------------------------------ v4.2.0 Flavor Updater Gating
+
+    @Test
+    fun appUpdateManager_flavorGatingDisablesOtaWhenFlagFalse() = runTest {
+        assertTrue(AppUpdateManager.isInAppUpdaterEnabled(true))
+        assertFalse(AppUpdateManager.isInAppUpdaterEnabled(false))
+
+        var networkCalls = 0
+        val countingClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                networkCalls++
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body("{}".toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val playMgr = AppUpdateManager(
+            githubRepo = "example/SkyPulse",
+            currentVersionName = "4.2.0",
+            currentVersionCode = 15,
+            inAppUpdaterEnabled = false,
+            apiBaseUrl = "https://api.example.test",
+            manifestClient = countingClient,
+            downloadClient = countingClient
+        )
+        assertFalse(playMgr.isUpdaterEnabled)
+        assertFalse(playMgr.isConfigured)
+
+        val checkResult = playMgr.checkForUpdate()
+        assertTrue(checkResult.isSuccess)
+        assertNull(checkResult.getOrNull())
+        assertEquals("Disabled flavor must never hit GitHub Releases API", 0, networkCalls)
+
+        val dlResult = playMgr.downloadAndVerifyApk(
+            tempFolder.newFolder("play_dl_blocked"),
+            UpdateManifest(16, "4.3.0", "https://example.test/app.apk")
+        ) {}
+        assertTrue(dlResult.isFailure)
+        assertEquals(0, networkCalls)
     }
 }

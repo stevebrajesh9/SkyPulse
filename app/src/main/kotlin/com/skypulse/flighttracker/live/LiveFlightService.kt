@@ -128,6 +128,7 @@ class LiveFlightService : Service() {
         var lastSignature = ""
         var lastAirLabsSync = 0L
         var lastFreeRadarSync = 0L
+        var postLandingAirLabsChecked = false
 
         combine(repo.flights, ticker) { list, now -> list.firstOrNull { it.id == flightId } to now }
             .collect { (raw, now) ->
@@ -150,18 +151,65 @@ class LiveFlightService : Service() {
                 val settings = repo.settings.value
                 val cadence = TelemetryPollPolicy.cadenceFor(raw, now)
                 if (settings.autoSyncLiveNotification && cadence != null) {
-                    if (now - lastAirLabsSync >= cadence.airLabsIntervalMs) {
-                        lastAirLabsSync = now
-                        lastFreeRadarSync = now
-                        scope.launch {
-                            val result = app.telemetry.syncFlight(raw, settings)
-                            if (result.liveMatchFound) repo.updateFlight(result.updatedFlight)
+                    val isAirborne = resolved.status == FlightStatus.IN_FLIGHT || resolved.status == FlightStatus.APPROACH
+                    val isPreDeparture = resolved.status == FlightStatus.SCHEDULED ||
+                        resolved.status == FlightStatus.BOARDING ||
+                        resolved.status == FlightStatus.DELAYED ||
+                        resolved.status == FlightStatus.DEPARTED
+                    val needsArrivalBeltCheck = resolved.status == FlightStatus.LANDED &&
+                        !postLandingAirLabsChecked &&
+                        raw.baggageBelt.isBlank() &&
+                        settings.apiKey.isNotBlank()
+
+                    when {
+                        // Airborne tracking uses Layer 1 keyless ADS-B exclusively to preserve AirLabs quota
+                        isAirborne -> {
+                            val radarInterval = cadence.freeRadarIntervalMs ?: 10 * 60_000L
+                            if (now - lastFreeRadarSync >= radarInterval) {
+                                lastFreeRadarSync = now
+                                scope.launch {
+                                    val result = app.telemetry.syncAirbornePositionFree(raw)
+                                    if (result.liveMatchFound) {
+                                        repo.updateFlight(result.updatedFlight)
+                                        val updated = result.updatedFlight
+                                        if (updated.aircraftManufacturer == null &&
+                                            (!updated.icao24Hex.isNullOrBlank() || updated.displayRegistration.isNotBlank())
+                                        ) {
+                                            val meta = app.telemetry.fetchAircraftMetadata(
+                                                updated.icao24Hex,
+                                                updated.displayRegistration.takeIf { it.isNotBlank() }
+                                            )
+                                            if (meta != null) repo.mergeAircraftMetadata(updated.id, meta)
+                                        }
+                                    }
+                                }
+                            }
                         }
-                    } else if (cadence.freeRadarIntervalMs != null && now - lastFreeRadarSync >= cadence.freeRadarIntervalMs) {
-                        lastFreeRadarSync = now
-                        scope.launch {
-                            val result = app.telemetry.syncAirbornePositionFree(raw)
-                            if (result.liveMatchFound) repo.updateFlight(result.updatedFlight)
+                        // Pre-departure: use AirLabs (when configured) for gates/terminals/delays + Layer 1 for early takeoff
+                        isPreDeparture && settings.apiKey.isNotBlank() && now - lastAirLabsSync >= cadence.airLabsIntervalMs -> {
+                            lastAirLabsSync = now
+                            lastFreeRadarSync = now
+                            scope.launch {
+                                val result = app.telemetry.syncFlight(raw, settings)
+                                if (result.liveMatchFound) repo.updateFlight(result.updatedFlight)
+                            }
+                        }
+                        // One-shot post-landing arrival gate/baggage belt check if AirLabs key is configured
+                        needsArrivalBeltCheck -> {
+                            postLandingAirLabsChecked = true
+                            lastAirLabsSync = now
+                            scope.launch {
+                                val result = app.telemetry.syncFlight(raw, settings)
+                                if (result.liveMatchFound) repo.updateFlight(result.updatedFlight)
+                            }
+                        }
+                        // Keyless pre-departure or fallback ADS-B check
+                        cadence.freeRadarIntervalMs != null && now - lastFreeRadarSync >= cadence.freeRadarIntervalMs -> {
+                            lastFreeRadarSync = now
+                            scope.launch {
+                                val result = app.telemetry.syncAirbornePositionFree(raw)
+                                if (result.liveMatchFound) repo.updateFlight(result.updatedFlight)
+                            }
                         }
                     }
                 }

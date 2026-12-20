@@ -7,6 +7,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Serializable
 data class Airport(
@@ -51,7 +52,7 @@ enum class ThemeMode(val label: String) {
     DARK("Dark")
 }
 
-/** Last known real-world position/telemetry for a flight, from OpenSky or AirLabs. */
+/** Last known real-world position/telemetry for a flight, from Layer 1 ADS-B or AirLabs. */
 @Serializable
 data class LiveFix(
     val lat: Double,
@@ -61,8 +62,86 @@ data class LiveFix(
     val onGround: Boolean,
     /** Route progress 0..100 computed from the real position. */
     val progressPercent: Int,
-    val atEpochMs: Long
+    val atEpochMs: Long,
+    val trackDeg: Double? = null,
+    val providerName: String? = null
 )
+
+/** Optional aircraft identity & airframe metadata resolved via Layer 1/2 keyless APIs. */
+@Serializable
+data class AircraftMetadata(
+    val icao24Hex: String? = null,
+    val aircraftRegistration: String? = null,
+    val aircraftType: String? = null,
+    val aircraftManufacturer: String? = null,
+    val aircraftOperator: String? = null,
+    val aircraftPhotoUrl: String? = null,
+    val source: String = ""
+)
+
+/** Keyless Layer 2 route lookup result from ADSBdb, adsb.lol routeset, or HexDB.io. */
+@Serializable
+data class RouteMetadata(
+    val callsign: String,
+    val flightNumber: String,
+    val airlineCode: String,
+    val airlineName: String,
+    val originIata: String,
+    val destinationIata: String,
+    val originIcao: String? = null,
+    val destinationIcao: String? = null,
+    val source: String = ""
+)
+
+/** Keyless Layer 3 airport METAR weather snapshot from NOAA/FAA AviationWeather.gov. */
+@Serializable
+data class AirportWeather(
+    val iata: String,
+    val icao: String,
+    val tempCelsius: Double? = null,
+    val windSpeedKnots: Int? = null,
+    val windDirDegrees: Int? = null,
+    val windGustKnots: Int? = null,
+    val conditionSummary: String = "",
+    val flightCategory: String? = null,
+    val rawMetar: String? = null,
+    val observedAtEpochMs: Long? = null,
+    val fetchedAtEpochMs: Long = 0L
+) {
+    /** Formatted temperature respecting the user's metric/imperial preference. */
+    fun formatTemperature(useMetricUnits: Boolean): String {
+        val c = tempCelsius ?: return "—"
+        return if (useMetricUnits) {
+            "${c.roundToInt()}°C"
+        } else {
+            val f = c * 9.0 / 5.0 + 32.0
+            "${f.roundToInt()}°F"
+        }
+    }
+
+    /** Formatted wind speed in km/h (metric) or mph (imperial). */
+    fun formatWind(useMetricUnits: Boolean): String {
+        val kt = windSpeedKnots ?: return ""
+        if (kt <= 0) return "Calm"
+        return if (useMetricUnits) {
+            "${(kt * 1.852).roundToInt()} km/h"
+        } else {
+            "${(kt * 1.15078).roundToInt()} mph"
+        }
+    }
+
+    /** Formatted wind speed in aviation knots. */
+    fun formatWindKnots(): String {
+        val kt = windSpeedKnots ?: return ""
+        return if (kt <= 0) "Calm" else "$kt kt"
+    }
+
+    /** Compact single-line badge label, e.g. "28°C · Clear" or "82°F · Light Rain". */
+    fun compactBadgeText(useMetricUnits: Boolean): String {
+        val temp = formatTemperature(useMetricUnits)
+        return if (conditionSummary.isNotBlank()) "$temp · $conditionSummary" else temp
+    }
+}
 
 /**
  * A tracked flight. Only schedule/identity/telemetry facts are persisted.
@@ -90,6 +169,11 @@ data class Flight(
     val passengerName: String = "",
     val aircraftType: String = "",
     val tailNumber: String = "",
+    val aircraftRegistration: String? = null,
+    val aircraftManufacturer: String? = null,
+    val aircraftOperator: String? = null,
+    val aircraftPhotoUrl: String? = null,
+    val icao24Hex: String? = null,
     val delayMinutes: Int = 0,
     val cancelled: Boolean = false,
     val live: LiveFix? = null,
@@ -105,8 +189,57 @@ data class Flight(
     @Transient val speedKnots: Int = 0,
     @Transient val minutesToDeparture: Int = 0,
     @Transient val minutesToArrival: Int = 0,
-    @Transient val liveAdvanceFraction: Double = 0.0
+    @Transient val liveAdvanceFraction: Double = 0.0,
+    @Transient val liveEtaEpochMs: Long? = null
 ) {
+    /** Best available aircraft registration (prefers enriched registration, falls back to legacy tailNumber). */
+    val displayRegistration: String
+        get() = aircraftRegistration?.takeIf { it.isNotBlank() } ?: tailNumber
+
+    /** Concise single-line aircraft summary for cards, e.g. "Boeing 787-10 · 9V-SCA" or "B78X · 9V-SCA". */
+    val displayAircraftLabel: String
+        get() {
+            val typePart = buildString {
+                val mfr = aircraftManufacturer?.trim().orEmpty()
+                val typ = aircraftType.trim()
+                when {
+                    mfr.isNotBlank() && typ.isNotBlank() && !typ.startsWith(mfr, ignoreCase = true) -> {
+                        append(mfr).append(' ').append(typ)
+                    }
+                    typ.isNotBlank() -> append(typ)
+                    mfr.isNotBlank() -> append(mfr)
+                }
+            }
+            val regPart = displayRegistration.trim()
+            return listOf(typePart, regPart).filter { it.isNotBlank() }.joinToString(" · ")
+        }
+
+    /** Safely merges optional Layer 1/2 aircraft metadata without clobbering existing richer data. */
+    fun mergeAircraftMetadata(meta: AircraftMetadata): Flight {
+        val incomingType = meta.aircraftType?.trim().orEmpty()
+        val resolvedType = when {
+            aircraftType.isBlank() -> incomingType
+            incomingType.length > aircraftType.length && aircraftType.length <= 4 -> incomingType
+            else -> aircraftType
+        }
+        val incomingReg = meta.aircraftRegistration?.trim()?.takeIf { it.isNotBlank() }
+        val resolvedReg = aircraftRegistration?.takeIf { it.isNotBlank() }
+            ?: incomingReg
+            ?: tailNumber.takeIf { it.isNotBlank() }
+        return copy(
+            aircraftType = resolvedType,
+            tailNumber = tailNumber.ifBlank { resolvedReg.orEmpty() },
+            aircraftRegistration = resolvedReg,
+            aircraftManufacturer = aircraftManufacturer?.takeIf { it.isNotBlank() }
+                ?: meta.aircraftManufacturer?.trim()?.takeIf { it.isNotBlank() },
+            aircraftOperator = aircraftOperator?.takeIf { it.isNotBlank() }
+                ?: meta.aircraftOperator?.trim()?.takeIf { it.isNotBlank() },
+            aircraftPhotoUrl = aircraftPhotoUrl?.takeIf { it.isNotBlank() }
+                ?: meta.aircraftPhotoUrl?.trim()?.takeIf { it.isNotBlank() },
+            icao24Hex = icao24Hex?.takeIf { it.isNotBlank() }
+                ?: meta.icao24Hex?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
+        )
+    }
     val durationMinutes: Int
         get() = ((arrivalEpochMs - departureEpochMs) / 60_000L).toInt().coerceAtLeast(1)
 

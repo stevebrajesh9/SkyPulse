@@ -1,9 +1,50 @@
+import com.android.build.api.artifact.ArtifactTransformationRequest
+import com.android.build.api.artifact.SingleArtifact
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+import java.io.File
 import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
+}
+
+abstract class RenameReleaseApkTask : DefaultTask() {
+  @get:InputDirectory
+  @get:PathSensitive(PathSensitivity.RELATIVE)
+  abstract val inputDir: DirectoryProperty
+
+  @get:OutputDirectory
+  abstract val outputDir: DirectoryProperty
+
+  @get:Input
+  abstract val targetFileName: Property<String>
+
+  @get:Internal
+  abstract val transformationRequest: Property<ArtifactTransformationRequest<RenameReleaseApkTask>>
+
+  @TaskAction
+  fun renameApk() {
+    val dstDir = outputDir.get().asFile
+    val desiredName = targetFileName.get()
+    transformationRequest.get().submit(this) { builtArtifact ->
+      val sourceApk = File(builtArtifact.outputFile)
+      val targetApk = File(dstDir, desiredName)
+      targetApk.parentFile?.mkdirs()
+      sourceApk.copyTo(targetApk, overwrite = true)
+      targetApk
+    }
+  }
 }
 
 android {
@@ -37,14 +78,26 @@ android {
     // compileSdk/targetSdk stay at 36; Android 17 runs API-36 packages unchanged.
     minSdk = 34
     targetSdk = 36
-    versionCode = 14
-    versionName = "4.1.2"
+    versionCode = 15
+    versionName = "4.2.0"
     buildConfigField("String", "DEFAULT_AIRLABS_API_KEY", "\"\"")
     buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
 
     // 64-bit ARM only: modern Android flagship devices are arm64-v8a. Drops 32-bit & x86 native libs.
     ndk {
       abiFilters += "arm64-v8a"
+    }
+  }
+
+  flavorDimensions += "distribution"
+  productFlavors {
+    create("github") {
+      dimension = "distribution"
+      buildConfigField("boolean", "ENABLE_IN_APP_UPDATER", "true")
+    }
+    create("play") {
+      dimension = "distribution"
+      buildConfigField("boolean", "ENABLE_IN_APP_UPDATER", "false")
     }
   }
 
@@ -96,6 +149,10 @@ android {
   }
 
   packaging {
+    jniLibs {
+      // Required for Android 15+/16+ 16 KB memory page-size alignment.
+      useLegacyPackaging = false
+    }
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
@@ -108,6 +165,29 @@ android {
 
   testOptions {
     unitTests.isReturnDefaultValues = true
+  }
+}
+
+androidComponents {
+  onVariants(
+    selector()
+      .withFlavor("distribution" to "github")
+      .withBuildType("release")
+  ) { variant ->
+    val releaseVersion = android.defaultConfig.versionName ?: "4.2.0"
+    val taskName = "rename${variant.name.replaceFirstChar { it.uppercase() }}Apk"
+    val renameTask = tasks.register<RenameReleaseApkTask>(taskName) {
+      targetFileName.set("SkyPulse-v$releaseVersion-arm64-v8a.apk")
+    }
+    val transformationRequest = variant.artifacts.use(renameTask)
+      .wiredWithDirectories(
+        RenameReleaseApkTask::inputDir,
+        RenameReleaseApkTask::outputDir
+      )
+      .toTransformMany(SingleArtifact.APK)
+    renameTask.configure {
+      this.transformationRequest.set(transformationRequest)
+    }
   }
 }
 

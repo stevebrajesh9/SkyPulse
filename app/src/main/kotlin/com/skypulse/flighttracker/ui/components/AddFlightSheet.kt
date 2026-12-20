@@ -108,6 +108,7 @@ import com.skypulse.flighttracker.data.FlightSearchCandidate
 import com.skypulse.flighttracker.model.Airport
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.ParsedTicketResult
+import com.skypulse.flighttracker.model.RouteMetadata
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
@@ -154,8 +155,14 @@ fun AddFlightBottomSheet(
     isSearchingFlights: Boolean,
     searchResults: List<FlightSearchCandidate>,
     searchError: String?,
+    hasAirLabsKey: Boolean = true,
+    isLookingUpRoute: Boolean = false,
+    keylessRouteResult: RouteMetadata? = null,
+    keylessRouteError: String? = null,
     onSearchFlightNumber: (String, LocalDate) -> Unit,
     onSearchRoute: (Airport, Airport, LocalDate) -> Unit,
+    onLookupRouteKeyless: (String) -> Unit = {},
+    onClearKeylessRoute: () -> Unit = {},
     onClearSearch: () -> Unit,
     onSelectSearchCandidate: (FlightSearchCandidate) -> Unit,
     onUploadTicketUri: (android.net.Uri) -> Unit,
@@ -229,6 +236,17 @@ fun AddFlightBottomSheet(
             modeName = AddSheetMode.SEARCH.name
             searchQuery = ""
             onClearSearch()
+            onClearKeylessRoute()
+        }
+    }
+
+    // Auto-fill Manual form origin/destination when keyless Layer 2 lookup succeeds while in Manual mode
+    LaunchedEffect(keylessRouteResult) {
+        if (keylessRouteResult != null && mode == AddSheetMode.MANUAL) {
+            flightNumber = keylessRouteResult.flightNumber
+            originQuery = keylessRouteResult.originIata
+            destQuery = keylessRouteResult.destinationIata
+            sourceNote = "Keyless Route (${keylessRouteResult.source})"
         }
     }
 
@@ -280,17 +298,35 @@ fun AddFlightBottomSheet(
                         searchQuery = searchQuery,
                         onQueryChange = {
                             searchQuery = it
-                            if (it.isBlank()) onClearSearch()
+                            if (it.isBlank()) {
+                                onClearSearch()
+                                onClearKeylessRoute()
+                            }
                         },
                         selectedDate = selectedDate,
                         onSelectDate = { selectedEpochDay = it.toEpochDay() },
                         latestUpcomingFlight = latestUpcomingFlight,
+                        hasAirLabsKey = hasAirLabsKey,
                         isSearching = isSearchingFlights,
                         searchResults = searchResults,
                         searchError = searchError,
+                        isLookingUpRoute = isLookingUpRoute,
+                        keylessRouteResult = keylessRouteResult,
+                        keylessRouteError = keylessRouteError,
                         isScanningTicket = isScanningTicket,
                         ticketError = ticketError,
-                        onTriggerFlightSearch = { q -> onSearchFlightNumber(q, selectedDate) },
+                        onTriggerFlightSearch = { q ->
+                            if (hasAirLabsKey) onSearchFlightNumber(q, selectedDate)
+                            else onLookupRouteKeyless(q)
+                        },
+                        onApplyKeylessRoute = { route ->
+                            flightNumber = route.flightNumber
+                            originQuery = route.originIata
+                            destQuery = route.destinationIata
+                            flightDateText = selectedDate.format(DISPLAY_DATE_FMT)
+                            sourceNote = "Keyless Route (${route.source})"
+                            modeName = AddSheetMode.MANUAL.name
+                        },
                         onPickAirportForRoute = { ap ->
                             routeOriginIata = ap.iata
                             routeDestIata = ""
@@ -363,6 +399,11 @@ fun AddFlightBottomSheet(
                         boardingTimeText = boardingTimeText, onBoardingTimeText = { boardingTimeText = it },
                         bookingRef = bookingRef, onBookingRef = { bookingRef = it },
                         parsedTicket = parsedTicket,
+                        hasAirLabsKey = hasAirLabsKey,
+                        isLookingUpRoute = isLookingUpRoute,
+                        keylessRouteResult = keylessRouteResult,
+                        keylessRouteError = keylessRouteError,
+                        onLookupRouteKeyless = onLookupRouteKeyless,
                         pinNowBar = pinNowBar, onPinNowBar = { pinNowBar = it },
                         onSubmit = { num, orig, dest, date, dep, arr, normalizedBoarding ->
                             onAddManualFlight(
@@ -397,12 +438,17 @@ private fun FlightySearchView(
     selectedDate: LocalDate,
     onSelectDate: (LocalDate) -> Unit,
     latestUpcomingFlight: Flight?,
+    hasAirLabsKey: Boolean,
     isSearching: Boolean,
     searchResults: List<FlightSearchCandidate>,
     searchError: String?,
+    isLookingUpRoute: Boolean,
+    keylessRouteResult: RouteMetadata?,
+    keylessRouteError: String?,
     isScanningTicket: Boolean,
     ticketError: String?,
     onTriggerFlightSearch: (String) -> Unit,
+    onApplyKeylessRoute: (RouteMetadata) -> Unit,
     onPickAirportForRoute: (Airport) -> Unit,
     onReturnFlightTap: (Airport, Airport) -> Unit,
     onSelectCandidate: (FlightSearchCandidate) -> Unit,
@@ -466,10 +512,11 @@ private fun FlightySearchView(
             DateChipRow(selectedDate = selectedDate, onSelectDate = onSelectDate, allowCustomDate = false)
         }
 
-        // Direct live flight number lookup trigger
+        // Direct live flight number lookup trigger (AirLabs schedule OR keyless Layer 2 route auto-fill)
         if (looksLikeFlightNum != null) {
             item {
                 val interaction = remember { MutableInteractionSource() }
+                val busy = if (hasAirLabsKey) isSearching else isLookingUpRoute
                 Surface(
                     onClick = { onTriggerFlightSearch(looksLikeFlightNum) },
                     interactionSource = interaction,
@@ -485,26 +532,113 @@ private fun FlightySearchView(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.cyan, modifier = Modifier.size(20.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = if (hasAirLabsKey) Icons.Rounded.Search else Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = colors.cyan,
+                                modifier = Modifier.size(20.dp)
+                            )
                             Spacer(Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = "Search flight $looksLikeFlightNum",
+                                    text = if (hasAirLabsKey) {
+                                        "Search flight $looksLikeFlightNum"
+                                    } else {
+                                        "Auto-fill route for $looksLikeFlightNum"
+                                    },
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = colors.textPrimary
                                 )
                                 Text(
-                                    text = "Live schedule for ${selectedDate.format(CHIP_DATE_FMT)}",
+                                    text = if (hasAirLabsKey) {
+                                        "Live schedule for ${selectedDate.format(CHIP_DATE_FMT)}"
+                                    } else {
+                                        "Free route lookup (no key) · Times & gates require manual entry or an AirLabs key"
+                                    },
                                     fontSize = 12.sp,
                                     color = colors.textSecondary
                                 )
                             }
                         }
-                        if (isSearching) {
+                        if (busy) {
+                            Spacer(Modifier.width(8.dp))
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.cyan)
                         }
+                    }
+                }
+            }
+        }
+
+        if (!hasAirLabsKey && keylessRouteError != null) {
+            item {
+                Text(keylessRouteError, fontSize = 12.sp, color = colors.amber)
+            }
+        }
+
+        if (!hasAirLabsKey && keylessRouteResult != null) {
+            item {
+                val origAirport = remember(keylessRouteResult.originIata) { AirportDirectory.findByIata(keylessRouteResult.originIata) }
+                val destAirport = remember(keylessRouteResult.destinationIata) { AirportDirectory.findByIata(keylessRouteResult.destinationIata) }
+                val interaction = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = { onApplyKeylessRoute(keylessRouteResult) },
+                    interactionSource = interaction,
+                    color = colors.cardSurface,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, colors.emerald.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bouncyPress(interaction, pressedScale = 0.97f)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${keylessRouteResult.flightNumber} • ${keylessRouteResult.airlineName}",
+                                fontSize = 12.sp,
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "TAP TO AUTO-FILL",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp,
+                                color = colors.emerald
+                            )
+                        }
+                        Text(
+                            text = "${keylessRouteResult.originIata} → ${keylessRouteResult.destinationIata}",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary
+                        )
+                        if (origAirport != null && destAirport != null) {
+                            Text(
+                                text = "${origAirport.city} to ${destAirport.city}",
+                                fontSize = 12.sp,
+                                color = colors.textSecondary
+                            )
+                        }
+                        Text(
+                            text = "Route found via ${keylessRouteResult.source}. Departure time & gate require manual entry or an AirLabs key.",
+                            fontSize = 11.sp,
+                            color = colors.textMuted,
+                            lineHeight = 15.sp
+                        )
                     }
                 }
             }
@@ -1558,6 +1692,11 @@ private fun ManualFlightFormView(
     boardingTimeText: String, onBoardingTimeText: (String) -> Unit,
     bookingRef: String, onBookingRef: (String) -> Unit,
     parsedTicket: ParsedTicketResult?,
+    hasAirLabsKey: Boolean = true,
+    isLookingUpRoute: Boolean = false,
+    keylessRouteResult: RouteMetadata? = null,
+    keylessRouteError: String? = null,
+    onLookupRouteKeyless: (String) -> Unit = {},
     pinNowBar: Boolean, onPinNowBar: (Boolean) -> Unit,
     onSubmit: (String, Airport, Airport, LocalDate, LocalTime, LocalTime?, String) -> Unit
 ) {
@@ -1612,6 +1751,45 @@ private fun ManualFlightFormView(
                 label = { Text("Date") }, singleLine = true,
                 colors = fieldColors, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
             )
+        }
+
+        if (!hasAirLabsKey) {
+            val normalizedNum = remember(flightNumber) { FlightFactory.normalizeFlightNumber(flightNumber) }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedButton(
+                    onClick = { normalizedNum?.let(onLookupRouteKeyless) },
+                    enabled = normalizedNum != null && !isLookingUpRoute,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, colors.cyan.copy(alpha = 0.45f)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (isLookingUpRoute) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = colors.cyan)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Looking up route…", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.cyan)
+                    } else {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = colors.cyan, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (normalizedNum != null) "Auto-fill $normalizedNum route (free)" else "Type flight # to auto-fill route",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (normalizedNum != null) colors.cyan else colors.textMuted
+                        )
+                    }
+                }
+                Text(
+                    text = when {
+                        keylessRouteError != null -> keylessRouteError
+                        keylessRouteResult != null -> "Route filled via ${keylessRouteResult.source}. Enter departure time & gate manually or add an AirLabs key."
+                        else -> "Route auto-fill works without a key. Times & gates require manual entry or an AirLabs key."
+                    },
+                    fontSize = 11.sp,
+                    color = if (keylessRouteError != null) colors.amber else colors.textMuted,
+                    lineHeight = 15.sp
+                )
+            }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

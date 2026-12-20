@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -50,12 +51,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.AirplanemodeActive
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.FlightLand
 import androidx.compose.material.icons.rounded.FlightTakeoff
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Thunderstorm
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -83,15 +89,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.skypulse.flighttracker.live.LiveFlightNotificationManager
+import com.skypulse.flighttracker.model.AirportWeather
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.FlightStatus
 import com.skypulse.flighttracker.ui.components.LiquidGlassCircleButton
+import com.skypulse.flighttracker.ui.components.LocalDisplayCornerRadii
 import com.skypulse.flighttracker.ui.components.TopStatusBarFade
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
 import dev.chrisbanes.haze.HazeState
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
  * Flighty-inspired pure obsidian Flights foreground sitting over the persistent real black
@@ -107,6 +117,8 @@ fun FlightsScreen(
     isSyncingRadar: Boolean,
     hasAvailableUpdate: Boolean = false,
     hasApiKey: Boolean = true,
+    useMetricUnits: Boolean = true,
+    airportWeather: Map<String, AirportWeather> = emptyMap(),
     hazeState: HazeState? = null,
     onSelectFlight: (String) -> Unit,
     onExpandMap: () -> Unit,
@@ -114,21 +126,11 @@ fun FlightsScreen(
     onSyncRadar: () -> Unit
 ) {
     val colors = SkyPulseTheme.colors
+    val cornerRadii = LocalDisplayCornerRadii.current
     val deviceLabel = Build.MODEL.ifBlank { "ANDROID" }.uppercase(Locale.ROOT)
     val isSamsung = remember { LiveFlightNotificationManager.isSamsungDevice() }
     val supportsPromoted = remember { LiveFlightNotificationManager.supportsPromotedLiveUpdates() }
     val scrollState = rememberScrollState()
-
-    val livePulse = rememberInfiniteTransition(label = "live_dot")
-    val liveDotAlpha by livePulse.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "live_dot_alpha"
-    )
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isCompact = maxWidth < 385.dp
@@ -159,7 +161,7 @@ fun FlightsScreen(
                 .verticalScroll(scrollState)
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(bottom = 112.dp)
+                .padding(bottom = 112.dp + cornerRadii.bottomBarExtraBottomPadding)
         ) {
             // Top bar with SkyPulse title + semi-transparent Liquid Glass Settings Gear button
             Row(
@@ -249,6 +251,9 @@ fun FlightsScreen(
                         flight = displayed,
                         isLiveActive = isThisLive,
                         isSyncingRadar = isSyncingRadar,
+                        useMetricUnits = useMetricUnits,
+                        originWeather = airportWeather[displayed.origin.iata.uppercase(Locale.ROOT)],
+                        destinationWeather = airportWeather[displayed.destination.iata.uppercase(Locale.ROOT)],
                         isCompact = isCompact,
                         onSyncRadar = onSyncRadar,
                         modifier = Modifier.padding(horizontal = if (isCompact) 12.dp else 16.dp)
@@ -305,7 +310,7 @@ fun FlightsScreen(
 
                         Surface(
                             color = cardBg,
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(cornerRadii.compactCardCornerRadius),
                             border = BorderStroke(if (isSelected) 1.4.dp else 1.dp, borderColor),
                             modifier = Modifier
                                 .animateItem(placementSpec = SkyPulseMotion.spatialSpring())
@@ -336,12 +341,10 @@ fun FlightsScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    if (isLive) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(8.dp)
-                                                .clip(CircleShape)
-                                                .background(colors.emerald.copy(alpha = liveDotAlpha))
+                                    if (isLive || item.status == FlightStatus.IN_FLIGHT) {
+                                        InFlightRadarPingIndicator(
+                                            color = colors.emerald,
+                                            modifier = Modifier.size(13.dp)
                                         )
                                     } else {
                                         Text(
@@ -416,7 +419,7 @@ private fun EmptyFlightsGuidanceBanner(
 ) {
     val colors = SkyPulseTheme.colors
     val swayTransition = rememberInfiniteTransition(label = "arrow_sway")
-    val swayY by swayTransition.animateFloat(
+    val swayY = swayTransition.animateFloat(
         initialValue = -3f,
         targetValue = 5f,
         animationSpec = infiniteRepeatable(
@@ -443,7 +446,7 @@ private fun EmptyFlightsGuidanceBanner(
                     modifier = Modifier
                         .width(88.dp)
                         .height(if (isCompact) 54.dp else 64.dp)
-                        .graphicsLayer { translationY = -swayY * 0.7f }
+                        .graphicsLayer { translationY = -swayY.value * 0.7f }
                 ) {
                     val w = size.width
                     val h = size.height
@@ -488,7 +491,7 @@ private fun EmptyFlightsGuidanceBanner(
 
         Surface(
             color = colors.cardSurface,
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(LocalDisplayCornerRadii.current.cardCornerRadius),
             border = BorderStroke(1.dp, colors.cardBorder),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -504,20 +507,11 @@ private fun EmptyFlightsGuidanceBanner(
                         .clip(CircleShape)
                         .background(colors.cardElevated)
                 ) {
-                    Canvas(modifier = Modifier.size(44.dp)) {
-                        val arc = Path().apply {
-                            moveTo(size.width * 0.14f, size.height * 0.72f)
-                            quadraticTo(
-                                size.width * 0.48f, size.height * 0.18f,
-                                size.width * 0.86f, size.height * 0.34f
-                            )
-                        }
-                        drawPath(
-                            path = arc,
-                            color = colors.cyan.copy(alpha = 0.28f),
-                            style = Stroke(width = 2.5f, cap = StrokeCap.Round)
-                        )
-                    }
+                    EmptyFlightArcBeacon(
+                        arcColor = colors.cyan.copy(alpha = 0.28f),
+                        beaconColor = colors.emerald,
+                        modifier = Modifier.size(44.dp)
+                    )
                     Icon(
                         imageVector = Icons.Rounded.AirplanemodeActive,
                         contentDescription = null,
@@ -579,7 +573,7 @@ private fun EmptyFlightsGuidanceBanner(
                 modifier = Modifier
                     .width(120.dp)
                     .height(if (isCompact) 96.dp else 120.dp)
-                    .graphicsLayer { translationY = swayY }
+                    .graphicsLayer { translationY = swayY.value }
             ) {
                 val w = size.width
                 val h = size.height
@@ -632,11 +626,15 @@ private fun ActiveFlightBoardingCard(
     flight: Flight,
     isLiveActive: Boolean,
     isSyncingRadar: Boolean,
+    useMetricUnits: Boolean,
+    originWeather: AirportWeather?,
+    destinationWeather: AirportWeather?,
     isCompact: Boolean,
     onSyncRadar: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = SkyPulseTheme.colors
+    val cornerRadii = LocalDisplayCornerRadii.current
     val animatedProgress by animateFloatAsState(
         targetValue = (flight.progressPercent.coerceIn(0, 100)) / 100f,
         animationSpec = SkyPulseMotion.gentleSpring(),
@@ -646,7 +644,7 @@ private fun ActiveFlightBoardingCard(
 
     Surface(
         color = colors.cardSurface,
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(cornerRadii.cardCornerRadius),
         border = BorderStroke(1.dp, colors.cardBorder),
         modifier = modifier
             .fillMaxWidth()
@@ -669,9 +667,10 @@ private fun ActiveFlightBoardingCard(
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary
                     )
+                    val aircraftSummary = flight.displayAircraftLabel
                     val subtitle = buildString {
                         append(flight.airlineName)
-                        if (flight.aircraftType.isNotBlank()) append(" • ${flight.aircraftType}")
+                        if (aircraftSummary.isNotBlank()) append(" • $aircraftSummary")
                     }
                     Text(
                         text = subtitle,
@@ -710,20 +709,32 @@ private fun ActiveFlightBoardingCard(
                             Triple(colors.emeraldDim, colors.emerald, "ON TIME")
                     }
 
+                    val isInFlight = flight.status == FlightStatus.IN_FLIGHT
                     Surface(
                         color = pillBg,
                         shape = RoundedCornerShape(8.dp),
                         border = BorderStroke(1.dp, pillFg.copy(alpha = 0.35f))
                     ) {
-                        Text(
-                            text = pillText,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.5.sp,
-                            color = pillFg,
-                            maxLines = 1,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                        )
+                        ) {
+                            if (isInFlight) {
+                                InFlightRadarPingIndicator(
+                                    color = pillFg,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                            Text(
+                                text = pillText,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.5.sp,
+                                color = pillFg,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
@@ -824,6 +835,35 @@ private fun ActiveFlightBoardingCard(
                 }
             }
 
+            // Compact Origin & Destination METAR Weather Badges (shown cleanly when available)
+            if (originWeather != null || destinationWeather != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (originWeather != null) {
+                        AirportWeatherBadge(
+                            weather = originWeather,
+                            useMetricUnits = useMetricUnits,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    } else {
+                        Spacer(Modifier.width(1.dp))
+                    }
+                    if (originWeather != null && destinationWeather != null) {
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    if (destinationWeather != null) {
+                        AirportWeatherBadge(
+                            weather = destinationWeather,
+                            useMetricUnits = useMetricUnits,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+                }
+            }
+
             // Terminal / Gate / Baggage / Seat + Boarding / Arr Gate / Duration / Aircraft 2x4 grid
             Column(
                 modifier = Modifier
@@ -855,7 +895,11 @@ private fun ActiveFlightBoardingCard(
                     }
                     InfoSlot(arrSlotLabel, arrSlotValue, modifier = Modifier.weight(1f))
                     InfoSlot("DURATION", flight.formattedDuration, useTabularNums = true, modifier = Modifier.weight(1f))
-                    InfoSlot("AIRCRAFT", flight.aircraftType.ifBlank { flight.tailNumber.ifBlank { "—" } }, modifier = Modifier.weight(1f))
+                    InfoSlot(
+                        label = "AIRCRAFT",
+                        value = flight.aircraftType.ifBlank { flight.displayRegistration.ifBlank { "—" } },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
 
@@ -1024,6 +1068,168 @@ private fun ActiveFlightBoardingCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun EmptyFlightArcBeacon(
+    arcColor: Color,
+    beaconColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "empty_arc_beacon")
+    val progress = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "empty_arc_beacon_t"
+    )
+    val arcPath = remember { Path() }
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val p0x = w * 0.14f
+        val p0y = h * 0.72f
+        val p1x = w * 0.48f
+        val p1y = h * 0.18f
+        val p2x = w * 0.86f
+        val p2y = h * 0.34f
+
+        arcPath.reset()
+        arcPath.moveTo(p0x, p0y)
+        arcPath.quadraticTo(p1x, p1y, p2x, p2y)
+        drawPath(
+            path = arcPath,
+            color = arcColor,
+            style = Stroke(width = 2.5f, cap = StrokeCap.Round)
+        )
+
+        // Read animated value strictly inside draw phase so parent tree never recomposes
+        val t = progress.value
+        val oneMinusT = 1f - t
+        val bx = oneMinusT * oneMinusT * p0x + 2f * oneMinusT * t * p1x + t * t * p2x
+        val by = oneMinusT * oneMinusT * p0y + 2f * oneMinusT * t * p1y + t * t * p2y
+        val edgeEnvelope = sin(t * PI).toFloat().coerceIn(0f, 1f)
+
+        drawCircle(
+            color = beaconColor.copy(alpha = 0.34f * edgeEnvelope),
+            radius = 4.5.dp.toPx(),
+            center = Offset(bx, by)
+        )
+        drawCircle(
+            color = beaconColor.copy(alpha = 0.92f * edgeEnvelope),
+            radius = 2.0.dp.toPx(),
+            center = Offset(bx, by)
+        )
+    }
+}
+
+/**
+ * Isolated tiny 120 Hz concentric radar ping for active `IN_FLIGHT` status pills.
+ * Reads its infinite animation state exclusively inside the `Canvas` draw lambda so parent
+ * boarding cards and LazyRow items never recompose.
+ */
+@Composable
+private fun InFlightRadarPingIndicator(
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "in_flight_radar_ping")
+    val pulse = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "in_flight_radar_pulse"
+    )
+
+    Canvas(modifier = modifier) {
+        val center = Offset(size.width * 0.5f, size.height * 0.5f)
+        val maxR = size.minDimension * 0.48f
+        val coreR = (size.minDimension * 0.19f).coerceAtLeast(2.dp.toPx())
+        val p1 = pulse.value
+        val p2 = (p1 + 0.5f) % 1f
+
+        val r1 = coreR + (maxR - coreR) * p1
+        drawCircle(
+            color = color.copy(alpha = (1f - p1) * 0.65f),
+            radius = r1,
+            center = center,
+            style = Stroke(width = 1.1.dp.toPx())
+        )
+        val r2 = coreR + (maxR - coreR) * p2
+        drawCircle(
+            color = color.copy(alpha = (1f - p2) * 0.42f),
+            radius = r2,
+            center = center,
+            style = Stroke(width = 0.9.dp.toPx())
+        )
+        drawCircle(
+            color = color,
+            radius = coreR,
+            center = center
+        )
+    }
+}
+
+@Composable
+private fun AirportWeatherBadge(
+    weather: AirportWeather,
+    useMetricUnits: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = SkyPulseTheme.colors
+    val summaryLower = weather.conditionSummary.lowercase(Locale.ROOT)
+    val icon = when {
+        summaryLower.contains("storm") || summaryLower.contains("thunder") -> Icons.Rounded.Thunderstorm
+        summaryLower.contains("rain") || summaryLower.contains("drizzle") || summaryLower.contains("shower") -> Icons.Rounded.WaterDrop
+        summaryLower.contains("wind") || summaryLower.contains("gust") -> Icons.Rounded.Air
+        summaryLower.contains("cloud") || summaryLower.contains("overcast") || summaryLower.contains("fog") || summaryLower.contains("mist") -> Icons.Rounded.Cloud
+        else -> Icons.Rounded.WbSunny
+    }
+    val tint = when (icon) {
+        Icons.Rounded.WbSunny -> colors.amber
+        Icons.Rounded.Thunderstorm -> colors.rose
+        Icons.Rounded.WaterDrop -> colors.cyan
+        else -> colors.textSecondary
+    }
+    val coreText = weather.compactBadgeText(useMetricUnits)
+    val windText = weather.formatWind(useMetricUnits)
+    val label = if (windText.isNotBlank() && windText != "Calm") "$coreText · $windText" else coreText
+
+    Surface(
+        color = colors.cardElevated,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(0.5.dp, colors.cardBorder),
+        modifier = modifier
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(11.dp)
+            )
+            Text(
+                text = label,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

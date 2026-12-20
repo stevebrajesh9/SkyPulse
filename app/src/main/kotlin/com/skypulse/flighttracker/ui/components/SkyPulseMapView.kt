@@ -65,6 +65,12 @@ private const val STYLE_OPENFREEMAP_DARK = "https://tiles.openfreemap.org/styles
 private const val STYLE_CARTO_LIGHT = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json"
 private const val STYLE_OPENFREEMAP_LIGHT = "https://tiles.openfreemap.org/styles/positron"
 
+/** Active basemap vector tile source reported to [com.skypulse.flighttracker.ui.screens.MapScreen]. */
+enum class MapTileSource(val attributionChipText: String) {
+    CARTO("© OSM · CARTO"),
+    OPENFREEMAP("© OSM · OpenFreeMap")
+}
+
 private const val SRC_REMAINING = "skypulse-src-remaining"
 private const val SRC_FLOWN = "skypulse-src-flown"
 private const val SRC_AIRPORTS = "skypulse-src-airports"
@@ -96,6 +102,7 @@ fun SkyPulseMapView(
     bottomPadding: Dp = 360.dp,
     cameraResetKey: Int = 0,
     onMapTap: (() -> Unit)? = null,
+    onActiveTileSourceChanged: (MapTileSource) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (LocalInspectionMode.current) {
@@ -114,6 +121,7 @@ fun SkyPulseMapView(
     val lifecycleOwner = LocalLifecycleOwner.current
     val density = LocalDensity.current
     val latestOnMapTap by rememberUpdatedState(onMapTap)
+    val latestOnTileSourceChanged by rememberUpdatedState(onActiveTileSourceChanged)
 
     val topPadPx = with(density) { topPadding.roundToPx() }
     val bottomPadPx = with(density) { bottomPadding.roundToPx() }
@@ -184,10 +192,14 @@ fun SkyPulseMapView(
             if (loaded) {
                 styleReady = true
                 styleVersion++
+                latestOnTileSourceChanged(MapTileSource.CARTO)
             } else {
                 loadThemedStyle(map, context, fallbackStyle, isDarkTheme) { fallbackLoaded ->
                     styleReady = fallbackLoaded
-                    if (fallbackLoaded) styleVersion++
+                    if (fallbackLoaded) {
+                        styleVersion++
+                        latestOnTileSourceChanged(MapTileSource.OPENFREEMAP)
+                    }
                 }
             }
         }

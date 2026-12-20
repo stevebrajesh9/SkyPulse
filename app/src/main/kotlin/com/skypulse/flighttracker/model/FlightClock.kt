@@ -1,7 +1,10 @@
 package com.skypulse.flighttracker.model
 
+import com.skypulse.flighttracker.data.AirportDirectory
+import kotlin.math.roundToInt
+
 /**
- * Derives status / progress / timers for a [Flight] from the clock (and fresh live telemetry).
+ * Derives status / progress / timers for a [Flight] from the clock and fresh live ADS-B telemetry.
  * This is the single place where "what is this flight doing right now" is decided, so the UI,
  * the map and the Now Bar notification can never disagree.
  */
@@ -13,6 +16,10 @@ object FlightClock {
     private const val APPROACH_MIN = 20
     const val CONSERVATIVE_TIME_PACE = 0.92
     const val MAX_ESTIMATED_PROGRESS = 98
+    const val KM_PER_NM = 1.852
+    const val MIN_VALID_GROUND_SPEED_KTS = 60
+    const val MAX_VALID_GROUND_SPEED_KTS = 750
+    const val LANDING_PROXIMITY_KM = 35.0
 
     /** Effective (delay-adjusted) departure. */
     fun effectiveDeparture(f: Flight): Long = f.departureEpochMs + f.delayMinutes * MINUTE
@@ -22,6 +29,33 @@ object FlightClock {
 
     fun freshLive(f: Flight, nowMs: Long): LiveFix? =
         f.live?.takeIf { nowMs - it.atEpochMs in 0..LIVE_FIX_MAX_AGE_MS }
+
+    /**
+     * Returns true when a coordinate is within [LANDING_PROXIMITY_KM] of the flight's destination
+     * and strictly closer to the destination than the origin (preventing false landing detection
+     * while taxiing at the departure airport).
+     */
+    fun isNearDestination(f: Flight, lat: Double, lon: Double): Boolean {
+        val distToDestKm = AirportDirectory.distanceKm(lat, lon, f.destination.lat, f.destination.lon)
+        val distToOriginKm = AirportDirectory.distanceKm(lat, lon, f.origin.lat, f.origin.lon)
+        return distToDestKm <= LANDING_PROXIMITY_KM && distToDestKm < distToOriginKm
+    }
+
+    /**
+     * Computes remaining flight minutes directly from live ADS-B position and ground speed
+     * (`remainingDistanceNm / groundSpeedKnots`), adjusted for time elapsed since the fix.
+     * Returns null when the aircraft is on ground or ground speed is outside realistic bounds.
+     */
+    fun computeLiveRemainingMinutes(f: Flight, fix: LiveFix, nowMs: Long): Int? {
+        if (fix.onGround || fix.speedKnots !in MIN_VALID_GROUND_SPEED_KTS..MAX_VALID_GROUND_SPEED_KTS) {
+            return null
+        }
+        val remainingKm = AirportDirectory.distanceKm(fix.lat, fix.lon, f.destination.lat, f.destination.lon)
+        val remainingNm = remainingKm / KM_PER_NM
+        val rawMinutes = (remainingNm / fix.speedKnots.toDouble()) * 60.0
+        val elapsedSinceFixMin = ((nowMs - fix.atEpochMs).coerceAtLeast(0L)) / MINUTE.toDouble()
+        return (rawMinutes - elapsedSinceFixMin).roundToInt().coerceAtLeast(1)
+    }
 
     /**
      * Conservative time-only progress 0..98 (or 100 on arrival) paced at 92% of real elapsed
@@ -46,19 +80,30 @@ object FlightClock {
         val dep = effectiveDeparture(f)
         val arr = effectiveArrival(f)
         val live = freshLive(f, nowMs)
-        val liveAnchor = f.live?.takeIf { !it.onGround && it.altitudeFeet > 1_500 && nowMs >= it.atEpochMs }
+        val liveAnchor = f.live?.takeIf { !it.onGround && it.altitudeFeet > 0 && nowMs >= it.atEpochMs }
 
         if (simProgress != null) return simulated(f, simProgress, nowMs)
 
-        val airborneByLive = live != null && !live.onGround && live.altitudeFeet > 1_500
-        val landedByTime = nowMs >= arr
+        // Autonomous ADS-B phase detection:
+        // - Fresh airborne report (alt_baro > 0 and !onGround) overrides schedule to IN_FLIGHT/APPROACH
+        // - Fresh on-ground report near destination overrides schedule to LANDED
+        val airborneByLive = live != null && !live.onGround && live.altitudeFeet > 0
+        val landedByLive = live != null && live.onGround && isNearDestination(f, live.lat, live.lon)
+        val landedByTime = !airborneByLive && nowMs >= arr
+        val landed = landedByLive || landedByTime
+
+        val liveRemainingMin = if (airborneByLive && live != null) {
+            computeLiveRemainingMinutes(f, live, nowMs)
+        } else null
+        val liveEtaMs = liveRemainingMin?.let { nowMs + it * MINUTE }
 
         var advanceFraction = 0.0
         val progress = when {
-            landedByTime -> 100
+            landed -> 100
             liveAnchor != null -> {
+                val targetArrivalMs = liveEtaMs?.takeIf { it > liveAnchor.atEpochMs } ?: arr
                 val elapsedSinceFix = (nowMs - liveAnchor.atEpochMs).coerceAtLeast(0L)
-                val remainingAtFix = (arr - liveAnchor.atEpochMs).coerceAtLeast(MINUTE)
+                val remainingAtFix = (targetArrivalMs - liveAnchor.atEpochMs).coerceAtLeast(MINUTE)
                 advanceFraction = ((elapsedSinceFix.toDouble() / remainingAtFix.toDouble()) * CONSERVATIVE_TIME_PACE)
                     .coerceIn(0.0, 0.96)
                 val basePct = liveAnchor.progressPercent.coerceIn(1, MAX_ESTIMATED_PROGRESS)
@@ -69,8 +114,12 @@ object FlightClock {
 
         val status = when {
             f.cancelled -> FlightStatus.CANCELLED
-            landedByTime -> FlightStatus.LANDED
-            airborneByLive -> if (progress >= 85 || nowMs >= arr - APPROACH_MIN * MINUTE) FlightStatus.APPROACH else FlightStatus.IN_FLIGHT
+            landed -> FlightStatus.LANDED
+            airborneByLive -> {
+                val approachByEta = liveRemainingMin != null && liveRemainingMin <= APPROACH_MIN
+                val approachBySchedule = liveRemainingMin == null && nowMs >= arr - APPROACH_MIN * MINUTE
+                if (progress >= 85 || approachByEta || approachBySchedule) FlightStatus.APPROACH else FlightStatus.IN_FLIGHT
+            }
             nowMs >= arr - APPROACH_MIN * MINUTE -> FlightStatus.APPROACH
             nowMs >= dep + TAXI_MIN * MINUTE -> FlightStatus.IN_FLIGHT
             nowMs >= dep -> FlightStatus.DEPARTED
@@ -80,15 +129,21 @@ object FlightClock {
         }
 
         val inAir = status == FlightStatus.IN_FLIGHT || status == FlightStatus.APPROACH
+        val resolvedMinutesToArrival = when {
+            landed -> 0
+            liveRemainingMin != null -> liveRemainingMin
+            else -> ((arr - nowMs) / MINUTE).toInt().coerceAtLeast(0)
+        }
         return f.copy(
             status = status,
             progressPercent = progress,
-            isPast = landedByTime || f.cancelled && nowMs > dep,
+            isPast = landed || (f.cancelled && nowMs > dep),
             altitudeFeet = if (inAir) live?.altitudeFeet ?: 0 else 0,
             speedKnots = if (inAir) live?.speedKnots ?: 0 else 0,
-            minutesToDeparture = ((dep - nowMs) / MINUTE).toInt().coerceAtLeast(0),
-            minutesToArrival = ((arr - nowMs) / MINUTE).toInt().coerceAtLeast(0),
-            liveAdvanceFraction = if (landedByTime) 0.0 else advanceFraction
+            minutesToDeparture = if (airborneByLive || landed) 0 else ((dep - nowMs) / MINUTE).toInt().coerceAtLeast(0),
+            minutesToArrival = resolvedMinutesToArrival,
+            liveAdvanceFraction = if (landed) 0.0 else advanceFraction,
+            liveEtaEpochMs = if (landed) null else liveEtaMs
         )
     }
 
@@ -121,7 +176,8 @@ object FlightClock {
             },
             minutesToDeparture = 0,
             minutesToArrival = ((100 - p) * total) / 100,
-            liveAdvanceFraction = 0.0
+            liveAdvanceFraction = 0.0,
+            liveEtaEpochMs = null
         )
     }
 }

@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.sp
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.ui.components.LiquidGlassCircleButton
 import com.skypulse.flighttracker.ui.components.LiquidGlassSurface
+import com.skypulse.flighttracker.ui.components.LocalDisplayCornerRadii
+import com.skypulse.flighttracker.ui.components.MapTileSource
 import com.skypulse.flighttracker.ui.components.TopStatusBarFade
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
@@ -62,12 +64,18 @@ fun MapScreen(
     flights: List<Flight>,
     selectedFlight: Flight?,
     showAllRoutes: Boolean,
+    activeTileSource: MapTileSource = MapTileSource.CARTO,
     hazeState: HazeState? = null,
     onToggleShowAllRoutes: () -> Unit,
     onRecenter: () -> Unit,
-    onSelectFlight: (String) -> Unit
+    onSelectFlight: (String) -> Unit,
+    onOpenAttributions: () -> Unit = {}
 ) {
     val colors = SkyPulseTheme.colors
+    val cornerRadii = LocalDisplayCornerRadii.current
+    val bottomControlsExtraH = cornerRadii.bottomBarExtraHorizontalPadding
+    val bottomControlsExtraB = cornerRadii.bottomBarExtraBottomPadding
+    val floatingRowBottomPad = (if (flights.isEmpty()) 96.dp else 166.dp) + bottomControlsExtraB
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Shared permanent top status-bar fade gradient
@@ -141,6 +149,32 @@ fun MapScreen(
             }
         }
 
+        // Always-visible unobtrusive frosted map attribution chip (OSM / CARTO / OpenFreeMap)
+        val attrInteraction = remember { MutableInteractionSource() }
+        LiquidGlassSurface(
+            shape = RoundedCornerShape(50),
+            hazeState = hazeState,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .navigationBarsPadding()
+                .padding(start = 18.dp + bottomControlsExtraH, bottom = floatingRowBottomPad)
+                .bouncyPress(attrInteraction, pressedScale = 0.94f)
+                .clickable(
+                    interactionSource = attrInteraction,
+                    indication = null,
+                    onClick = onOpenAttributions
+                )
+        ) {
+            Text(
+                text = activeTileSource.attributionChipText,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary.copy(alpha = 0.86f),
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+            )
+        }
+
         // Recenter / Fit-to-Routes floating Liquid Glass pill (real Haze blur, zero shadow artifacts)
         LiquidGlassCircleButton(
             icon = Icons.Rounded.CenterFocusStrong,
@@ -152,7 +186,7 @@ fun MapScreen(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 18.dp, bottom = if (flights.isEmpty()) 96.dp else 166.dp)
+                .padding(end = 18.dp + bottomControlsExtraH, bottom = floatingRowBottomPad)
         )
 
         // Bottom flight route pills cleanly above the floating Liquid Glass nav bar
@@ -161,8 +195,8 @@ fun MapScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 96.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp),
+                    .padding(bottom = 96.dp + bottomControlsExtraB),
+                contentPadding = PaddingValues(horizontal = 16.dp + bottomControlsExtraH),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(flights, key = { it.id }) { item ->
@@ -180,7 +214,7 @@ fun MapScreen(
                     val pillInteraction = remember { MutableInteractionSource() }
                     Surface(
                         color = if (active) colors.cardElevated.copy(alpha = 0.92f) else colors.cardSurface.copy(alpha = 0.88f),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(cornerRadii.compactCardCornerRadius),
                         border = BorderStroke(if (active) 1.5.dp else 1.dp, borderColor),
                         modifier = Modifier
                             .graphicsLayer {

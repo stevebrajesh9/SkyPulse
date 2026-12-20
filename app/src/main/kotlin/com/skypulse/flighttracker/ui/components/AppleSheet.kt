@@ -155,6 +155,7 @@ fun AppleSheetOverlay(
     }
 
     val palette = SkyPulseTheme.colors
+    val cornerRadii = LocalDisplayCornerRadii.current
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Dimmed backdrop scrim (tap anywhere above sheet to close)
@@ -169,10 +170,13 @@ fun AppleSheetOverlay(
                 )
         )
 
-        // Sheet container anchored at bottom
+        // Sheet container anchored at bottom with hardware-adaptive concentric top corners
         Surface(
             color = palette.sheetBackground,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            shape = RoundedCornerShape(
+                topStart = cornerRadii.sheetTopCornerRadius,
+                topEnd = cornerRadii.sheetTopCornerRadius
+            ),
             border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.85f)),
             shadowElevation = 24.dp,
             modifier = Modifier

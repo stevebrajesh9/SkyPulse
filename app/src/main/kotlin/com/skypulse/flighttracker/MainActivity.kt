@@ -7,6 +7,7 @@ import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -19,7 +20,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -31,7 +31,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -90,7 +89,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -106,13 +104,18 @@ import com.skypulse.flighttracker.data.AirLabsOnboardingLogic
 import com.skypulse.flighttracker.data.AppUpdateState
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.ui.ColdStartAnimationGuard
+import com.skypulse.flighttracker.ui.ColdStartLaunchOverlay
 import com.skypulse.flighttracker.ui.SkyPulseViewModel
 import com.skypulse.flighttracker.ui.StatusBanner
 import com.skypulse.flighttracker.ui.components.AddFlightBottomSheet
 import com.skypulse.flighttracker.ui.components.AirLabsOnboardingSheet
 import com.skypulse.flighttracker.ui.components.AppleSheetOverlay
+import com.skypulse.flighttracker.ui.components.AttributionsSheet
 import com.skypulse.flighttracker.ui.components.LiquidGlassCircleButton
 import com.skypulse.flighttracker.ui.components.LiquidGlassSurface
+import com.skypulse.flighttracker.ui.components.LocalDisplayCornerRadii
+import com.skypulse.flighttracker.ui.components.MapTileSource
+import com.skypulse.flighttracker.ui.components.ProvideDisplayCornerRadii
 import com.skypulse.flighttracker.ui.components.SkyPulseMapView
 import com.skypulse.flighttracker.ui.screens.FlightsScreen
 import com.skypulse.flighttracker.ui.screens.MapScreen
@@ -125,7 +128,6 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** 3 main tabs in the iOS 26 slide-to-select Liquid Glass pill (Settings opens via top-right Gear). */
@@ -161,11 +163,13 @@ class MainActivity : ComponentActivity() {
                     controller.isAppearanceLightStatusBars = !isDark
                     controller.isAppearanceLightNavigationBars = !isDark
                 }
-                SkyPulseApp(
-                    vm = vm,
-                    openSharedSheetRequest = pendingSharedSheetOpen.value,
-                    onConsumeSharedSheetRequest = { pendingSharedSheetOpen.value = false }
-                )
+                ProvideDisplayCornerRadii {
+                    SkyPulseApp(
+                        vm = vm,
+                        openSharedSheetRequest = pendingSharedSheetOpen.value,
+                        onConsumeSharedSheetRequest = { pendingSharedSheetOpen.value = false }
+                    )
+                }
             }
         }
     }
@@ -214,6 +218,7 @@ fun SkyPulseApp(
     onConsumeSharedSheetRequest: () -> Unit = {}
 ) {
     val colors = SkyPulseTheme.colors
+    val cornerRadii = LocalDisplayCornerRadii.current
     val context = LocalContext.current
     val mapHazeState = rememberHazeState()
     val appReady by vm.appReady.collectAsState()
@@ -234,20 +239,36 @@ fun SkyPulseApp(
     val isSearchingFlights by vm.isSearchingFlights.collectAsState()
     val searchResults by vm.searchResults.collectAsState()
     val searchError by vm.searchError.collectAsState()
+    val airportWeather by vm.airportWeather.collectAsState()
+    val isLookingUpRoute by vm.isLookingUpRoute.collectAsState()
+    val keylessRouteResult by vm.keylessRouteResult.collectAsState()
+    val keylessRouteError by vm.keylessRouteError.collectAsState()
 
     var currentTabName by rememberSaveable { mutableStateOf(SkyPulseTab.FLIGHTS.name) }
     val currentTab = runCatching { SkyPulseTab.valueOf(currentTabName) }.getOrDefault(SkyPulseTab.FLIGHTS)
     var showSearchSheet by rememberSaveable { mutableStateOf(false) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var showOnboardingSheet by rememberSaveable { mutableStateOf(false) }
+    var showAttributionsSheet by rememberSaveable { mutableStateOf(false) }
     var reopenSettingsAfterAuth by rememberSaveable { mutableStateOf(false) }
     var onboardingAutoChecked by rememberSaveable { mutableStateOf(false) }
     var mapShowAllRoutes by rememberSaveable { mutableStateOf(true) }
+    var activeMapTileSource by remember { mutableStateOf(MapTileSource.CARTO) }
     var mapCameraResetKey by remember { mutableIntStateOf(0) }
     var pendingLiveAction by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
 
-    // Cold-start takeoff opening animation (plays strictly once per process cold launch)
-    var showColdStartOverlay by remember { mutableStateOf(ColdStartAnimationGuard.consumeShouldPlay()) }
+    // Cold-start takeoff opening animation (plays strictly once per process cold launch;
+    // automatically skipped when system reduced-motion ANIMATOR_DURATION_SCALE == 0f)
+    var showColdStartOverlay by remember {
+        val animatorScale = runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            )
+        }.getOrDefault(1f)
+        mutableStateOf(ColdStartAnimationGuard.consumeShouldPlay(animatorScale))
+    }
     var coldStartFinished by remember { mutableStateOf(!showColdStartOverlay) }
 
     LaunchedEffect(coldStartFinished, appReady, settings.apiKey, settings.onboardingDismissed) {
@@ -266,13 +287,25 @@ fun SkyPulseApp(
         }
     }
 
-    // Apple iOS sheet depth: scale underlying app subtly down to 0.945f when any sheet rises
+    // Apple iOS sheet depth: scale underlying app subtly down to 0.948f when any sheet rises
     var searchSheetFraction by remember { mutableFloatStateOf(0f) }
     var settingsSheetFraction by remember { mutableFloatStateOf(0f) }
     var onboardingSheetFraction by remember { mutableFloatStateOf(0f) }
-    val activeSheetFraction = maxOf(searchSheetFraction, settingsSheetFraction, onboardingSheetFraction)
+    var attributionsSheetFraction by remember { mutableFloatStateOf(0f) }
+    val activeSheetFraction = maxOf(
+        searchSheetFraction,
+        settingsSheetFraction,
+        onboardingSheetFraction,
+        attributionsSheetFraction
+    )
 
-    BackHandler(enabled = currentTab != SkyPulseTab.FLIGHTS && !showSearchSheet && !showSettingsSheet && !showOnboardingSheet) {
+    BackHandler(
+        enabled = currentTab != SkyPulseTab.FLIGHTS &&
+            !showSearchSheet &&
+            !showSettingsSheet &&
+            !showOnboardingSheet &&
+            !showAttributionsSheet
+    ) {
         currentTabName = SkyPulseTab.FLIGHTS.name
     }
 
@@ -311,7 +344,7 @@ fun SkyPulseApp(
             .fillMaxSize()
             .background(colors.canvas)
     ) {
-        // Underlying app content with subtle iOS scale-down & rounded corners when a sheet opens
+        // Underlying app content with subtle iOS scale-down & hardware-adaptive rounded clip when a sheet opens
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -320,7 +353,7 @@ fun SkyPulseApp(
                     scaleX = s
                     scaleY = s
                     clip = activeSheetFraction > 0.01f
-                    shape = RoundedCornerShape((24f * activeSheetFraction).dp)
+                    shape = RoundedCornerShape((cornerRadii.backgroundCornerRadius.value * activeSheetFraction).dp)
                 }
         ) {
             // Persistent vector MapLibre map (TextureView mode) tagged as Haze backdrop source.
@@ -336,6 +369,7 @@ fun SkyPulseApp(
                 onMapTap = if (currentTab == SkyPulseTab.FLIGHTS) {
                     { currentTabName = SkyPulseTab.MAP.name }
                 } else null,
+                onActiveTileSourceChanged = { activeMapTileSource = it },
                 modifier = Modifier
                     .fillMaxSize()
                     .hazeSource(state = mapHazeState)
@@ -354,9 +388,13 @@ fun SkyPulseApp(
                     selectedFlight = selectedFlight,
                     activeLiveFlight = activeLiveFlight,
                     isSyncingRadar = isSyncingRadar,
-                    hasAvailableUpdate = updateState is AppUpdateState.Available ||
-                        updateState is AppUpdateState.ReadyToInstall,
+                    hasAvailableUpdate = BuildConfig.ENABLE_IN_APP_UPDATER && (
+                        updateState is AppUpdateState.Available ||
+                            updateState is AppUpdateState.ReadyToInstall
+                        ),
                     hasApiKey = settings.apiKey.isNotBlank(),
+                    useMetricUnits = settings.useMetricUnits,
+                    airportWeather = airportWeather,
                     hazeState = mapHazeState,
                     onSelectFlight = vm::selectFlight,
                     onExpandMap = { currentTabName = SkyPulseTab.MAP.name },
@@ -377,6 +415,7 @@ fun SkyPulseApp(
                     flights = flights,
                     selectedFlight = selectedFlight,
                     showAllRoutes = mapShowAllRoutes,
+                    activeTileSource = activeMapTileSource,
                     hazeState = mapHazeState,
                     onToggleShowAllRoutes = {
                         mapShowAllRoutes = !mapShowAllRoutes
@@ -387,7 +426,8 @@ fun SkyPulseApp(
                         mapShowAllRoutes = false
                         vm.selectFlight(id)
                         mapCameraResetKey++
-                    }
+                    },
+                    onOpenAttributions = { showAttributionsSheet = true }
                 )
             }
 
@@ -428,18 +468,25 @@ fun SkyPulseApp(
             )
 
             // iOS 26 / 27 Slide-to-Select Liquid Glass Pill + Separate Circular Search Pill
+            // Respects extra clearance on high-radius displays so curved bezels never crowd pills
             AppleLiquidGlassBottomBar(
                 currentTab = currentTab,
                 hazeState = mapHazeState,
                 onSelectTab = { currentTabName = it.name },
                 onOpenSearch = {
                     vm.clearParsedTicket()
+                    vm.clearKeylessRouteLookup()
                     showSearchSheet = true
                 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(horizontal = 18.dp, vertical = 12.dp)
+                    .padding(
+                        start = 18.dp + cornerRadii.bottomBarExtraHorizontalPadding,
+                        end = 18.dp + cornerRadii.bottomBarExtraHorizontalPadding,
+                        top = 12.dp,
+                        bottom = 12.dp + cornerRadii.bottomBarExtraBottomPadding
+                    )
                     .fillMaxWidth()
             )
         }
@@ -470,9 +517,15 @@ fun SkyPulseApp(
             isSearchingFlights = isSearchingFlights,
             searchResults = searchResults,
             searchError = searchError,
+            hasAirLabsKey = settings.apiKey.isNotBlank(),
+            isLookingUpRoute = isLookingUpRoute,
+            keylessRouteResult = keylessRouteResult,
+            keylessRouteError = keylessRouteError,
             onSearchFlightNumber = vm::searchByFlightNumber,
             onSearchRoute = vm::searchByRoute,
             onClearSearch = vm::clearFlightSearch,
+            onLookupRouteKeyless = vm::lookupRouteKeyless,
+            onClearKeylessRoute = vm::clearKeylessRouteLookup,
             onSelectSearchCandidate = { cand ->
                 vm.addFromSearchCandidate(cand)
                 currentTabName = SkyPulseTab.FLIGHTS.name
@@ -507,9 +560,15 @@ fun SkyPulseApp(
                 activeLiveFlight = activeLiveFlight,
                 isSimulating = isSimulating,
                 updateState = updateState,
-                onCheckForUpdates = { vm.checkForUpdates(quiet = false) },
-                onDownloadUpdate = vm::downloadUpdate,
+                updaterEnabled = BuildConfig.ENABLE_IN_APP_UPDATER,
+                onCheckForUpdates = {
+                    if (BuildConfig.ENABLE_IN_APP_UPDATER) vm.checkForUpdates(quiet = false)
+                },
+                onDownloadUpdate = { manifest ->
+                    if (BuildConfig.ENABLE_IN_APP_UPDATER) vm.downloadUpdate(manifest)
+                },
                 onInstallApk = { apkFile ->
+                    if (!BuildConfig.ENABLE_IN_APP_UPDATER) return@SettingsScreen
                     if (vm.updateManager.canRequestPackageInstalls(context)) {
                         context.startActivity(vm.updateManager.buildInstallIntent(context, apkFile))
                     } else {
@@ -532,11 +591,19 @@ fun SkyPulseApp(
                     showSettingsSheet = false
                     showOnboardingSheet = true
                 },
+                onOpenAttributions = { showAttributionsSheet = true },
                 isRefreshingQuota = isRefreshingQuota,
                 onRefreshQuota = vm::refreshAirLabsQuota,
                 onClose = requestClose
             )
         }
+
+        // Visible Map & Data Source Attributions Sheet (from Map chip or Settings)
+        AttributionsSheet(
+            visible = showAttributionsSheet,
+            onDismiss = { showAttributionsSheet = false },
+            onOpenFractionChanged = { attributionsSheetFraction = it }
+        )
 
         // Custom In-App AirLabs Onboarding / Registration & Login Sheet
         AirLabsOnboardingSheet(
@@ -555,7 +622,7 @@ fun SkyPulseApp(
 
         // One-shot cold-start takeoff transition overlay (removed from composition once finished)
         if (showColdStartOverlay) {
-            ColdStartTakeoffOverlay(
+            ColdStartLaunchOverlay(
                 isDark = colors.isDark,
                 onFinished = {
                     showColdStartOverlay = false
@@ -563,62 +630,6 @@ fun SkyPulseApp(
                 }
             )
         }
-    }
-}
-
-/**
- * Refined cold-start logo transition (~520ms, 120 Hz spring physics):
- * Matches OS SplashScreen background + 108dp takeoff logo on frame 1 for an invisible handoff,
- * holds briefly, then glides the takeoff silhouette upward-right while dissolving into the live map.
- */
-@Composable
-private fun ColdStartTakeoffOverlay(
-    isDark: Boolean,
-    onFinished: () -> Unit
-) {
-    val bgColor = if (isDark) Color(0xFF000000) else Color(0xFFF6F7F9)
-    val logoRes = if (isDark) R.drawable.ic_splash_logo_dark else R.drawable.ic_splash_logo
-
-    val glideX = remember { Animatable(0f) }
-    val glideY = remember { Animatable(0f) }
-    val logoScale = remember { Animatable(1f) }
-    val logoAlpha = remember { Animatable(1f) }
-    val backdropAlpha = remember { Animatable(1f) }
-
-    val density = LocalDensity.current
-    val travelPx = with(density) { 54.dp.toPx() }
-
-    LaunchedEffect(Unit) {
-        delay(80L)
-        launch { glideX.animateTo(travelPx, SkyPulseMotion.spatialSpring()) }
-        launch { glideY.animateTo(-travelPx, SkyPulseMotion.spatialSpring()) }
-        launch { logoScale.animateTo(1.20f, SkyPulseMotion.gentleSpring()) }
-        launch { logoAlpha.animateTo(0f, tween(durationMillis = 360)) }
-        delay(70L)
-        backdropAlpha.animateTo(0f, tween(durationMillis = 370))
-        onFinished()
-    }
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer { alpha = backdropAlpha.value }
-            .background(bgColor)
-    ) {
-        Image(
-            painter = painterResource(id = logoRes),
-            contentDescription = null,
-            modifier = Modifier
-                .size(160.dp)
-                .graphicsLayer {
-                    translationX = glideX.value
-                    translationY = glideY.value
-                    scaleX = logoScale.value
-                    scaleY = logoScale.value
-                    alpha = logoAlpha.value
-                }
-        )
     }
 }
 

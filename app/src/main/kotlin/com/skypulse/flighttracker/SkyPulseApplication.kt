@@ -2,10 +2,19 @@ package com.skypulse.flighttracker
 
 import android.app.Application
 import androidx.glance.appwidget.updateAll
+import com.skypulse.flighttracker.data.AdsbDbMetadataProvider
+import com.skypulse.flighttracker.data.AdsbFiProvider
+import com.skypulse.flighttracker.data.AdsbLolProvider
+import com.skypulse.flighttracker.data.AdsbLolRoutesetProvider
+import com.skypulse.flighttracker.data.AirlineDirectory
 import com.skypulse.flighttracker.data.AirportDirectory
+import com.skypulse.flighttracker.data.AviationWeatherProvider
 import com.skypulse.flighttracker.data.FlightRepository
 import com.skypulse.flighttracker.data.FlightTelemetryService
+import com.skypulse.flighttracker.data.HexDbMetadataProvider
 import com.skypulse.flighttracker.data.KeystoreSecretStore
+import com.skypulse.flighttracker.data.OkHttpFetcher
+import com.skypulse.flighttracker.data.OpenSkyAdsBProvider
 import com.skypulse.flighttracker.data.WorldLandDirectory
 import com.skypulse.flighttracker.live.FlightLiveScheduler
 import com.skypulse.flighttracker.live.LiveFlightNotificationManager
@@ -19,7 +28,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * Process-wide singletons shared by the UI, the T-3h scheduler, and the Now Bar service.
@@ -44,7 +55,26 @@ class SkyPulseApplication : Application() {
             defaultApiKey = BuildConfig.DEFAULT_AIRLABS_API_KEY,
             seedDemoOnFirstLaunch = BuildConfig.DEBUG
         )
+        val httpClient = OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .callTimeout(20, TimeUnit.SECONDS)
+            .build()
+        val fetcher = OkHttpFetcher(httpClient)
         telemetry = FlightTelemetryService(
+            client = httpClient,
+            httpFetcher = fetcher,
+            adsbProviders = listOf(
+                AdsbLolProvider(fetcher),
+                AdsbFiProvider(fetcher),
+                OpenSkyAdsBProvider(fetcher)
+            ),
+            metadataProviders = listOf(
+                AdsbDbMetadataProvider(fetcher),
+                AdsbLolRoutesetProvider(fetcher),
+                HexDbMetadataProvider(fetcher)
+            ),
+            weatherProvider = AviationWeatherProvider(fetcher),
             onAirLabsCall = { snapshot ->
                 appScope.launch { repository.recordAirLabsUsage(snapshot) }
             }
@@ -53,6 +83,8 @@ class SkyPulseApplication : Application() {
         appScope.launch {
             try {
                 AirportDirectory.loadFromAssets(this@SkyPulseApplication)
+                AirlineDirectory.loadFromAssets(this@SkyPulseApplication)
+                AirlineDirectory.loadAirportIcaoFromAssets(this@SkyPulseApplication)
                 WorldLandDirectory.loadFromAssets(this@SkyPulseApplication)
                 repository.initialize()
             } finally {

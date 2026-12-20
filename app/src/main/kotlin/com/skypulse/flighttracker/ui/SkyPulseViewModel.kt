@@ -19,12 +19,15 @@ import com.skypulse.flighttracker.data.UpdateManifest
 import com.skypulse.flighttracker.live.LiveFlightNotificationManager
 import com.skypulse.flighttracker.live.LiveFlightService
 import com.skypulse.flighttracker.model.Airport
+import com.skypulse.flighttracker.model.AirportWeather
 import com.skypulse.flighttracker.model.AppSettings
 import com.skypulse.flighttracker.model.DataProviderMode
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.FlightClock
+import com.skypulse.flighttracker.model.FlightStatus
 import com.skypulse.flighttracker.model.ParsedTicketResult
 import com.skypulse.flighttracker.model.PassportStats
+import com.skypulse.flighttracker.model.RouteMetadata
 import com.skypulse.flighttracker.ticket.TicketScanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -33,6 +36,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -40,6 +44,7 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicLong
 
 data class StatusBanner(
@@ -90,6 +95,21 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
 
     private val _searchError = MutableStateFlow<String?>(null)
     val searchError: StateFlow<String?> = _searchError.asStateFlow()
+
+    private val _isLookingUpRoute = MutableStateFlow(false)
+    val isLookingUpRoute: StateFlow<Boolean> = _isLookingUpRoute.asStateFlow()
+
+    private val _keylessRouteResult = MutableStateFlow<RouteMetadata?>(null)
+    val keylessRouteResult: StateFlow<RouteMetadata?> = _keylessRouteResult.asStateFlow()
+
+    private val _keylessRouteError = MutableStateFlow<String?>(null)
+    val keylessRouteError: StateFlow<String?> = _keylessRouteError.asStateFlow()
+
+    private val _airportWeather = MutableStateFlow<Map<String, AirportWeather>>(emptyMap())
+    /** Layer 3 NOAA/FAA METAR weather keyed by uppercase airport IATA code (e.g. "BLR", "SIN"). */
+    val airportWeather: StateFlow<Map<String, AirportWeather>> = _airportWeather.asStateFlow()
+
+    private val enrichedMetadataKeys: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
 
     private val _updateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
     val updateState: StateFlow<AppUpdateState> = _updateState.asStateFlow()
@@ -160,6 +180,48 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
         }
         if (updateManager.isConfigured) {
             checkForUpdates(quiet = true)
+        }
+        // Layer 3: Auto-fetch keyless airport METAR weather for the active flight's origin & destination
+        viewModelScope.launch {
+            selectedFlight
+                .distinctUntilChangedBy { f -> f?.let { "${it.id}|${it.origin.iata}|${it.destination.iata}" } }
+                .collect { flight ->
+                    if (flight == null) return@collect
+                    fetchWeatherForAirports(listOf(flight.origin, flight.destination))
+                    enrichAircraftMetadataIfNeeded(flight)
+                }
+        }
+    }
+
+    private fun fetchWeatherForAirports(airports: List<Airport>) {
+        if (airports.isEmpty()) return
+        viewModelScope.launch {
+            val fetched = telemetryService.fetchAirportWeather(airports)
+            if (fetched.isNotEmpty()) {
+                _airportWeather.value = _airportWeather.value + fetched
+            }
+        }
+    }
+
+    /** Refreshes Layer 3 METAR weather for the currently selected flight's origin & destination. */
+    fun refreshSelectedFlightWeather() {
+        val current = selectedFlight.value ?: return
+        fetchWeatherForAirports(listOf(current.origin, current.destination))
+    }
+
+    /** Enriches a flight with Layer 2 keyless aircraft metadata (ADSBdb / HexDB) when hex or reg is known. */
+    fun enrichAircraftMetadataIfNeeded(flight: Flight) {
+        if (flight.aircraftManufacturer != null && flight.aircraftOperator != null) return
+        val hex = flight.icao24Hex?.takeIf { it.isNotBlank() }
+        val reg = flight.displayRegistration.takeIf { it.isNotBlank() }
+        if (hex == null && reg == null) return
+        val cacheKey = "${flight.id}|${hex.orEmpty()}|${reg.orEmpty()}"
+        if (!enrichedMetadataKeys.add(cacheKey)) return
+        viewModelScope.launch {
+            val meta = telemetryService.fetchAircraftMetadata(hex, reg)
+            if (meta != null) {
+                repository.mergeAircraftMetadata(flight.id, meta)
+            }
         }
     }
 
@@ -245,6 +307,37 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
         _searchResults.value = emptyList()
         _searchError.value = null
         _isSearchingFlights.value = false
+        clearKeylessRouteLookup()
+    }
+
+    fun clearKeylessRouteLookup() {
+        _keylessRouteResult.value = null
+        _keylessRouteError.value = null
+        _isLookingUpRoute.value = false
+    }
+
+    /**
+     * Layer 2 keyless route auto-fill (`ADSBdb` → `adsb.lol` routeset → `HexDB.io`).
+     * Works with zero API keys to pre-fill origin/destination from a flight number.
+     */
+    fun lookupRouteKeyless(rawFlightNumber: String) {
+        viewModelScope.launch {
+            _isLookingUpRoute.value = true
+            _keylessRouteError.value = null
+            _keylessRouteResult.value = null
+            app.awaitReady()
+            val res = telemetryService.lookupRouteKeyless(rawFlightNumber)
+            res.onSuccess { route ->
+                if (route != null) {
+                    _keylessRouteResult.value = route
+                } else {
+                    _keylessRouteError.value = "No route found for '$rawFlightNumber'. Enter airports manually."
+                }
+            }.onFailure { err ->
+                _keylessRouteError.value = err.message ?: "Unable to look up route."
+            }
+            _isLookingUpRoute.value = false
+        }
     }
 
     fun searchByFlightNumber(rawFlightNumber: String, date: LocalDate) {
@@ -397,9 +490,17 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
         val raw = repository.flights.value.firstOrNull { it.id == current.id } ?: current
         viewModelScope.launch {
             _isSyncingRadar.value = true
-            val result = telemetryService.syncFlight(raw, settings.value)
+            val resolved = FlightClock.resolve(raw, System.currentTimeMillis())
+            val isAirborne = resolved.status == FlightStatus.IN_FLIGHT || resolved.status == FlightStatus.APPROACH
+            val result = if (isAirborne || settings.value.apiKey.isBlank()) {
+                // Route airborne refreshes strictly through Layer 1 keyless ADS-B to preserve AirLabs quota
+                telemetryService.syncAirbornePositionFree(raw)
+            } else {
+                telemetryService.syncFlight(raw, settings.value)
+            }
             if (result.liveMatchFound) {
                 repository.updateFlight(result.updatedFlight)
+                enrichAircraftMetadataIfNeeded(result.updatedFlight)
             }
             postBanner(result.message)
             _isSyncingRadar.value = false

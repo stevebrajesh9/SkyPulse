@@ -246,6 +246,12 @@ data class Flight(
     val formattedDuration: String
         get() = formatDuration(durationMinutes)
 
+    val shortTerminal: String
+        get() = formatTerminalShort(terminal)
+
+    val shortArrivalTerminal: String
+        get() = formatTerminalShort(arrivalTerminal)
+
     val hasExplicitBoardingTime: Boolean
         get() = boardingTimeOverride.isNotBlank()
 
@@ -329,6 +335,24 @@ data class Flight(
                 else -> "${m}m"
             }
         }
+    }
+}
+
+/**
+ * Formats verbose terminal strings into compact boarding-card labels:
+ * e.g. "Terminal 5" -> "T5", "Term. 2A" -> "T2A", "8" -> "T8", "T3" -> "T3", "" -> "—".
+ */
+fun formatTerminalShort(raw: String): String {
+    val cleaned = raw.trim()
+    if (cleaned.isEmpty()) return "—"
+    val stripped = cleaned
+        .replace(Regex("""^(?:terminal|term\.?)\s*[-:]?\s*""", RegexOption.IGNORE_CASE), "")
+        .trim()
+    if (stripped.isEmpty()) return cleaned
+    return when {
+        Regex("""^[tT]\d+[a-zA-Z]?$""").matches(stripped) -> stripped.uppercase(Locale.ROOT)
+        Regex("""^\d+[a-zA-Z]?$""").matches(stripped) -> "T${stripped.uppercase(Locale.ROOT)}"
+        else -> stripped
     }
 }
 

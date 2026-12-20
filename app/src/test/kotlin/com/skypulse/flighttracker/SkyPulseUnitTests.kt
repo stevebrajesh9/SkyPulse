@@ -35,6 +35,7 @@ import com.skypulse.flighttracker.model.FlightClock
 import com.skypulse.flighttracker.model.FlightStatus
 import com.skypulse.flighttracker.model.LiveFix
 import com.skypulse.flighttracker.model.ThemeMode
+import com.skypulse.flighttracker.model.formatTerminalShort
 import com.skypulse.flighttracker.ticket.TicketTextExtractor
 import com.skypulse.flighttracker.ui.ColdStartAnimationGuard
 import com.skypulse.flighttracker.ui.components.AirLabsWebViewCleaner
@@ -1827,5 +1828,16 @@ class SkyPulseUnitTests {
         ) {}
         assertTrue(dlResult.isFailure)
         assertEquals(0, networkCalls)
+    }
+
+    @Test
+    fun formatTerminalShort_compactsVerboseLabels() {
+        assertEquals("T5", formatTerminalShort("Terminal 5"))
+        assertEquals("T8", formatTerminalShort("terminal 8"))
+        assertEquals("T2A", formatTerminalShort("Term. 2a"))
+        assertEquals("T3", formatTerminalShort("T3"))
+        assertEquals("T4", formatTerminalShort("4"))
+        assertEquals("North", formatTerminalShort("North"))
+        assertEquals("—", formatTerminalShort("   "))
     }
 }

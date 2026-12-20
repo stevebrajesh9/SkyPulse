@@ -10,18 +10,18 @@ val CardGlassDark = Color(0xFF121214)
 val CardGlassElevated = Color(0xFF1C1C1F)
 val CardBorderSubtle = Color(0xFF28282D)
 
-// High-Contrast Aviation Signal Accents
-val EmeraldPulse = Color(0xFF30D158)   // On-time / Early / Flown progress
-val EmeraldDim = Color(0xFF0F2918)
-val CyanRadar = Color(0xFF0A84FF)      // Flighty Blue active route / interactive accent
-val CyanDim = Color(0xFF10233B)
-val AmberDelay = Color(0xFFFFD60A)     // Signature Flighty Gate badge yellow & caution
-val AmberDim = Color(0xFF332A08)
-val VioletApproach = Color(0xFFBF5AF2)
-val RoseAlert = Color(0xFFFF453A)      // Delayed / Cancelled / Destructive
+// Calm, High-Legibility Aviation Signal Accents (Dark Mode)
+val EmeraldPulse = Color(0xFF64D29A)   // Lighter green: on-time / flown progress
+val EmeraldDim = Color(0xFF13261D)
+val CyanRadar = Color(0xFF66B2FF)      // Lighter blue: active route / arrival / interactive accent
+val CyanDim = Color(0xFF132438)
+val AmberDelay = Color(0xFFE0B84D)     // Muted amber: boarding & caution
+val AmberDim = Color(0xFF2B230E)
+val VioletApproach = Color(0xFFA78BFA)
+val RoseAlert = Color(0xFFE56A61)      // Muted rose: delayed / cancelled / destructive
 
 // Neutral Monochrome Typography Hierarchy
-val TextPrimary = Color(0xFFFFFFFF)
+val TextPrimary = Color(0xFFECECF1)
 val TextSecondary = Color(0xFF8E8E93)
 val TextMuted = Color(0xFF636366)
 

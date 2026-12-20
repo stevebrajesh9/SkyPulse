@@ -23,7 +23,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -92,6 +94,7 @@ import com.skypulse.flighttracker.live.LiveFlightNotificationManager
 import com.skypulse.flighttracker.model.AirportWeather
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.FlightStatus
+import com.skypulse.flighttracker.model.formatTerminalShort
 import com.skypulse.flighttracker.ui.components.LiquidGlassCircleButton
 import com.skypulse.flighttracker.ui.components.LocalDisplayCornerRadii
 import com.skypulse.flighttracker.ui.components.TopStatusBarFade
@@ -654,7 +657,7 @@ private fun ActiveFlightBoardingCard(
             modifier = Modifier.padding(if (isCompact) 16.dp else 20.dp),
             verticalArrangement = Arrangement.spacedBy(if (isCompact) 11.dp else 14.dp)
         ) {
-            // Header: Flight Number + Airline + Signature Flighty Gate Pill & Status Pill
+            // Header: Flight Number + Airline + Status Pill (gate & aircraft live once in the grid below)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -667,13 +670,8 @@ private fun ActiveFlightBoardingCard(
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary
                     )
-                    val aircraftSummary = flight.displayAircraftLabel
-                    val subtitle = buildString {
-                        append(flight.airlineName)
-                        if (aircraftSummary.isNotBlank()) append(" • $aircraftSummary")
-                    }
                     Text(
-                        text = subtitle,
+                        text = flight.airlineName,
                         fontSize = 12.sp,
                         color = colors.textSecondary,
                         maxLines = 1,
@@ -683,58 +681,40 @@ private fun ActiveFlightBoardingCard(
 
                 Spacer(Modifier.width(8.dp))
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (flight.gate.isNotBlank()) {
-                        Surface(
-                            color = colors.amber,
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                text = "↗ ${flight.gate}",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = colors.onAmber,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
+                val (pillBg, pillFg, pillText) = when {
+                    flight.status == FlightStatus.CANCELLED ->
+                        Triple(colors.rose.copy(alpha = 0.16f), colors.rose, "CANCELLED")
+                    !flight.isOnTime ->
+                        Triple(colors.rose.copy(alpha = 0.16f), colors.rose, "+${flight.delayMinutes}M")
+                    else ->
+                        Triple(colors.emeraldDim, colors.emerald, "ON TIME")
+                }
 
-                    val (pillBg, pillFg, pillText) = when {
-                        flight.status == FlightStatus.CANCELLED ->
-                            Triple(colors.rose.copy(alpha = 0.16f), colors.rose, "CANCELLED")
-                        !flight.isOnTime ->
-                            Triple(colors.rose.copy(alpha = 0.16f), colors.rose, "+${flight.delayMinutes}M")
-                        else ->
-                            Triple(colors.emeraldDim, colors.emerald, "ON TIME")
-                    }
-
-                    val isInFlight = flight.status == FlightStatus.IN_FLIGHT
-                    Surface(
-                        color = pillBg,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, pillFg.copy(alpha = 0.35f))
+                val isInFlight = flight.status == FlightStatus.IN_FLIGHT
+                Surface(
+                    color = pillBg,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, pillFg.copy(alpha = 0.35f))
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                        ) {
-                            if (isInFlight) {
-                                InFlightRadarPingIndicator(
-                                    color = pillFg,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                            }
-                            Text(
-                                text = pillText,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 0.5.sp,
+                        if (isInFlight) {
+                            InFlightRadarPingIndicator(
                                 color = pillFg,
-                                maxLines = 1
+                                modifier = Modifier.size(12.dp)
                             )
                         }
+                        Text(
+                            text = pillText,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.5.sp,
+                            color = pillFg,
+                            maxLines = 1
+                        )
                     }
                 }
             }
@@ -872,14 +852,20 @@ private fun ActiveFlightBoardingCard(
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    InfoSlot("TERMINAL", flight.terminal.ifBlank { "—" }, modifier = Modifier.weight(1f))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    InfoSlot("TERMINAL", formatTerminalShort(flight.terminal), modifier = Modifier.weight(1f))
                     InfoSlot("GATE", flight.gate.ifBlank { "—" }, modifier = Modifier.weight(1f))
                     InfoSlot("BAGGAGE", flight.baggageBelt.ifBlank { "—" }, modifier = Modifier.weight(1f))
                     InfoSlot("SEAT", flight.seat.ifBlank { "—" }, modifier = Modifier.weight(1f))
                 }
                 HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.65f), thickness = 0.5.dp)
-                Row(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     val boardingLabel = if (flight.hasExplicitBoardingTime) flight.boardingTime else "~${flight.boardingTime}"
                     InfoSlot(
                         label = "BOARDING",
@@ -890,7 +876,7 @@ private fun ActiveFlightBoardingCard(
                     )
                     val (arrSlotLabel, arrSlotValue) = when {
                         flight.arrivalGate.isNotBlank() -> "ARR GATE" to flight.arrivalGate
-                        flight.arrivalTerminal.isNotBlank() -> "ARR TERM" to flight.arrivalTerminal
+                        flight.arrivalTerminal.isNotBlank() -> "ARR TERM" to formatTerminalShort(flight.arrivalTerminal)
                         else -> "ARR GATE" to "—"
                     }
                     InfoSlot(arrSlotLabel, arrSlotValue, modifier = Modifier.weight(1f))
@@ -898,6 +884,7 @@ private fun ActiveFlightBoardingCard(
                     InfoSlot(
                         label = "AIRCRAFT",
                         value = flight.aircraftType.ifBlank { flight.displayRegistration.ifBlank { "—" } },
+                        enableMarquee = true,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -939,16 +926,17 @@ private fun ActiveFlightBoardingCard(
                         .clip(RoundedCornerShape(50))
                         .background(colors.progressTrack)
                 ) {
+                    val progressColor = when {
+                        flight.status == FlightStatus.CANCELLED || !flight.isOnTime -> colors.rose
+                        flight.status == FlightStatus.BOARDING -> colors.amber
+                        else -> colors.emerald
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(animatedProgress.coerceIn(0f, 1f))
                             .height(7.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(colors.cyan, colors.emerald, colors.violet)
-                                )
-                            )
+                            .background(progressColor)
                     )
                 }
             }
@@ -1195,7 +1183,6 @@ private fun AirportWeatherBadge(
         else -> Icons.Rounded.WbSunny
     }
     val tint = when (icon) {
-        Icons.Rounded.WbSunny -> colors.amber
         Icons.Rounded.Thunderstorm -> colors.rose
         Icons.Rounded.WaterDrop -> colors.cyan
         else -> colors.textSecondary
@@ -1240,7 +1227,8 @@ private fun InfoSlot(
     value: String,
     modifier: Modifier = Modifier,
     valueColor: Color = SkyPulseTheme.colors.textPrimary,
-    useTabularNums: Boolean = false
+    useTabularNums: Boolean = false,
+    enableMarquee: Boolean = false
 ) {
     val colors = SkyPulseTheme.colors
     Column(modifier = modifier, horizontalAlignment = Alignment.Start) {
@@ -1261,7 +1249,20 @@ private fun InfoSlot(
             fontWeight = FontWeight.SemiBold,
             color = valueColor,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = if (enableMarquee) TextOverflow.Clip else TextOverflow.Ellipsis,
+            modifier = if (enableMarquee) {
+                Modifier
+                    .fillMaxWidth()
+                    .basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        initialDelayMillis = 1200,
+                        repeatDelayMillis = 2000,
+                        spacing = MarqueeSpacing(20.dp),
+                        velocity = 28.dp
+                    )
+            } else {
+                Modifier
+            }
         )
     }
 }

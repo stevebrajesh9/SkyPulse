@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -279,7 +280,16 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
                 _updateState.value = AppUpdateState.Downloading(manifest, pct)
             }
             res.onSuccess { file ->
-                _updateState.value = AppUpdateState.ReadyToInstall(manifest, file)
+                val compat = withContext(Dispatchers.IO) {
+                    updateManager.verifyApkSigningCompatibility(app, file)
+                }
+                compat.onSuccess {
+                    _updateState.value = AppUpdateState.ReadyToInstall(manifest, file)
+                }.onFailure { err ->
+                    _updateState.value = AppUpdateState.Error(
+                        err.message ?: "Downloaded APK signature does not match the installed app."
+                    )
+                }
             }.onFailure { err ->
                 _updateState.value = AppUpdateState.Error(err.message ?: "Download failed.")
             }

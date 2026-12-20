@@ -42,9 +42,21 @@ object CalendarFlightScanner {
     )
 
     private val PNR_REGEX = Regex(
-        """(?:PNR|REF|REFERENCE|CONFIRMATION|BOOKING)[:#\s-]+([A-Z0-9]{5,7})\b""",
+        """(?:PNR|REF|REFERENCE|CONFIRMATION(?:\s+(?:NUMBER|CODE|#))?|BOOKING(?:\s+(?:REF|REFERENCE|CODE))?)[:#\s-]+([A-Z0-9]{5,7})\b""",
         RegexOption.IGNORE_CASE
     )
+
+    private val LABELED_ORIGIN_REGEX = Regex(
+        """(?:FROM|DEPART(?:URE|ING)?|ORIGIN)\b[^(\r\n]{0,40}?\(([A-Z]{3})\)|\b(?:FROM|DEPART(?:URE|ING)?|ORIGIN)\s*[:\-]\s*([A-Z]{3})\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val LABELED_DEST_REGEX = Regex(
+        """(?:TO|ARRIV(?:AL|ING)|DEST(?:INATION)?)\b[^(\r\n]{0,40}?\(([A-Z]{3})\)|\b(?:TO|ARRIV(?:AL|ING)|DEST(?:INATION)?)\s*[:\-]\s*([A-Z]{3})\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val PAREN_IATA_REGEX = Regex("""\(([A-Z]{3})\)""")
 
     private val NON_AIRPORT_STOPWORDS = setOf(
         "THE", "AND", "FOR", "ALL", "DAY", "NEW", "PRO", "APP", "ONE", "OUT", "NOW", "NOT",
@@ -98,7 +110,7 @@ object CalendarFlightScanner {
         }
         val hasValidRoute = origin != null && destination != null
 
-        // 2. Look for airline + flight number pattern (e.g. "SQ 509", "BA117", "6E 1457")
+        // 2. Look for airline + flight number pattern (e.g. "SQ 509", "BA117", "6E 1457", "UA 1234")
         val upperCombined = combined.uppercase(Locale.ENGLISH)
         var detectedFlightNum: String? = null
         for (m in FLIGHT_NUM_REGEX.findAll(upperCombined)) {
@@ -119,8 +131,56 @@ object CalendarFlightScanner {
             }
         }
 
+        // 2b. Fallback route extraction for Gmail / airline auto-synced calendar events
+        // (e.g. "Flight to San Francisco (UA 1234)" + "Departure: Denver (DEN)" / "Arrival: San Francisco (SFO)")
+        if (!hasValidRoute && (hasKeyword || detectedFlightNum != null)) {
+            fun validAirport(code: String?): Airport? {
+                val c = code?.uppercase(Locale.ENGLISH)?.trim().orEmpty()
+                if (c.length != 3 || c in NON_AIRPORT_STOPWORDS) return null
+                return AirportDirectory.findByIata(c)
+            }
+
+            val labeledOrigin = LABELED_ORIGIN_REGEX.find(combined)?.let { m ->
+                validAirport(m.groupValues[1].ifBlank { m.groupValues[2] })
+            }
+            val labeledDest = LABELED_DEST_REGEX.find(combined)?.let { m ->
+                validAirport(m.groupValues[1].ifBlank { m.groupValues[2] })
+            }
+
+            if (labeledOrigin != null && labeledDest != null && labeledOrigin.iata != labeledDest.iata) {
+                origin = labeledOrigin
+                destination = labeledDest
+            } else {
+                // Scan parenthesized IATA codes across location (often departure airport in Gmail),
+                // description, and title to pick two distinct valid airports.
+                val scanOrder = listOfNotNull(
+                    location?.trim()?.takeIf { it.isNotBlank() },
+                    description?.trim()?.takeIf { it.isNotBlank() },
+                    cleanTitle.takeIf { it.isNotBlank() }
+                ).joinToString(" | ")
+                val parenAirports = LinkedHashMap<String, Airport>()
+                if (labeledOrigin != null) parenAirports[labeledOrigin.iata] = labeledOrigin
+                for (m in PAREN_IATA_REGEX.findAll(scanOrder)) {
+                    val apt = validAirport(m.groupValues[1]) ?: continue
+                    parenAirports.putIfAbsent(apt.iata, apt)
+                }
+                if (labeledDest != null) {
+                    parenAirports.remove(labeledDest.iata)
+                    parenAirports[labeledDest.iata] = labeledDest
+                }
+                val distinct = parenAirports.values.toList()
+                if (distinct.size >= 2) {
+                    origin = labeledOrigin ?: distinct.first()
+                    destination = labeledDest?.takeIf { it.iata != origin.iata }
+                        ?: distinct.first { it.iata != origin.iata }
+                }
+            }
+        }
+
+        val resolvedValidRoute = origin != null && destination != null
+
         // Strict guard: ignore non-flight events
-        if (!hasValidRoute && !(hasKeyword && detectedFlightNum != null)) {
+        if (!resolvedValidRoute && !(hasKeyword && detectedFlightNum != null)) {
             return null
         }
 

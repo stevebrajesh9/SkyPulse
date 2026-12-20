@@ -2,6 +2,7 @@ package com.skypulse.flighttracker.data
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
@@ -236,6 +237,52 @@ class AppUpdateManager(
     fun canRequestPackageInstalls(context: Context): Boolean =
         isUpdaterEnabled && context.packageManager.canRequestPackageInstalls()
 
+    /**
+     * Verifies that [apkFile] shares at least one signing certificate with the currently installed
+     * app so users get a clear explanation instead of Android's opaque "App not installed" failure
+     * when upgrading across different signing keys (e.g. an older debug build to a release build).
+     */
+    fun verifyApkSigningCompatibility(context: Context, apkFile: File): Result<Unit> {
+        val installedDigests = readInstalledCertDigests(context)
+        val candidateDigests = readArchiveCertDigests(context, apkFile)
+        if (!hasMatchingSigningCertificate(installedDigests, candidateDigests)) {
+            runCatching { apkFile.delete() }
+            return Result.failure(
+                IllegalStateException(
+                    "Signing key mismatch: your current install was signed with a different key " +
+                        "(such as an older debug build). Back up your flights, uninstall SkyPulse, " +
+                        "then install this release APK fresh from GitHub Releases."
+                )
+            )
+        }
+        return Result.success(Unit)
+    }
+
+    private fun readInstalledCertDigests(context: Context): Set<String> = runCatching {
+        val flags = PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+        val info = context.packageManager.getPackageInfo(context.packageName, flags)
+        extractCertDigests(info.signingInfo)
+    }.getOrDefault(emptySet())
+
+    private fun readArchiveCertDigests(context: Context, apkFile: File): Set<String> = runCatching {
+        val flags = PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+        val info = context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, flags)
+        extractCertDigests(info?.signingInfo)
+    }.getOrDefault(emptySet())
+
+    private fun extractCertDigests(signingInfo: android.content.pm.SigningInfo?): Set<String> {
+        if (signingInfo == null) return emptySet()
+        val rawSigners = buildList {
+            signingInfo.apkContentsSigners?.let { addAll(it) }
+            signingInfo.signingCertificateHistory?.let { addAll(it) }
+        }
+        val sha = MessageDigest.getInstance("SHA-256")
+        return rawSigners.map { sig ->
+            sha.reset()
+            sha.digest(sig.toByteArray()).joinToString("") { "%02x".format(Locale.ROOT, it) }
+        }.toSet()
+    }
+
     fun openUnknownSourcesSettings(context: Context) {
         if (!isUpdaterEnabled) return
         val intent = Intent(
@@ -263,6 +310,15 @@ class AppUpdateManager(
     companion object {
         fun isInAppUpdaterEnabled(buildFlag: Boolean = BuildConfig.ENABLE_IN_APP_UPDATER): Boolean =
             buildFlag
+
+        fun hasMatchingSigningCertificate(
+            installedCertDigests: Set<String>,
+            candidateCertDigests: Set<String>
+        ): Boolean {
+            if (installedCertDigests.isEmpty() || candidateCertDigests.isEmpty()) return true
+            val normalizedInstalled = installedCertDigests.map { it.trim().lowercase(Locale.ROOT) }.toSet()
+            return candidateCertDigests.any { it.trim().lowercase(Locale.ROOT) in normalizedInstalled }
+        }
 
         fun isNewerVersion(
             remoteVersionName: String,

@@ -1840,4 +1840,61 @@ class SkyPulseUnitTests {
         assertEquals("North", formatTerminalShort("North"))
         assertEquals("—", formatTerminalShort("   "))
     }
+
+    @Test
+    fun appUpdateManager_signingCertificatePreCheckDetectsMismatch() {
+        val releaseCert = "c67e99cececeb038fb3f44c8704c4d703a32a06d843edde31548e6cc777edde7"
+        val debugCert = "3ddf251a8959ca54e5f786502937d5e38c831515604c7cb1d070ad5bf3cea998"
+
+        assertTrue(AppUpdateManager.hasMatchingSigningCertificate(setOf(releaseCert), setOf(releaseCert.uppercase())))
+        assertFalse(AppUpdateManager.hasMatchingSigningCertificate(setOf(debugCert), setOf(releaseCert)))
+        assertTrue(AppUpdateManager.hasMatchingSigningCertificate(setOf(debugCert, releaseCert), setOf(releaseCert)))
+        assertTrue(AppUpdateManager.hasMatchingSigningCertificate(emptySet(), setOf(releaseCert)))
+    }
+
+    @Test
+    fun calendarScanner_parsesGmailAndUnitedStyleCalendarEventsWithoutArrows() {
+        val startMs = 1_798_000_000_000L
+        val endMs = startMs + 165 * 60_000L
+
+        val gmailUnited = CalendarFlightScanner.parseCalendarEvent(
+            eventId = 101L,
+            title = "Flight to San Francisco (UA 1234)",
+            location = "Denver International Airport (DEN)",
+            description = "Departure: Denver (DEN) 08:30\nArrival: San Francisco (SFO) 10:15\nConfirmation number: H9K2LM",
+            startEpochMs = startMs,
+            endEpochMs = endMs
+        )
+        assertNotNull(gmailUnited)
+        assertTrue(gmailUnited!!.canImport)
+        assertEquals("UA 1234", gmailUnited.flightNumber)
+        assertEquals("DEN", gmailUnited.origin?.iata)
+        assertEquals("SFO", gmailUnited.destination?.iata)
+        assertEquals("H9K2LM", gmailUnited.bookingRef)
+
+        val unitedIcs = CalendarFlightScanner.parseCalendarEvent(
+            eventId = 102L,
+            title = "United Airlines UA 532",
+            location = null,
+            description = "From: Chicago O'Hare (ORD)\nTo: Newark Liberty (EWR)\nConfirmation code: X7P4QR",
+            startEpochMs = startMs,
+            endEpochMs = endMs
+        )
+        assertNotNull(unitedIcs)
+        assertTrue(unitedIcs!!.canImport)
+        assertEquals("UA 532", unitedIcs.flightNumber)
+        assertEquals("ORD", unitedIcs.origin?.iata)
+        assertEquals("EWR", unitedIcs.destination?.iata)
+        assertEquals("X7P4QR", unitedIcs.bookingRef)
+
+        val nonFlight = CalendarFlightScanner.parseCalendarEvent(
+            eventId = 103L,
+            title = "Quarterly planning with (CEO) and (CTO)",
+            location = "Building B",
+            description = "Review Q4 roadmap",
+            startEpochMs = startMs,
+            endEpochMs = startMs + 60 * 60_000L
+        )
+        assertNull(nonFlight)
+    }
 }

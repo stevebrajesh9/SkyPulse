@@ -64,9 +64,29 @@ object LiveFlightNotificationManager {
         runCatching { context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() }
             .getOrNull() ?: false
 
+    fun hasExactAlarmPermissionDeclared(context: Context): Boolean =
+        runCatching {
+            val pkgInfo = if (Build.VERSION.SDK_INT >= 33) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    android.content.pm.PackageManager.PackageInfoFlags.of(
+                        android.content.pm.PackageManager.GET_PERMISSIONS.toLong()
+                    )
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    android.content.pm.PackageManager.GET_PERMISSIONS
+                )
+            }
+            pkgInfo.requestedPermissions?.contains(android.Manifest.permission.SCHEDULE_EXACT_ALARM) == true
+        }.getOrDefault(false)
+
     fun canScheduleExactAlarms(context: Context): Boolean =
-        runCatching { context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() }
-            .getOrNull() ?: true
+        if (!hasExactAlarmPermissionDeclared(context)) false
+        else runCatching { context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() }
+            .getOrNull() ?: false
 
     /**
      * Checks One UI's "Live notifications for all apps" Developer Options toggle when readable.

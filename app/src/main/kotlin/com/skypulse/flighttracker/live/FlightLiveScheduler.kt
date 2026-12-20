@@ -76,7 +76,7 @@ object FlightLiveScheduler {
         }
 
         val pi = buildPendingIntent(context, trigger.flight.id, PendingIntent.FLAG_UPDATE_CURRENT) ?: return
-        if (alarmManager.canScheduleExactAlarms()) {
+        if (LiveFlightNotificationManager.hasExactAlarmPermissionDeclared(context) && alarmManager.canScheduleExactAlarms()) {
             runCatching {
                 alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger.triggerAtMs, pi)
             }.onFailure {

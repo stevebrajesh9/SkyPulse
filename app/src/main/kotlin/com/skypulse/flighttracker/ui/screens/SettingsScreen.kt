@@ -148,6 +148,9 @@ fun SettingsScreen(
     var promotedAllowed by remember {
         mutableStateOf(LiveFlightNotificationManager.canPostPromoted(context))
     }
+    val exactAlarmDeclared = remember {
+        LiveFlightNotificationManager.hasExactAlarmPermissionDeclared(context)
+    }
     var exactAlarmAllowed by remember {
         mutableStateOf(LiveFlightNotificationManager.canScheduleExactAlarms(context))
     }
@@ -576,7 +579,9 @@ fun SettingsScreen(
                     } else {
                         StatusCheckRow("Standard Progress Notification (API ${Build.VERSION.SDK_INT})", notificationsAllowed)
                     }
-                    StatusCheckRow("Exact Alarm (T−3h Wake)", exactAlarmAllowed)
+                    if (exactAlarmDeclared) {
+                        StatusCheckRow("Exact Alarm (T−3h Wake)", exactAlarmAllowed)
+                    }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (!notificationsAllowed) {
@@ -589,7 +594,7 @@ fun SettingsScreen(
                             ) {
                                 Text("Allow Notifs", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
-                        } else if (!exactAlarmAllowed) {
+                        } else if (exactAlarmDeclared && !exactAlarmAllowed) {
                             OutlinedButton(
                                 onClick = { LiveFlightNotificationManager.openExactAlarmSettings(context) },
                                 shape = RoundedCornerShape(10.dp),

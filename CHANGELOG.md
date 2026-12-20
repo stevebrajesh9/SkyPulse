@@ -12,6 +12,14 @@ Newest entries are at the top. Format: **what changed** — *why*.
 
 ---
 
+## [4.2.2] – 2026-12-21
+
+### In-App Updater Signing Key Pre-Check & Gmail / Airline Auto-Calendar Import Upgrade
+- **Signing-certificate pre-check before launching the system installer** (`AppUpdateManager.kt`, `SkyPulseViewModel.kt`, `SkyPulseUnitTests.kt`) — *compares the installed package's SHA-256 signing certificate against the downloaded release APK (`GET_SIGNING_CERTIFICATES`) before presenting "Install Update", catching mismatches (such as upgrading from an older debug-signed build to a release-signed build) with a clear actionable message instead of Android's generic "App not installed" failure.*
+- **Expanded Gmail & airline auto-calendar flight parsing (United, Delta, AA, etc.)** (`CalendarFlightScanner.kt`, `SkyPulseUnitTests.kt`) — *upgraded `CalendarFlightScanner.parseCalendarEvent()` to recognize arrow-free calendar events automatically created by Gmail or airline "Add to Calendar" exports (e.g., `"Flight to San Francisco (UA 1234)"`, `From: Chicago (ORD) / To: Newark (EWR)`, `"Departure: Denver (DEN) / Arrival: San Francisco (SFO)"`, and `"Confirmation number / Confirmation code"`) while keeping non-flight meetings strictly filtered out.*
+
+---
+
 ## [4.2.1] – 2026-12-21
 
 ### Calm Dark-Mode Palette, Decluttered Boarding Card, Scrolling Aircraft Marquee & Simplified AirLabs Onboarding

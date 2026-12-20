@@ -1,7 +1,14 @@
 package com.skypulse.flighttracker.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
+import com.skypulse.flighttracker.ui.components.AirLabsClipboardDetectedBanner
+import com.skypulse.flighttracker.ui.components.AirLabsOnboardingSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -338,5 +345,68 @@ fun MapScreenOpenFreeMapPreview() {
 fun AttributionsSheetPreview() {
     SkyPulseTheme(themeMode = ThemeMode.DARK) {
         AttributionsSheetContent(onClose = {})
+    }
+}
+
+@Preview(name = "AirLabs Onboarding Dark", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+fun AirLabsOnboardingDarkPreview() {
+    SkyPulseTheme(themeMode = ThemeMode.DARK) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(SkyPulseTheme.colors.canvas)
+        ) {
+            AirLabsOnboardingSheet(
+                visible = true,
+                onVerifyAndSaveKey = { Result.success(Unit) },
+                onSkip = {},
+                onDismiss = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "AirLabs Onboarding Light", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+fun AirLabsOnboardingLightPreview() {
+    SkyPulseTheme(themeMode = ThemeMode.LIGHT) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(SkyPulseTheme.colors.canvas)
+        ) {
+            AirLabsOnboardingSheet(
+                visible = true,
+                onVerifyAndSaveKey = { Result.success(Unit) },
+                onSkip = {},
+                onDismiss = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "AirLabs Clipboard Key Banner", widthDp = 412, heightDp = 200, showBackground = true)
+@Composable
+fun AirLabsClipboardBannerPreview() {
+    SkyPulseTheme(themeMode = ThemeMode.DARK) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(SkyPulseTheme.colors.sheetBackground)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            AirLabsClipboardDetectedBanner(
+                candidateKey = "12345678-90ab-cdef-1234-567890abcdef",
+                onConnect = {}
+            )
+            SkyPulseTheme(themeMode = ThemeMode.LIGHT) {
+                AirLabsClipboardDetectedBanner(
+                    candidateKey = "12345678-90ab-cdef-1234-567890abcdef",
+                    onConnect = {}
+                )
+            }
+        }
     }
 }

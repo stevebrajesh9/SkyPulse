@@ -39,6 +39,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -66,7 +67,8 @@ fun AppleSheetOverlay(
 ) {
     var mounted by remember { mutableStateOf(visible) }
     var sheetHeightPx by remember { mutableFloatStateOf(0f) }
-    val offsetY = remember { Animatable(2400f) }
+    val isPreview = LocalInspectionMode.current
+    val offsetY = remember { Animatable(if (isPreview && visible) 0f else 2400f) }
     val scope = rememberCoroutineScope()
 
     // Slightly slower, silkier Apple presentation curve at 120 Hz

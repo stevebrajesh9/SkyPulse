@@ -1,6 +1,8 @@
 package com.skypulse.flighttracker.ui.components
 
 import android.annotation.SuppressLint
+import android.content.ClipboardManager
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.net.Uri
@@ -38,8 +40,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPasteGo
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.Public
@@ -76,6 +80,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -214,8 +221,40 @@ fun AirLabsOnboardingSheet(
     var pendingAutoFillJs by remember { mutableStateOf<String?>(null) }
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var detectedClipboardKey by remember { mutableStateOf<String?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Clear sensitive ephemeral state when sheet opens fresh
+    fun scanClipboardForKey() {
+        val clipText = runCatching {
+            val cm = context.getSystemService(ClipboardManager::class.java)
+            cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+        }.getOrNull().orEmpty()
+        detectedClipboardKey = AirLabsOnboardingLogic.extractApiKeyFromText(clipText)
+    }
+
+    fun openExternalBrowser(url: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (runCatching { context.startActivity(intent) }.isFailure) {
+            errorMessage = "Could not open your browser. Try the in-app view below."
+        } else {
+            statusMessage = "Sign in in your browser, copy your API key, then come back — SkyPulse will offer to connect it."
+            errorMessage = null
+        }
+    }
+
+    fun openEmailApp() {
+        val intent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_APP_EMAIL)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (runCatching { context.startActivity(intent) }.isFailure) {
+            errorMessage = "No default email app found. Check your inbox directly."
+        }
+    }
+
+    // Clear sensitive ephemeral state when sheet opens fresh and scan clipboard for a copied key
     LaunchedEffect(visible) {
         if (visible) {
             stepName = AuthStep.FORM.name
@@ -227,7 +266,22 @@ fun AirLabsOnboardingSheet(
             pendingLoadUrl = null
             showManualSection = false
             pendingAutoFillJs = null
+            scanClipboardForKey()
+        } else {
+            detectedClipboardKey = null
         }
+    }
+
+    // Re-check clipboard when returning from external browser or email app
+    DisposableEffect(lifecycleOwner, visible) {
+        if (!visible) return@DisposableEffect onDispose {}
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && stepName != AuthStep.SUCCESS.name) {
+                scanClipboardForKey()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     fun handleCapturedKey(rawKey: String) {
@@ -501,6 +555,15 @@ fun AirLabsOnboardingSheet(
 
                         when (step) {
                             AuthStep.FORM -> {
+                                val clipboardCandidate = detectedClipboardKey
+                                if (clipboardCandidate != null) {
+                                    AirLabsClipboardDetectedBanner(
+                                        candidateKey = clipboardCandidate,
+                                        enabled = !isWorking,
+                                        onConnect = { handleCapturedKey(clipboardCandidate) }
+                                    )
+                                }
+
                                 Surface(
                                     color = colors.cardSurface,
                                     shape = RoundedCornerShape(16.dp),
@@ -723,15 +786,29 @@ fun AirLabsOnboardingSheet(
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.Center
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    TextButton(onClick = {
+                                        val target = if (activeTab == AuthTab.REGISTER) {
+                                            AirLabsOnboardingLogic.AIRLABS_SIGNUP_URL
+                                        } else {
+                                            AirLabsOnboardingLogic.AIRLABS_SIGNIN_URL
+                                        }
+                                        openExternalBrowser(target)
+                                    }) {
+                                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = colors.cyan, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text("Open in Browser", fontSize = 12.sp, color = colors.cyan)
+                                    }
+                                    Text("•", fontSize = 12.sp, color = colors.textMuted)
                                     TextButton(onClick = {
                                         webSessionStarted = true
                                         showInlineWebView = true
                                     }) {
-                                        Icon(Icons.Rounded.Public, contentDescription = null, tint = colors.cyan, modifier = Modifier.size(15.dp))
+                                        Icon(Icons.Rounded.Public, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(15.dp))
                                         Spacer(Modifier.width(5.dp))
-                                        Text("Open In-App Web View", fontSize = 12.sp, color = colors.cyan)
+                                        Text("In-App Web View", fontSize = 12.sp, color = colors.textSecondary)
                                     }
                                 }
                             }
@@ -801,11 +878,22 @@ fun AirLabsOnboardingSheet(
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = colors.emerald,
-                                        contentColor = Color.White
+                                        contentColor = colors.inverseOnSurface
                                     ),
                                     modifier = Modifier.fillMaxWidth().height(48.dp)
                                 ) {
                                     Text("Verify Code", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                }
+
+                                OutlinedButton(
+                                    onClick = { openEmailApp() },
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, colors.cyan.copy(alpha = 0.4f)),
+                                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                                ) {
+                                    Icon(Icons.Rounded.MarkEmailRead, contentDescription = null, tint = colors.cyan, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Open Email App", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.cyan)
                                 }
 
                                 OutlinedButton(
@@ -864,7 +952,7 @@ fun AirLabsOnboardingSheet(
                                         shape = RoundedCornerShape(14.dp),
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = colors.emerald,
-                                            contentColor = Color.White
+                                            contentColor = colors.inverseOnSurface
                                         ),
                                         modifier = Modifier.fillMaxWidth().height(48.dp)
                                     ) {
@@ -927,11 +1015,28 @@ fun AirLabsOnboardingSheet(
                                 onClick = { triggerKeyCapture() },
                                 enabled = !isWorking,
                                 shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = colors.emerald, contentColor = Color.White),
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.emerald, contentColor = colors.inverseOnSurface),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 modifier = Modifier.weight(1f).height(36.dp)
                             ) {
                                 Text("Capture Key", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val target = currentWebUrl.takeIf { it.startsWith("https://airlabs.co") }
+                                        ?: if (activeTab == AuthTab.REGISTER) {
+                                            AirLabsOnboardingLogic.AIRLABS_SIGNUP_URL
+                                        } else {
+                                            AirLabsOnboardingLogic.AIRLABS_SIGNIN_URL
+                                        }
+                                    openExternalBrowser(target)
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, colors.cyan.copy(alpha = 0.4f)),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1.05f).height(36.dp)
+                            ) {
+                                Text("Browser", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.cyan, maxLines = 1)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -943,13 +1048,68 @@ fun AirLabsOnboardingSheet(
                                 shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, colors.cardBorder),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier.weight(1.25f).height(36.dp)
+                                modifier = Modifier.weight(1.1f).height(36.dp)
                             ) {
-                                Text("Paste API Key Manually", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, maxLines = 1)
+                                Text("Paste Key", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, maxLines = 1)
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AirLabsClipboardDetectedBanner(
+    candidateKey: String,
+    enabled: Boolean = true,
+    onConnect: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = SkyPulseTheme.colors
+    Surface(
+        color = colors.emeraldDim,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, colors.emerald.copy(alpha = 0.4f)),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ContentPasteGo,
+                contentDescription = null,
+                tint = colors.emerald,
+                modifier = Modifier.size(19.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "AirLabs key detected in clipboard",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = "${candidateKey.take(8)}…${candidateKey.takeLast(4)}",
+                    fontSize = 11.sp,
+                    color = colors.textSecondary
+                )
+            }
+            Button(
+                onClick = onConnect,
+                enabled = enabled,
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.emerald,
+                    contentColor = colors.inverseOnSurface
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                modifier = Modifier.height(32.dp)
+            ) {
+                Text("Connect", fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
     }

@@ -78,8 +78,8 @@ android {
     // compileSdk/targetSdk stay at 36; Android 17 runs API-36 packages unchanged.
     minSdk = 34
     targetSdk = 36
-    versionCode = 15
-    versionName = "4.2.0"
+    versionCode = 16
+    versionName = "4.2.1"
     buildConfigField("String", "DEFAULT_AIRLABS_API_KEY", "\"\"")
     buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
 
@@ -174,7 +174,7 @@ androidComponents {
       .withFlavor("distribution" to "github")
       .withBuildType("release")
   ) { variant ->
-    val releaseVersion = android.defaultConfig.versionName ?: "4.2.0"
+    val releaseVersion = android.defaultConfig.versionName ?: "4.2.1"
     val taskName = "rename${variant.name.replaceFirstChar { it.uppercase() }}Apk"
     val renameTask = tasks.register<RenameReleaseApkTask>(taskName) {
       targetFileName.set("SkyPulse-v$releaseVersion-arm64-v8a.apk")

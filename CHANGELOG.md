@@ -12,6 +12,15 @@ Newest entries are at the top. Format: **what changed** — *why*.
 
 ---
 
+## [4.2.1] – 2026-12-21
+
+### Calm Dark-Mode Palette, Decluttered Boarding Card, Scrolling Aircraft Marquee & Simplified AirLabs Onboarding
+- **Softened Dark-Mode Signal Palette** (`Color.kt`) — *tuned dark-mode accents and primary text to reduce OLED eye strain while keeping the lighter green and blue aviation highlights (`EmeraldPulse` → `#64D29A`, `EmeraldDim` → `#13261D`, `CyanRadar` → `#66B2FF`, `CyanDim` → `#132438`, `AmberDelay` → `#E0B84D`, `VioletApproach` → `#A78BFA`, `RoseAlert` → `#E56A61`, `TextPrimary` → `#ECECF1`). Light Mode unchanged.*
+- **Decluttered `ActiveFlightBoardingCard` & Marquee Aircraft Slot** (`FlightsScreen.kt`, `FlightModels.kt`, `SkyPulseUnitTests.kt`) — *removed the duplicate top amber gate badge (`↗ B36`), removed the aircraft model from the header subtitle so only the airline name shows, replaced the 3-color progress bar gradient with a single status-aware fill (lighter green on time, amber boarding, rose delayed/cancelled), kept sunny/cloudy weather icons monochrome, added `formatTerminalShort(raw)` (`Terminal 5` → `T5`, `Terminal 8` → `T8`, `Term. 2a` → `T2A`, etc.) with unit tests, added `6.dp` grid column spacing, and enabled `Modifier.basicMarquee()` on the `AIRCRAFT` slot so long aircraft names scroll cleanly instead of truncating.*
+- **Simplified AirLabs Onboarding UX & Preview Support** (`AirLabsOnboardingSheet.kt`, `AppleSheet.kt`, `SkyPulsePreviews.kt`) — *added one-tap clipboard UUID API key detection on sheet open and `ON_RESUME` (`AirLabsClipboardDetectedBanner`, never auto-submitting without user confirmation), **Open in Browser** shortcuts on both the main form and WebView fallback bar for smoother password-manager & human-check flows, **Open Email App** on the confirmation step, and `colors.inverseOnSurface` button text contrast on emerald buttons across Dark & Light modes. Also enabled `LocalInspectionMode` initial sheet offset `0f` in `AppleSheetOverlay` and added Dark, Light, and Clipboard Banner `@Preview` renders for `AirLabsOnboardingSheet`.*
+
+---
+
 ## [4.2.0] – 2026-12-20
 
 ### Keyless Layers 1–3 Aviation Stack, Hardware-Adaptive Corners, Cold-Start Takeoff Animation, Attributions, Security Hardening & Dual Distribution Flavors

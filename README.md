@@ -11,7 +11,7 @@ Live keyless ADS-B tracking · Aircraft & route metadata · NOAA airport weather
     <img src="https://img.shields.io/badge/Release-v4.2.0-0A84FF?style=for-the-badge&logo=github" alt="Release v4.2.0" />
   </a>
   <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-MIT-22C55E?style=for-the-badge" alt="MIT License" />
+    <img src="https://img.shields.io/badge/License-All%20Rights%20Reserved-64748B?style=for-the-badge" alt="All Rights Reserved" />
   </a>
   <img src="https://img.shields.io/badge/Android-14%2B%20(arm64--v8a)-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android 14+ arm64-v8a" />
   <img src="https://img.shields.io/badge/Cost-%240%2FMonth-38BDF8?style=for-the-badge" alt="$0/Month" />
@@ -211,4 +211,6 @@ SkyPulse displays live map and open-data attributions directly inside the app (v
 
 ## ⚖️ License
 
-Released under the [MIT License](LICENSE).
+Copyright © 2026 SkyPulse. **All rights reserved.** See [LICENSE](LICENSE) for details.
+
+No copying, modification, redistribution, sublicensing, or republishing is permitted without prior written permission. Third-party open-source libraries and datasets remain governed by their respective licenses (listed above under **Map & Data Attributions**).

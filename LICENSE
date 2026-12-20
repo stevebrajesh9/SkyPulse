@@ -1,16 +1,24 @@
-MIT License
+All Rights Reserved — Proprietary License
 
-Copyright (c) 2026 SkyPulse Contributors
+Copyright (c) 2026 SkyPulse. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+This software, including all source code, compiled binaries, visual assets,
+UI designs, documentation, and branding ("SkyPulse"), is the proprietary
+intellectual property of SkyPulse.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+No permission is granted to copy, modify, merge, publish, distribute,
+sublicense, sell, republish (on any app store or platform), or create
+derivative works from this software, in whole or in part, without prior
+written permission from the copyright holder.
+
+You may view this repository solely for personal inspection where publicly
+accessible, and you may install official SkyPulse releases exclusively for
+personal, non-commercial use.
+
+Third-party open-source libraries, map tiles, and aviation/weather datasets
+used or referenced by SkyPulse remain the property of their respective
+owners and are governed by their own licenses (see README.md and the in-app
+Data Sources & Attributions screen).
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,

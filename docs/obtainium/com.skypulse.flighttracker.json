@@ -1,9 +1,15 @@
 {
-  "id": "com.skypulse.flighttracker",
-  "url": "https://github.com/stevebrajesh9/SkyPulse",
-  "author": "stevebrajesh9",
-  "name": "SkyPulse",
-  "preferredApkIndex": 0,
-  "additionalSettings": "{\"includePrereleases\":false,\"fallbackToOlderReleases\":true,\"filterReleaseTitlesByRegEx\":\"\",\"filterReleaseNotesByRegEx\":\"\",\"verifyLatestTag\":false,\"sortMethodChoice\":\"date\",\"useLatestAssetDateAsReleaseDate\":false,\"releaseTitleAsVersion\":false,\"trackOnly\":false,\"versionExtractionRegEx\":\"v?(\\\\d+\\\\.\\\\d+\\\\.\\\\d+)\",\"matchGroupToUse\":\"1\",\"versionDetection\":true,\"releaseDateAsVersion\":false,\"useVersionCodeAsOSVersion\":false,\"apkFilterRegEx\":\"SkyPulse-.*-arm64-v8a\\\\.apk$\",\"invertAPKFilter\":false,\"autoApkFilterByArch\":true,\"appName\":\"SkyPulse\",\"appAuthor\":\"stevebrajesh9\",\"shizukuPretendToBeGooglePlay\":false,\"allowInsecure\":false,\"exemptFromBackgroundUpdates\":false,\"skipUpdateNotifications\":false,\"about\":\"Privacy-first, keyless Android flight tracker with live ADS-B telemetry, worldwide airport weather, interactive vector maps, and Android Live Updates / Samsung Now Bar support.\",\"refreshBeforeDownload\":false}",
-  "overrideSource": "GitHub"
+  "config": {
+    "id": "com.skypulse.flighttracker",
+    "url": "https://github.com/stevebrajesh9/SkyPulse",
+    "author": "stevebrajesh9",
+    "name": "SkyPulse"
+  },
+  "icon": "https://raw.githubusercontent.com/stevebrajesh9/SkyPulse/main/docs/playstore/icon-512.png",
+  "categories": [
+    "maps_and_navigation"
+  ],
+  "description": {
+    "en": "Free, privacy-first Android flight tracker with keyless ADS-B live radar, route/aircraft metadata, NOAA airport weather, interactive vector maps, offline boarding pass scanning, and Android Live Updates."
+  }
 }

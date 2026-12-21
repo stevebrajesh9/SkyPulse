@@ -1,15 +1,15 @@
-# Google Play Console Release Checklist — SkyPulse v4.3.0
+# Google Play Console Release Checklist — SkyPulse v4.3.3
 
 Use this copy-paste guide when creating and submitting **SkyPulse** (`com.skypulse.flighttracker`) on Google Play Console.
 
-> **Flavor Parity Note:** Only the **`play`** flavor (`app/src/play/AndroidManifest.xml`) removes `REQUEST_INSTALL_PACKAGES` and `SCHEDULE_EXACT_ALARM` and sets `ENABLE_IN_APP_UPDATER = false`. The **`github`** flavor (GitHub Releases / Obtainium) **retains both the in-app OTA updater and `SCHEDULE_EXACT_ALARM`**.
+> **Flavor Parity Note:** Only the **`play`** flavor (`app/src/play/AndroidManifest.xml`) removes `REQUEST_INSTALL_PACKAGES`, `SCHEDULE_EXACT_ALARM`, `ACCESS_COARSE_LOCATION`, and `ACCESS_FINE_LOCATION` and sets `ENABLE_IN_APP_UPDATER = false`. The **`github`** flavor (GitHub Releases / Obtainium) **retains both the in-app OTA updater and `SCHEDULE_EXACT_ALARM`**.
 
 ---
 
 ## 1. Upload Bundle & Signing
 
 - **Artifact to upload:** `app/build/outputs/bundle/playRelease/app-play-release.aab`
-- **Version:** `versionName = "4.3.0"`, `versionCode = 18`
+- **Version:** `versionName = "4.3.3"`, `versionCode = 21`
 - **License:** **Source-Available (PolyForm Noncommercial 1.0.0)** (`https://polyformproject.org/licenses/noncommercial/1.0.0`)
 - **Target SDK:** `36` (Android 16) · **Min SDK:** `34` (Android 14) · **ABI:** `arm64-v8a` only · **16 KB page-size aligned:** Yes
 - **Upload Keystore:** `skypulse-upload.jks` (gitignored, alias: `skypulse-upload`, RSA-4096 PKCS12, valid 10,000 days)

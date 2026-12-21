@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
@@ -1027,12 +1028,23 @@ fun SettingsScreen(
                         )
                     }
 
-                    ExternalLinkPill(
-                        icon = Icons.Rounded.Info,
-                        label = "${AppConfig.LICENSE_NAME} License",
-                        onClick = { openExternalUrl(AppConfig.LICENSE_URL) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ExternalLinkPill(
+                            icon = Icons.Rounded.PrivacyTip,
+                            label = "Privacy Policy",
+                            onClick = { openExternalUrl(AppConfig.PRIVACY_POLICY_URL) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ExternalLinkPill(
+                            icon = Icons.Rounded.Info,
+                            label = "License",
+                            onClick = { openExternalUrl(AppConfig.LICENSE_URL) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
 
                     HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.7f))
 

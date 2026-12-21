@@ -1,7 +1,7 @@
 # SkyPulse Privacy Policy
 
 **Effective Date:** December 21, 2026  
-**Application:** SkyPulse (`com.skypulse.flighttracker`) — v4.3.0 (`versionCode 18`)  
+**Application:** SkyPulse (`com.skypulse.flighttracker`) — v4.3.3 (`versionCode 21`)  
 **License:** Source-Available ([PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0))  
 **Source Repository:** [https://github.com/stevebrajesh9/SkyPulse](https://github.com/stevebrajesh9/SkyPulse)  
 **Canonical Policy URL:** [https://github.com/stevebrajesh9/SkyPulse/blob/main/PRIVACY_POLICY.md](https://github.com/stevebrajesh9/SkyPulse/blob/main/PRIVACY_POLICY.md)
@@ -57,7 +57,7 @@ All network traffic in SkyPulse is strictly **HTTPS-only** (`cleartextTrafficPer
 - **Interactive Vector Map Tiles:**
   - MapLibre Native loads vector map styles and tiles directly from OpenStreetMap-derived public tile endpoints (CARTO / OpenFreeMap).
 - **Optional App Updates (`github` Direct-Download Flavor Only):**
-  - The GitHub/Obtainium build checks `https://api.github.com/repos/stevebrajesh9/SkyPulse/releases/latest` for new release APKs and verifies SHA-256 and signing-key compatibility (including Android v3 proof-of-rotation signing lineage, `minSdk = 34`) locally before launching the installer. The Google Play build completely disables in-app update checks and removes `REQUEST_INSTALL_PACKAGES` and `SCHEDULE_EXACT_ALARM`.
+  - The GitHub/Obtainium build checks `https://api.github.com/repos/stevebrajesh9/SkyPulse/releases/latest` for new release APKs and verifies SHA-256 and signing-key compatibility (including Android v3 proof-of-rotation signing lineage, `minSdk = 34`) locally before launching the installer. The Google Play build completely disables in-app update checks and removes `REQUEST_INSTALL_PACKAGES`, `SCHEDULE_EXACT_ALARM`, `ACCESS_COARSE_LOCATION`, and `ACCESS_FINE_LOCATION`.
 
 ---
 
@@ -78,6 +78,7 @@ SkyPulse uses an explicit Android Auto Backup and Device-to-Device transfer allo
 - `RECEIVE_BOOT_COMPLETED` & `SCHEDULE_EXACT_ALARM`: Optional; restores scheduled T-3h live tracking wakeups after a device reboot (`SCHEDULE_EXACT_ALARM` is **removed** from Google Play builds).
 - `READ_CALENDAR`: Optional, runtime opt-in only; used strictly on-device when you trigger Calendar flight import.
 - `REQUEST_INSTALL_PACKAGES`: Included **only** in the direct GitHub / Obtainium distribution build for user-initiated APK updates; **removed** from Google Play builds.
+- `ACCESS_COARSE_LOCATION` & `ACCESS_FINE_LOCATION`: SkyPulse never requests or uses device location. These permissions are transitively declared by the MapLibre SDK in direct builds and explicitly **removed** from Google Play builds.
 
 ---
 

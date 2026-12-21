@@ -147,6 +147,7 @@ private data class PreviewFlightSnapshot(
     val flightNumber: String,
     val statusLabel: String,
     val shortStatus: String,
+    val pillSubline: String,
     val isOnTime: Boolean,
     val status: FlightStatus,
     val countdown: String,
@@ -186,7 +187,8 @@ private fun WidgetConfigScreen(
             PreviewFlightSnapshot(
                 flightNumber = "EK 569",
                 statusLabel = "IN FLIGHT",
-                shortStatus = "2h 14m",
+                shortStatus = "2h14m",
+                pillSubline = "Arr 07:05 DXB · 38k ft",
                 isOnTime = true,
                 status = FlightStatus.IN_FLIGHT,
                 countdown = "2h 14m left",
@@ -232,15 +234,8 @@ private fun WidgetConfigScreen(
                             realFlight.status == FlightStatus.IN_FLIGHT || realFlight.status == FlightStatus.APPROACH -> "IN FLIGHT"
                             else -> "ON TIME"
                         },
-                        shortStatus = when (realFlight.status) {
-                            FlightStatus.CANCELLED -> "CNCL"
-                            FlightStatus.LANDED -> "LANDED"
-                            FlightStatus.BOARDING -> "BOARD"
-                            FlightStatus.DELAYED -> if (realFlight.delayMinutes > 0) "+${realFlight.delayMinutes}m" else "DELAY"
-                            FlightStatus.DEPARTED, FlightStatus.IN_FLIGHT, FlightStatus.APPROACH ->
-                                Flight.compactDuration(realFlight.remainingMinutes.coerceAtLeast(1))
-                            FlightStatus.SCHEDULED -> Flight.compactDuration(realFlight.minutesToDeparture.coerceAtLeast(1))
-                        },
+                        shortStatus = WidgetThemeResolver.compact2x1StatusBadge(realFlight),
+                        pillSubline = WidgetThemeResolver.buildCompact2x1Subline(realFlight),
                         isOnTime = realFlight.isOnTime,
                         status = realFlight.status,
                         countdown = realFlight.formattedTimeRemaining,
@@ -431,33 +426,42 @@ private fun WidgetLivePreviewCard(
                 border = BorderStroke(1.dp, border),
                 modifier = Modifier
                     .width(168.dp)
-                    .height(76.dp)
+                    .height(62.dp)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.Center
+                        .padding(horizontal = 18.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(snapshot.flightNumber, color = secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(snapshot.flightNumber, color = secondary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         Spacer(Modifier.weight(1f))
-                        Text(snapshot.shortStatus, color = statusColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(snapshot.shortStatus, color = statusColor, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(1.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(snapshot.originIata, color = primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.width(8.dp))
+                        Text(snapshot.originIata, color = primary, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Spacer(Modifier.width(7.dp))
                         PreviewTrack(progress = progress, statusColor = statusColor, remainingColor = trackRemaining, modifier = Modifier.weight(1f))
-                        Spacer(Modifier.width(8.dp))
-                        Text(snapshot.destIata, color = primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.width(7.dp))
+                        Text(snapshot.destIata, color = primary, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
+                    Spacer(Modifier.height(1.dp))
+                    Text(
+                        text = snapshot.pillSubline,
+                        color = secondary,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
                 }
             }
         }

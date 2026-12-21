@@ -2538,6 +2538,39 @@ class SkyPulseUnitTests {
         assertFalse(WidgetThemeResolver.shouldUpdateWidget(sigA, sigASame))
         assertTrue(WidgetThemeResolver.shouldUpdateWidget(sigA, sigThemeChanged))
         assertTrue(WidgetThemeResolver.shouldUpdateWidget(sigA, sigProgressChanged))
+
+        // v4.3.2 compact 2x1 3-line pill helpers (status badge <= 7 chars, phase-aware subline, zero placeholders)
+        val sched2x1 = flight.copy(status = FlightStatus.SCHEDULED, terminal = "2", gate = "B14", minutesToDeparture = 135)
+        assertEquals("2h15m", WidgetThemeResolver.compact2x1StatusBadge(sched2x1))
+        assertTrue(WidgetThemeResolver.buildCompact2x1Subline(sched2x1).contains("Dep"))
+        assertTrue(WidgetThemeResolver.buildCompact2x1Subline(sched2x1).contains("T2 B14"))
+
+        val boarding2x1 = flight.copy(status = FlightStatus.BOARDING, terminal = "2", gate = "A1")
+        assertEquals("Gate A1", WidgetThemeResolver.compact2x1StatusBadge(boarding2x1))
+        assertEquals("BOARD", WidgetThemeResolver.compact2x1StatusBadge(boarding2x1.copy(gate = "")))
+
+        val taxi2x1 = flight.copy(status = FlightStatus.DEPARTED, altitudeFeet = 0, progressPercent = 5)
+        assertEquals("TAXI", WidgetThemeResolver.compact2x1StatusBadge(taxi2x1))
+        assertTrue(WidgetThemeResolver.buildCompact2x1Subline(taxi2x1).contains("Taxi"))
+
+        val inFlight2x1 = flight.copy(status = FlightStatus.IN_FLIGHT, minutesToArrival = 134, arrivalTerminal = "3", arrivalGate = "A12")
+        assertEquals("2h14m", WidgetThemeResolver.compact2x1StatusBadge(inFlight2x1))
+        assertTrue(WidgetThemeResolver.buildCompact2x1Subline(inFlight2x1).contains("T3 A12"))
+
+        val landed2x1 = flight.copy(status = FlightStatus.LANDED, baggageBelt = "4")
+        assertEquals("Belt 4", WidgetThemeResolver.compact2x1StatusBadge(landed2x1))
+        assertTrue(WidgetThemeResolver.buildCompact2x1Subline(landed2x1).contains("Belt 4"))
+
+        val cancelled2x1 = flight.copy(status = FlightStatus.CANCELLED)
+        assertEquals("CNCL", WidgetThemeResolver.compact2x1StatusBadge(cancelled2x1))
+        assertEquals("Cancelled · Rebook", WidgetThemeResolver.buildCompact2x1Subline(cancelled2x1))
+
+        for (sample in listOf(sched2x1, boarding2x1, taxi2x1, inFlight2x1, landed2x1, cancelled2x1)) {
+            val badge = WidgetThemeResolver.compact2x1StatusBadge(sample)
+            val sub = WidgetThemeResolver.buildCompact2x1Subline(sample)
+            assertTrue("2x1 badge '$badge' exceeded 7 chars", badge.length <= 7)
+            assertFalse("2x1 subline '$sub' leaked placeholder", sub.contains("N/A") || sub.contains("TBD") || sub.contains("—"))
+        }
     }
 
     // ------------------------------------------------------------------ v4.3.0 AppSettings.reducedBlur, AppConfig.USER_AGENT & Motion.pullToMapOffset
@@ -2565,7 +2598,7 @@ class SkyPulseUnitTests {
     @Test
     fun appConfigUserAgent_isDynamicAndPullToMapOffsetClampsSafely() {
         assertEquals("SkyPulse/${BuildConfig.VERSION_NAME} (Android)", AppConfig.USER_AGENT)
-        assertEquals("4.3.1", BuildConfig.VERSION_NAME)
+        assertEquals("4.3.2", BuildConfig.VERSION_NAME)
 
         val maxPx = AppConfig.PULL_TO_MAP_MAX_OFFSET_DP
         assertEquals(0f, pullToMapOffset(0f, maxPx), 1e-4f)

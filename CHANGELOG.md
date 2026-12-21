@@ -12,6 +12,19 @@ Newest entries are at the top. Format: **what changed** — *why*.
 
 ---
 
+## [4.3.2] – 2026-12-21
+
+### Sleek `62 dp` 3-Line `2×1` Pill Widget Polish
+- **Sleek thinner `62 dp` centered stadium pill** (`ui/widget/SkyPulseFlightWidget.kt`, `res/layout/widget_preview_2x1.xml`, `res/layout/widget_initial_loading_pill.xml`, `ui/widget/SkyPulseWidgetConfigActivity.kt`) — *wrapped the `2×1` pill inside a transparent centered container so the visible `999 dp` stadium pill sits at a sleek **`62 dp`** height (`18 dp` horizontal / `6 dp` vertical padding clearing semicircular ends cleanly), matched pixel-for-pixel across Glance, preview XML, initial loading layout, and the live `168×62 dp` `RoundedCornerShape(percent = 50)` config preview. All `2×2`/`4×2`/`4×3` widgets, Live Notifications, and `v4.3.1` R8 keep rules remain unchanged.*
+- **Richer Flighty-grade 3-line info density** (`ui/widget/SkyPulseFlightWidget.kt`) — *added pure-Kotlin helpers `WidgetThemeResolver.compact2x1StatusBadge(flight)` (`<= 7` chars: `2h14m`, `Gate A1`/`G·B14`/`BOARD`, `TAXI`, `Belt 4`/`LANDED`, `+25m`, `CNCL`) and `WidgetThemeResolver.buildCompact2x1Subline(flight)` (phase-aware, zero placeholders):*
+  - *Row 1:* Flight number (`10.5sp`) + status/countdown badge (`9.5sp`).
+  - *Row 2:* Bold `ORG` (`14sp`) — `11 dp` progress track + plane — `DST` (`14sp`).
+  - *Row 3:* `Dep 04:30 · T2 B14`, `Taxi · Arr 08:40 DXB`, `Arr 08:40 DXB · T3 A12` (or `· 38k ft` on fresh ADS-B fix), `Arr 08:34 · Belt 4` / `On time`, or `Cancelled · Rebook` (`9.5sp`).
+- **One UI upgrade tip** — *if you placed a `2×1` widget before `v4.3.1`, remove and re-add it once so Samsung One UI clears its cached `hsResizeRatio` host frame and adopts the updated `minHeight="40dp" / resizeMode="none"` sizing.*
+- **Versioning & Verification** (`app/build.gradle.kts`, `SkyPulseUnitTests.kt`) — *unified bump to `4.3.2` (`versionCode = 20`), **`69/69` unit tests passing** (`testGithubDebugUnitTest`), `compilePlayDebugKotlin` green, **`0` lint errors** (`lintGithubDebug`, `lintVitalGithubRelease`), `SkyPulse-v4.3.2-arm64-v8a.apk` (`40,190,151` bytes / ~`38.33 MB`, 16 KB aligned, v3 proof-of-rotation lineage verified, `DEFAULT_AIRLABS_API_KEY = ""`). Verified live via non-destructive upgrade on Galaxy S26 Ultra (`SM-S948B`, Android 17): 5 crisp text nodes rendered cleanly inside the centered `62 dp` pill with `0` crashes, R8 errors, or composition errors.*
+
+---
+
 ## [4.3.1] – 2026-12-21
 
 ### Fix Glance `"Couldn't add widget."` (All 4 Sizes) & Flighty-Style Phase-Aware Live Notifications

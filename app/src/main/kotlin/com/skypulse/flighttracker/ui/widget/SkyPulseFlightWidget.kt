@@ -241,6 +241,77 @@ object WidgetThemeResolver {
 
     fun shouldUpdateWidget(previousSignature: String?, nextSignature: String): Boolean =
         previousSignature != nextSignature
+
+    /** Pure-Kotlin status badge label for the sleek 3-line `2×1` pill (<= 7 chars). */
+    fun compact2x1StatusBadge(flight: Flight): String = when (flight.status) {
+        FlightStatus.CANCELLED -> "CNCL"
+        FlightStatus.LANDED -> flight.baggageBelt.trim()
+            .takeIf { it.isNotBlank() }
+            ?.let { "Belt ${it.filter(Char::isLetterOrDigit)}".take(7) }
+            ?: "LANDED"
+        FlightStatus.BOARDING -> flight.gate.trim()
+            .takeIf { it.isNotBlank() }
+            ?.let { gate -> if ("Gate $gate".length <= 7) "Gate $gate" else "G·$gate".take(7) }
+            ?: "BOARD"
+        FlightStatus.DELAYED -> if (flight.delayMinutes > 0) "+${flight.delayMinutes}m" else "DELAY"
+        FlightStatus.DEPARTED -> "TAXI"
+        FlightStatus.IN_FLIGHT, FlightStatus.APPROACH ->
+            compactPillDuration(flight.remainingMinutes.coerceAtLeast(1))
+        FlightStatus.SCHEDULED ->
+            if (flight.delayMinutes > 0) "+${flight.delayMinutes}m"
+            else compactPillDuration(flight.minutesToDeparture.coerceAtLeast(1))
+    }
+
+    private fun compactPillDuration(totalMinutes: Int): String {
+        val mins = totalMinutes.coerceAtLeast(0)
+        val d = mins / (24 * 60)
+        val h = (mins % (24 * 60)) / 60
+        val m = mins % 60
+        return when {
+            d > 0 -> "${d}d${h}h"
+            h > 0 -> "${h}h${m.toString().padStart(2, '0')}m"
+            else -> "${m}m"
+        }
+    }
+
+    /** Pure-Kotlin phase-aware Row 3 info line for the sleek `2×1` pill (zero placeholders). */
+    fun buildCompact2x1Subline(flight: Flight): String = when (flight.status) {
+        FlightStatus.SCHEDULED, FlightStatus.BOARDING, FlightStatus.DELAYED -> {
+            val termGate = listOf(
+                flight.shortTerminal.takeIf { it != "—" && it.isNotBlank() }.orEmpty(),
+                flight.gate.trim()
+            ).filter { it.isNotBlank() }.joinToString(" ")
+            val seatPart = flight.seat.trim().takeIf { it.isNotBlank() }?.let { "Seat $it" }
+            buildList {
+                add("Dep ${flight.departureTime}")
+                if (termGate.isNotBlank()) add(termGate)
+                else if (seatPart != null) add(seatPart)
+            }.joinToString(" · ")
+        }
+        FlightStatus.DEPARTED -> "Taxi · Arr ${flight.arrivalTime} ${flight.destination.iata}"
+        FlightStatus.IN_FLIGHT, FlightStatus.APPROACH -> {
+            val arrTermGate = listOf(
+                flight.shortArrivalTerminal.takeIf { it != "—" && it.isNotBlank() }.orEmpty(),
+                flight.arrivalGate.trim()
+            ).filter { it.isNotBlank() }.joinToString(" ")
+            val liveAlt = if (flight.altitudeFeet > 0) "${flight.altitudeFeet / 1000}k ft" else ""
+            buildList {
+                add("Arr ${flight.arrivalTime} ${flight.destination.iata}")
+                if (arrTermGate.isNotBlank()) add(arrTermGate)
+                else if (liveAlt.isNotBlank()) add(liveAlt)
+            }.joinToString(" · ")
+        }
+        FlightStatus.LANDED -> {
+            val belt = flight.baggageBelt.trim()
+            val detail = when {
+                belt.isNotBlank() -> "Belt $belt"
+                flight.delayMinutes > 5 -> "+${flight.delayMinutes}m late"
+                else -> "On time"
+            }
+            "Arr ${flight.arrivalTime} · $detail"
+        }
+        FlightStatus.CANCELLED -> "Cancelled · Rebook"
+    }
 }
 
 object SkyPulseWidgetPreferences {
@@ -502,8 +573,6 @@ private fun WidgetContent(
     val resolvedPalette = WidgetThemeResolver.resolvePalette(theme, systemIsDark)
     val bgRes = widgetBackgroundRes(theme, formFactor)
     val outerRadius = if (formFactor == WidgetFormFactor.SIZE_2X1) 999.dp else formFactor.cornerRadiusDp.dp
-    val outerPaddingH: Dp = 16.dp
-    val outerPaddingV: Dp = if (formFactor == WidgetFormFactor.SIZE_2X1) 8.dp else 14.dp
     val innerRadius: Dp = when (formFactor) {
         WidgetFormFactor.SIZE_2X1 -> 8.dp
         WidgetFormFactor.SIZE_2X2 -> 10.dp
@@ -515,14 +584,50 @@ private fun WidgetContent(
         if (flight != null) putExtra(MainActivity.EXTRA_FLIGHT_ID, flight.id)
     }
 
-    // Single-layer XML shape drawable guarantees razor-sharp 1dp glass stroke & exact pill/squircle
+    if (formFactor == WidgetFormFactor.SIZE_2X1) {
+        // Sleek ~62dp pill visually centered inside the 168×76.9dp One UI 2×1 cell
+        Box(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .clickable(actionStartActivity(openIntent)),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .height(62.dp)
+                    .cornerRadius(999.dp)
+                    .background(ImageProvider(bgRes))
+                    .padding(horizontal = 18.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (flight == null) {
+                    EmptyWidgetBody(
+                        widgetColors = widgetColors,
+                        formFactor = formFactor,
+                        innerRadius = innerRadius
+                    )
+                } else {
+                    Pill2x1FlightBody(
+                        context = context,
+                        flight = flight,
+                        widgetColors = widgetColors,
+                        palette = resolvedPalette
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    // Single-layer XML shape drawable guarantees razor-sharp 1dp glass stroke & exact squircle
     // corner radius with zero double-alpha muddiness on translucent themes.
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
             .cornerRadius(outerRadius)
             .background(ImageProvider(bgRes))
-            .padding(horizontal = outerPaddingH, vertical = outerPaddingV)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
             .clickable(actionStartActivity(openIntent)),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -652,48 +757,63 @@ private fun Pill2x1FlightBody(
         activeColorArgb = statusColorArgb.toInt(),
         trackColorArgb = palette.trackRemainingArgb.toInt()
     )
+    val subline = WidgetThemeResolver.buildCompact2x1Subline(flight)
 
     Column(
         modifier = GlanceModifier.fillMaxSize(),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // Row 1: flight number + compact status/countdown badge
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = flight.flightNumber,
-                style = TextStyle(color = widgetColors.secondaryText, fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(color = widgetColors.secondaryText, fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
                 maxLines = 1
             )
             Spacer(GlanceModifier.defaultWeight())
             Text(
-                text = shortCompactStatus(flight),
-                style = TextStyle(color = statusColor, fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                text = WidgetThemeResolver.compact2x1StatusBadge(flight),
+                style = TextStyle(color = statusColor, fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
                 maxLines = 1
             )
         }
-        Spacer(GlanceModifier.height(4.dp))
+        Spacer(GlanceModifier.height(1.dp))
+        // Row 2: BLR -> progress track + plane -> DXB
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = flight.origin.iata,
-                style = TextStyle(color = widgetColors.primaryText, fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(color = widgetColors.primaryText, fontSize = 14.sp, fontWeight = FontWeight.Bold),
                 maxLines = 1
             )
-            Spacer(GlanceModifier.width(8.dp))
+            Spacer(GlanceModifier.width(7.dp))
             Image(
                 provider = ImageProvider(trackBmp),
                 contentDescription = "Flight progress ${flight.progressPercent}%",
                 contentScale = ContentScale.Fit,
-                modifier = GlanceModifier.defaultWeight().height(14.dp)
+                modifier = GlanceModifier.defaultWeight().height(11.dp)
             )
-            Spacer(GlanceModifier.width(8.dp))
+            Spacer(GlanceModifier.width(7.dp))
             Text(
                 text = flight.destination.iata,
-                style = TextStyle(color = widgetColors.primaryText, fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(color = widgetColors.primaryText, fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                maxLines = 1
+            )
+        }
+        Spacer(GlanceModifier.height(1.dp))
+        // Row 3: phase-aware info line (zero placeholders)
+        Row(
+            modifier = GlanceModifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = subline,
+                style = TextStyle(color = widgetColors.secondaryText, fontSize = 9.5.sp, fontWeight = FontWeight.Medium),
                 maxLines = 1
             )
         }

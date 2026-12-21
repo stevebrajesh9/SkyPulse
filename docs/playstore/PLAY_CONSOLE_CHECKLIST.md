@@ -9,7 +9,7 @@ Use this copy-paste guide when creating and submitting **SkyPulse** (`com.skypul
 ## 1. Upload Bundle & Signing
 
 - **Artifact to upload:** `app/build/outputs/bundle/playRelease/app-play-release.aab`
-- **Version:** `versionName = "4.3.3"`, `versionCode = 21`
+- **Version:** `versionName = "4.3.3"`, `versionCode = 23`
 - **License:** **Source-Available (PolyForm Noncommercial 1.0.0)** (`https://polyformproject.org/licenses/noncommercial/1.0.0`)
 - **Target SDK:** `36` (Android 16) · **Min SDK:** `34` (Android 14) · **ABI:** `arm64-v8a` only · **16 KB page-size aligned:** Yes
 - **Upload Keystore:** `skypulse-upload.jks` (gitignored, alias: `skypulse-upload`, RSA-4096 PKCS12, valid 10,000 days)

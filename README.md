@@ -96,9 +96,11 @@ Download **`SkyPulse-v4.3.3-arm64-v8a.apk`** from [**GitHub Releases**](https://
 adb install -r SkyPulse-v4.3.3-arm64-v8a.apk
 ```
 
-### 3. Google Play Store
+### 3. Google Play Store *(Closed Testing Open)*
 
-> **Coming Soon** — SkyPulse ships a dedicated `play` distribution flavor (`.aab` bundle) with `REQUEST_INSTALL_PACKAGES` and `SCHEDULE_EXACT_ALARM` stripped, 16 KB ELF memory page-size alignment verified across all native libraries, and a public [Privacy Policy](PRIVACY_POLICY.md).
+> **Google Play Closed Testing has begun!** If you'd like to try SkyPulse on Google Play and join the closed testing track, please **DM me directly** with your Google account email so I can add you to the tester list.
+>
+> SkyPulse ships a dedicated `play` distribution flavor (`.aab` bundle) with `REQUEST_INSTALL_PACKAGES`, `SCHEDULE_EXACT_ALARM`, `ACCESS_COARSE_LOCATION`, and `ACCESS_FINE_LOCATION` stripped, 16 KB ELF memory page-size alignment verified across all native libraries, and a public [Privacy Policy](PRIVACY_POLICY.md).
 
 ---
 

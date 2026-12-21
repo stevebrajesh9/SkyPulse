@@ -36,6 +36,13 @@ Live keyless ADS-B tracking · Aircraft & route metadata · NOAA airport weather
 
 ## 📱 Showcase — Dark & Light Mode
 
+<!-- To enable GitHub's native video player with audio, drag scratch/showcase/skypulse-v4.3.1-github-under10mb.mp4 into a GitHub comment/PR and replace the GIF below with the generated https://github.com/user-attachments/assets/... URL -->
+<div align="center">
+  <img src="docs/screenshots/showcase-preview.gif" alt="SkyPulse Live Showcase Preview" width="320" />
+</div>
+
+<br />
+
 <div align="center">
   <img src="docs/screenshots/hero-showcase.png" alt="SkyPulse v4.3.2 Dark and Light Mode Showcase" width="100%" />
 </div>

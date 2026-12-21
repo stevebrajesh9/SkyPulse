@@ -120,6 +120,10 @@ object AirlineDirectory {
         return byIcao[key] ?: builtInAirlinesByIcao[key]
     }
 
+    /** Returns all loaded airlines (or built-in major carriers before assets are loaded). */
+    fun allAirlines(): Collection<AirlineRecord> =
+        if (byIata.isNotEmpty()) byIata.values else builtInAirlines.values
+
     fun icaoForIata(iata: String?): String? = findByIata(iata)?.icao
 
     fun iataForIcao(icao: String?): String? = findByIcao(icao)?.iata

@@ -10,12 +10,19 @@ import com.skypulse.flighttracker.SkyPulseApplication
 import com.skypulse.flighttracker.data.AppUpdateManager
 import com.skypulse.flighttracker.data.AppUpdateState
 import com.skypulse.flighttracker.data.CalendarDetectedFlight
+import com.skypulse.flighttracker.data.CalendarFlightScanner
 import com.skypulse.flighttracker.data.CsvFlightRow
+import com.skypulse.flighttracker.data.FlightCsvExporter
+import com.skypulse.flighttracker.data.FlightCsvImporter
 import com.skypulse.flighttracker.data.FlightFactory
-import com.skypulse.flighttracker.ticket.TicketTextExtractor
 import com.skypulse.flighttracker.data.FlightRepository
 import com.skypulse.flighttracker.data.FlightSearchCandidate
+import com.skypulse.flighttracker.data.FlightShareCodec
+import com.skypulse.flighttracker.data.MultiFlightTicketResult
+import com.skypulse.flighttracker.data.ParsedFlightLeg
+import com.skypulse.flighttracker.data.SharedFlightPayload
 import com.skypulse.flighttracker.data.UpdateManifest
+import com.skypulse.flighttracker.ticket.TicketTextExtractor
 import com.skypulse.flighttracker.live.LiveFlightNotificationManager
 import com.skypulse.flighttracker.live.LiveFlightService
 import com.skypulse.flighttracker.model.Airport
@@ -30,21 +37,27 @@ import com.skypulse.flighttracker.model.PassportStats
 import com.skypulse.flighttracker.model.RouteMetadata
 import com.skypulse.flighttracker.ticket.TicketScanner
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicLong
 
@@ -56,6 +69,7 @@ data class StatusBanner(
     val opensSettings: Boolean = false
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class SkyPulseViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as SkyPulseApplication
@@ -84,6 +98,12 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
 
     private val _parsedTicket = MutableStateFlow<ParsedTicketResult?>(null)
     val parsedTicket: StateFlow<ParsedTicketResult?> = _parsedTicket.asStateFlow()
+
+    private val _parsedMultiTicket = MutableStateFlow<MultiFlightTicketResult?>(null)
+    val parsedMultiTicket: StateFlow<MultiFlightTicketResult?> = _parsedMultiTicket.asStateFlow()
+
+    private val _pendingSharedFlight = MutableStateFlow<SharedFlightPayload?>(null)
+    val pendingSharedFlight: StateFlow<SharedFlightPayload?> = _pendingSharedFlight.asStateFlow()
 
     private val _ticketError = MutableStateFlow<String?>(null)
     val ticketError: StateFlow<String?> = _ticketError.asStateFlow()
@@ -118,12 +138,32 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
     val settings: StateFlow<AppSettings> = repository.settings
     val appReady: StateFlow<Boolean> = app.ready
 
-    private val clockTicker = flow {
-        while (true) {
-            emit(System.currentTimeMillis())
-            delay(15_000L)
-        }
+    private val _isAppInForeground = MutableStateFlow(true)
+
+    /** Signals foreground/background state from MainActivity so the 15s clockTicker pauses when idle in background. */
+    fun setAppInForeground(inForeground: Boolean) {
+        _isAppInForeground.value = inForeground
     }
+
+    private val clockTicker = combine(
+        _isAppInForeground,
+        LiveFlightService.session
+    ) { inForeground, session ->
+        inForeground || session != null
+    }
+        .distinctUntilChanged()
+        .flatMapLatest { active ->
+            if (active) {
+                flow {
+                    while (true) {
+                        emit(System.currentTimeMillis())
+                        delay(15_000L)
+                    }
+                }
+            } else {
+                flowOf(System.currentTimeMillis())
+            }
+        }
 
     /**
      * Single source of truth: repository flights resolved against the current clock and any active
@@ -310,7 +350,12 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
 
     fun clearParsedTicket() {
         _parsedTicket.value = null
+        _parsedMultiTicket.value = null
         _ticketError.value = null
+    }
+
+    fun dismissPendingSharedFlight() {
+        _pendingSharedFlight.value = null
     }
 
     fun clearFlightSearch() {
@@ -411,14 +456,70 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
             _isScanningTicket.value = true
             _ticketError.value = null
             _parsedTicket.value = null
+            _parsedMultiTicket.value = null
             app.awaitReady()
-            val result = ticketScanner.scanTicketUri(uri)
-            result.onSuccess { parsed ->
-                _parsedTicket.value = parsed
+            val result = withContext(Dispatchers.IO) {
+                ticketScanner.scanTicketAllLegs(uri)
+            }
+            result.onSuccess { multi ->
+                if (multi.isMultiFlight) {
+                    _parsedMultiTicket.value = multi
+                } else {
+                    val primary = multi.primaryLeg?.toParsedTicketResult()
+                    if (primary != null) {
+                        _parsedTicket.value = primary
+                    } else {
+                        _ticketError.value = "Could not detect flight details in that file."
+                    }
+                }
             }.onFailure { err ->
                 _ticketError.value = err.message ?: "Unable to parse uploaded ticket."
             }
             _isScanningTicket.value = false
+        }
+    }
+
+    /** Atomically imports selected legs from a multi-flight PDF/BCBP boarding pass checklist. */
+    fun importMultiTicketLegs(legs: List<ParsedFlightLeg>, sourceNote: String = "Multi-Leg Ticket Scan") {
+        val importable = legs.filter { it.canImport }
+        if (importable.isEmpty()) return
+        viewModelScope.launch {
+            app.awaitReady()
+            val createdList = withContext(Dispatchers.Default) {
+                importable.mapNotNull { leg ->
+                    val orig = leg.originIata?.let(com.skypulse.flighttracker.data.AirportDirectory::findByIata) ?: return@mapNotNull null
+                    val dest = leg.destinationIata?.let(com.skypulse.flighttracker.data.AirportDirectory::findByIata) ?: return@mapNotNull null
+                    val date = leg.flightDate ?: LocalDate.now()
+                    val dep = leg.departureTime ?: LocalTime.of(9, 0)
+                    FlightFactory.create(
+                        flightNumber = leg.flightNumber ?: "${orig.iata} ${dest.iata}",
+                        origin = orig,
+                        destination = dest,
+                        date = date,
+                        departureLocal = dep,
+                        arrivalLocal = leg.arrivalTime,
+                        terminal = leg.terminal.orEmpty(),
+                        gate = leg.gate.orEmpty(),
+                        seat = leg.seat.orEmpty(),
+                        bookingRef = leg.bookingRef.orEmpty(),
+                        passengerName = leg.passengerName.orEmpty(),
+                        sourceNote = if (leg.parsedFromBarcode) "Boarding Pass Barcode" else sourceNote,
+                        arrivalTerminal = leg.arrivalTerminal.orEmpty(),
+                        boardingTimeOverride = leg.boardingTime.orEmpty()
+                    )
+                }
+            }
+            if (createdList.isEmpty()) {
+                postBanner("No valid routes found in selected legs.")
+                return@launch
+            }
+            repository.addFlights(createdList)
+            _selectedFlightId.value = createdList.first().id
+            _parsedMultiTicket.value = null
+            postBanner(
+                if (createdList.size == 1) "Added 1 flight from ticket"
+                else "Added ${createdList.size} flights from ticket"
+            )
         }
     }
 
@@ -559,6 +660,14 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setReducedBlur(enabled: Boolean) {
+        val current = settings.value
+        if (current.reducedBlur == enabled) return
+        viewModelScope.launch {
+            repository.updateSettings(current.copy(reducedBlur = enabled))
+        }
+    }
+
     /** Manually syncs the AirLabs monthly quota via `/api/v9/ping` without losing track of key validity. */
     fun refreshAirLabsQuota() {
         if (_isRefreshingQuota.value) return
@@ -627,33 +736,34 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
         if (valid.isEmpty()) return
         viewModelScope.launch {
             app.awaitReady()
-            var firstId: String? = null
-            for (item in valid) {
-                val orig = item.origin ?: continue
-                val dest = item.destination ?: continue
-                val depZdt = Instant.ofEpochMilli(item.departureEpochMs).atZone(orig.zone)
-                val arrZdt = Instant.ofEpochMilli(item.arrivalEpochMs).atZone(dest.zone)
-                val flight = FlightFactory.create(
-                    flightNumber = item.flightNumber ?: "${orig.iata} ${dest.iata}",
-                    origin = orig,
-                    destination = dest,
-                    date = depZdt.toLocalDate(),
-                    departureLocal = depZdt.toLocalTime(),
-                    arrivalLocal = arrZdt.toLocalTime(),
-                    terminal = "",
-                    gate = "",
-                    seat = "",
-                    bookingRef = item.bookingRef,
-                    passengerName = "",
-                    sourceNote = "Calendar Sync"
-                )
-                repository.addFlight(flight)
-                if (firstId == null) firstId = flight.id
+            val createdList = withContext(Dispatchers.Default) {
+                valid.mapNotNull { item ->
+                    val orig = item.origin ?: return@mapNotNull null
+                    val dest = item.destination ?: return@mapNotNull null
+                    val depZdt = Instant.ofEpochMilli(item.departureEpochMs).atZone(orig.zone)
+                    val arrZdt = Instant.ofEpochMilli(item.arrivalEpochMs).atZone(dest.zone)
+                    FlightFactory.create(
+                        flightNumber = item.flightNumber ?: "${orig.iata} ${dest.iata}",
+                        origin = orig,
+                        destination = dest,
+                        date = depZdt.toLocalDate(),
+                        departureLocal = depZdt.toLocalTime(),
+                        arrivalLocal = arrZdt.toLocalTime(),
+                        terminal = "",
+                        gate = "",
+                        seat = "",
+                        bookingRef = item.bookingRef,
+                        passengerName = "",
+                        sourceNote = "Calendar Sync"
+                    )
+                }
             }
-            firstId?.let { _selectedFlightId.value = it }
+            if (createdList.isEmpty()) return@launch
+            repository.addFlights(createdList)
+            _selectedFlightId.value = createdList.first().id
             postBanner(
-                if (valid.size == 1) "Imported 1 flight from Calendar"
-                else "Imported ${valid.size} flights from Calendar"
+                if (createdList.size == 1) "Imported 1 flight from Calendar"
+                else "Imported ${createdList.size} flights from Calendar"
             )
         }
     }
@@ -663,44 +773,175 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
         if (rows.isEmpty()) return
         viewModelScope.launch {
             app.awaitReady()
-            var firstId: String? = null
-            for (row in rows) {
-                val created = FlightFactory.create(
-                    flightNumber = row.flightNumber,
-                    origin = row.origin,
-                    destination = row.destination,
-                    date = row.date,
-                    departureLocal = row.departureLocal,
-                    arrivalLocal = row.arrivalLocal,
-                    terminal = row.terminal,
-                    gate = row.gate,
-                    seat = row.seat,
-                    bookingRef = row.bookingRef,
-                    passengerName = "",
-                    sourceNote = row.sourceFormat,
-                    aircraftType = row.aircraftType
-                )
-                repository.addFlight(created)
-                if (firstId == null) firstId = created.id
+            val createdList = withContext(Dispatchers.Default) {
+                rows.map { row ->
+                    FlightFactory.create(
+                        flightNumber = row.flightNumber,
+                        origin = row.origin,
+                        destination = row.destination,
+                        date = row.date,
+                        departureLocal = row.departureLocal,
+                        arrivalLocal = row.arrivalLocal,
+                        terminal = row.terminal,
+                        gate = row.gate,
+                        seat = row.seat,
+                        bookingRef = row.bookingRef,
+                        passengerName = "",
+                        sourceNote = row.sourceFormat,
+                        aircraftType = row.aircraftType
+                    )
+                }
             }
-            firstId?.let { _selectedFlightId.value = it }
+            repository.addFlights(createdList)
+            _selectedFlightId.value = createdList.first().id
             postBanner(
-                if (rows.size == 1) "Imported 1 flight from CSV"
-                else "Imported ${rows.size} flights from CSV"
+                if (createdList.size == 1) "Imported 1 flight from CSV"
+                else "Imported ${createdList.size} flights from CSV"
             )
         }
     }
 
-    /** Parses shared or pasted confirmation email text 100% on-device into ticket review mode. */
+    /** Keyless Layer 2 fallback enrichment for Calendar flights missing origin/destination codes. */
+    suspend fun enrichCalendarFlights(items: List<CalendarDetectedFlight>): List<CalendarDetectedFlight> {
+        if (items.none { it.needsRouteEnrichment }) return items
+        return CalendarFlightScanner.enrichMissingRoutes(items)
+    }
+
+    /** Exports all saved flights to a user-selected document URI via RFC-4180 CSV on Dispatchers.IO. */
+    fun exportAllFlightsToUri(uri: Uri) {
+        val snapshot = flights.value
+        if (snapshot.isEmpty()) {
+            postBanner("No flights to export.")
+            return
+        }
+        viewModelScope.launch {
+            FlightCsvExporter.writeToUri(app, uri, snapshot)
+                .onSuccess { count ->
+                    postBanner(
+                        if (count == 1) "Exported 1 flight to .CSV"
+                        else "Exported $count flights to .CSV"
+                    )
+                }
+                .onFailure { err ->
+                    postBanner(err.message ?: "Failed to export .CSV backup.")
+                }
+        }
+    }
+
+    /** Writes all flights to a temp CSV in cacheDir/exports/ for FileProvider sharing. */
+    suspend fun createCsvBackupShareFile(): Result<File> {
+        val snapshot = flights.value
+        if (snapshot.isEmpty()) return Result.failure(IllegalStateException("No flights to share."))
+        return FlightCsvExporter.writeTempShareCsv(app, snapshot, FlightCsvExporter.defaultFileName(snapshot))
+    }
+
+    /** Writes a single flight to a temp CSV in cacheDir/exports/ for FileProvider sharing. */
+    suspend fun createSingleFlightShareCsv(flight: Flight): Result<File> {
+        return FlightCsvExporter.writeTempShareCsv(
+            context = app,
+            flights = listOf(flight),
+            fileName = FlightCsvExporter.defaultFileName(listOf(flight))
+        )
+    }
+
+    /** Decodes a `skypulse://import?v=1&d=...` URI and opens the Import Shared Flight preview sheet. */
+    fun inspectSharedDeepLink(uriString: String): Boolean {
+        val payload = FlightShareCodec.decodeUri(uriString) ?: return false
+        _pendingSharedFlight.value = payload
+        return true
+    }
+
+    /**
+     * Checks shared/pasted plain text for a `skypulse://import?...` link first; if present, opens
+     * the Import Shared Flight preview sheet. Returns true when a shared link was handled.
+     */
+    fun inspectSharedLinkInText(rawText: String): Boolean {
+        val payload = FlightShareCodec.extractFromText(rawText) ?: return false
+        _pendingSharedFlight.value = payload
+        return true
+    }
+
+    /** Reads a shared CSV stream URI off the main thread and opens preview (single) or batch import (multi). */
+    fun inspectSharedCsvUri(uri: Uri) {
+        viewModelScope.launch {
+            app.awaitReady()
+            val csvText = withContext(Dispatchers.IO) {
+                runCatching {
+                    app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                }.getOrDefault("")
+            }
+            if (csvText.isBlank()) {
+                postBanner("Shared CSV file was empty.")
+                return@launch
+            }
+            handleSharedCsvText(csvText)
+        }
+    }
+
+    /** Handles raw CSV text shared directly via ACTION_SEND. */
+    fun handleSharedCsvText(csvText: String): Boolean {
+        val rows = FlightCsvImporter.parseCsv(csvText)
+        if (rows.isEmpty()) return false
+        if (rows.size == 1) {
+            val row = rows.first()
+            val created = FlightFactory.create(
+                flightNumber = row.flightNumber,
+                origin = row.origin,
+                destination = row.destination,
+                date = row.date,
+                departureLocal = row.departureLocal,
+                arrivalLocal = row.arrivalLocal,
+                terminal = row.terminal,
+                gate = row.gate,
+                seat = row.seat,
+                bookingRef = row.bookingRef,
+                passengerName = "",
+                sourceNote = "Shared CSV",
+                aircraftType = row.aircraftType
+            )
+            _pendingSharedFlight.value = FlightShareCodec.toPayload(created, includePrivate = true)
+        } else {
+            importCsvFlights(rows)
+        }
+        return true
+    }
+
+    /** Confirms importing a decoded shared flight payload from the preview sheet. */
+    fun confirmImportSharedFlight(payload: SharedFlightPayload) {
+        viewModelScope.launch {
+            app.awaitReady()
+            val flight = payload.toFlight(sourceNote = "Shared Link")
+            if (flight == null) {
+                postBanner("Could not import shared flight — unknown airport code.")
+                _pendingSharedFlight.value = null
+                return@launch
+            }
+            repository.addFlight(flight)
+            _selectedFlightId.value = flight.id
+            _pendingSharedFlight.value = null
+            postBanner("Added ${flight.flightNumber} (${flight.origin.iata} → ${flight.destination.iata})")
+        }
+    }
+
+    /**
+     * Parses pasted text in Import & Sync: checks `skypulse://import?...` share links FIRST,
+     * otherwise falls back to 100% on-device booking confirmation email extraction.
+     */
     fun parseBookingEmailText(rawText: String): Boolean {
         val trimmed = rawText.trim()
         if (trimmed.isBlank()) {
-            _ticketError.value = "Paste booking confirmation email text first."
+            _ticketError.value = "Paste booking confirmation text or a skypulse://import link first."
             return false
+        }
+        val shared = FlightShareCodec.extractFromText(trimmed)
+        if (shared != null) {
+            _ticketError.value = null
+            _pendingSharedFlight.value = shared
+            return true
         }
         val parsed = TicketTextExtractor.extractFromOcrText(trimmed)
         if (parsed.flightNumber == null && (parsed.originIata == null || parsed.destinationIata == null)) {
-            _ticketError.value = "Could not detect a flight number or airport pair in that text."
+            _ticketError.value = "Could not detect a flight number, airport pair, or share link in that text."
             return false
         }
         _ticketError.value = null

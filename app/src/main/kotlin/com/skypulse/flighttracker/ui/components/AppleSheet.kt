@@ -2,7 +2,6 @@ package com.skypulse.flighttracker.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -43,7 +42,11 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import com.skypulse.flighttracker.config.AppConfig
+import com.skypulse.flighttracker.ui.theme.LocalReducedBlur
+import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
+import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -63,6 +66,8 @@ fun AppleSheetOverlay(
     onDismiss: () -> Unit,
     onOpenFractionChanged: (Float) -> Unit = {},
     heightFraction: Float = 0.92f,
+    hazeState: HazeState? = null,
+    reducedBlur: Boolean = LocalReducedBlur.current,
     content: @Composable ColumnScope.(requestClose: () -> Unit) -> Unit
 ) {
     var mounted by remember { mutableStateOf(visible) }
@@ -72,8 +77,8 @@ fun AppleSheetOverlay(
     val scope = rememberCoroutineScope()
 
     // Slightly slower, silkier Apple presentation curve at 120 Hz
-    val openSpring = remember { spring<Float>(dampingRatio = 0.90f, stiffness = 235f) }
-    val closeSpring = remember { spring<Float>(dampingRatio = 0.95f, stiffness = 340f) }
+    val openSpring = remember { SkyPulseMotion.sheetOpenSpring<Float>() }
+    val closeSpring = remember { SkyPulseMotion.sheetCloseSpring<Float>() }
 
     fun animateClose() {
         scope.launch {
@@ -139,7 +144,8 @@ fun AppleSheetOverlay(
 
             override suspend fun onPreFling(available: Velocity): Velocity {
                 if (offsetY.value > 0f) {
-                    val dismiss = offsetY.value > sheetHeightPx * 0.24f || available.y > 1100f
+                    val dismiss = offsetY.value > sheetHeightPx * AppConfig.SHEET_DISMISS_FRACTION ||
+                        available.y > AppConfig.SHEET_DISMISS_FLING_VELOCITY
                     if (dismiss) animateClose() else offsetY.animateTo(0f, openSpring)
                     return available
                 }
@@ -148,7 +154,8 @@ fun AppleSheetOverlay(
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 if (offsetY.value > 0f) {
-                    val dismiss = offsetY.value > sheetHeightPx * 0.24f || available.y > 1100f
+                    val dismiss = offsetY.value > sheetHeightPx * AppConfig.SHEET_DISMISS_FRACTION ||
+                        available.y > AppConfig.SHEET_DISMISS_FLING_VELOCITY
                     if (dismiss) animateClose() else offsetY.animateTo(0f, openSpring)
                 }
                 return Velocity.Zero
@@ -158,6 +165,13 @@ fun AppleSheetOverlay(
 
     val palette = SkyPulseTheme.colors
     val cornerRadii = LocalDisplayCornerRadii.current
+    val sheetShape = RoundedCornerShape(
+        topStart = cornerRadii.sheetTopCornerRadius,
+        topEnd = cornerRadii.sheetTopCornerRadius
+    )
+    val useBackdropBlur = hazeState != null && !reducedBlur
+    val hazeStyle = if (useBackdropBlur) rememberGlassHazeStyle() else null
+    val fallbackFill = rememberAdaptiveGlassFill(reducedBlur = reducedBlur)
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Dimmed backdrop scrim (tap anywhere above sheet to close)
@@ -174,13 +188,10 @@ fun AppleSheetOverlay(
 
         // Sheet container anchored at bottom with hardware-adaptive concentric top corners
         Surface(
-            color = palette.sheetBackground,
-            shape = RoundedCornerShape(
-                topStart = cornerRadii.sheetTopCornerRadius,
-                topEnd = cornerRadii.sheetTopCornerRadius
-            ),
+            color = if (hazeState != null) Color.Transparent else palette.sheetBackground,
+            shape = sheetShape,
             border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.85f)),
-            shadowElevation = 24.dp,
+            shadowElevation = if (hazeState != null) 0.dp else 24.dp,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .statusBarsPadding()
@@ -202,7 +213,25 @@ fun AppleSheetOverlay(
                 .nestedScroll(nestedScroll)
                 .imePadding()
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            val columnModifier = Modifier
+                .fillMaxSize()
+                .let { mod ->
+                    if (hazeState != null) {
+                        mod.adaptiveFrostedSurface(
+                            shape = sheetShape,
+                            fallbackFill = fallbackFill,
+                            hazeState = hazeState,
+                            hazeStyle = hazeStyle,
+                            reducedBlur = reducedBlur,
+                            blurOverlayColor = palette.sheetBackground.copy(
+                                alpha = if (palette.isDark) 0.80f else 0.86f
+                            )
+                        )
+                    } else {
+                        mod
+                    }
+                }
+            Column(modifier = columnModifier) {
                 // Dedicated Apple drag grabber pill (works anytime regardless of scroll position)
                 Box(
                     contentAlignment = Alignment.Center,
@@ -213,7 +242,8 @@ fun AppleSheetOverlay(
                             detectVerticalDragGestures(
                                 onDragEnd = {
                                     scope.launch {
-                                        val dismiss = offsetY.value > sheetHeightPx * 0.22f || dragVelocityHint > 28f
+                                        val dismiss = offsetY.value > sheetHeightPx * AppConfig.SHEET_HANDLE_DISMISS_FRACTION ||
+                                            dragVelocityHint > AppConfig.SHEET_HANDLE_DISMISS_DRAG
                                         if (dismiss) animateClose() else offsetY.animateTo(0f, openSpring)
                                     }
                                 },

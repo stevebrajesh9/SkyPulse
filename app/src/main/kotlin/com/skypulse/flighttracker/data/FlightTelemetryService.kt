@@ -1,5 +1,6 @@
 package com.skypulse.flighttracker.data
 
+import com.skypulse.flighttracker.config.AppConfig
 import com.skypulse.flighttracker.model.AircraftMetadata
 import com.skypulse.flighttracker.model.Airport
 import com.skypulse.flighttracker.model.AirportWeather
@@ -258,8 +259,8 @@ internal fun parseAdsbExchangeV2(body: String, providerName: String): AdsBPositi
 /** Layer 1 Primary: keyless `adsb.lol` ADS-B Exchange v2 feed (`/v2/callsign`, `/v2/hex`, `/v2/reg`). */
 class AdsbLolProvider(
     private val fetcher: HttpFetcher,
-    private val baseUrl: String = "https://api.adsb.lol",
-    private val defaultCooldownMs: Long = 15 * 60_000L
+    private val baseUrl: String = AppConfig.ADSB_LOL_BASE_URL,
+    private val defaultCooldownMs: Long = AppConfig.PROVIDER_DEFAULT_COOLDOWN_MS
 ) : LiveAdsBProvider {
     override val name: String = "ADSB.lol"
 
@@ -290,7 +291,7 @@ class AdsbLolProvider(
                 fetcher.execute(
                     url = url,
                     method = "GET",
-                    headers = mapOf("User-Agent" to SKYPULSE_USER_AGENT),
+                    headers = mapOf("User-Agent" to AppConfig.USER_AGENT),
                     jsonBody = null
                 )
             } catch (e: Exception) {
@@ -315,9 +316,9 @@ class AdsbLolProvider(
 /** Layer 1 Failover #1: keyless `adsb.fi` ADS-B Exchange v2 feed (throttled <= 1 req/s). */
 class AdsbFiProvider(
     private val fetcher: HttpFetcher,
-    private val baseUrl: String = "https://opendata.adsb.fi/api",
-    private val defaultCooldownMs: Long = 15 * 60_000L,
-    private val minIntervalMs: Long = 1_000L,
+    private val baseUrl: String = AppConfig.ADSB_FI_BASE_URL,
+    private val defaultCooldownMs: Long = AppConfig.PROVIDER_DEFAULT_COOLDOWN_MS,
+    private val minIntervalMs: Long = AppConfig.ADSB_FI_MIN_INTERVAL_MS,
     private val throttleWait: (Long) -> Unit = { Thread.sleep(it) },
     private val clockMs: () -> Long = { System.currentTimeMillis() }
 ) : LiveAdsBProvider {
@@ -359,7 +360,7 @@ class AdsbFiProvider(
             fetcher.execute(
                 url = url,
                 method = "GET",
-                headers = mapOf("User-Agent" to SKYPULSE_USER_AGENT),
+                headers = mapOf("User-Agent" to AppConfig.USER_AGENT),
                 jsonBody = null
             )
         } catch (e: Exception) {
@@ -385,8 +386,8 @@ class AdsbFiProvider(
 /** Layer 1 Secondary Failover #2: OpenSky Network anonymous `/api/states/all` bounding-box feed. */
 class OpenSkyAdsBProvider(
     private val fetcher: HttpFetcher,
-    private val baseUrl: String = "https://opensky-network.org/api/states/all",
-    private val defaultCooldownMs: Long = 3_600_000L
+    private val baseUrl: String = AppConfig.OPENSKY_STATES_URL,
+    private val defaultCooldownMs: Long = AppConfig.OPENSKY_DEFAULT_COOLDOWN_MS
 ) : LiveAdsBProvider {
     override val name: String = "OpenSky"
 
@@ -419,7 +420,7 @@ class OpenSkyAdsBProvider(
                 fetcher.execute(
                     url = url,
                     method = "GET",
-                    headers = mapOf("User-Agent" to SKYPULSE_USER_AGENT),
+                    headers = mapOf("User-Agent" to AppConfig.USER_AGENT),
                     jsonBody = null
                 )
             } catch (e: Exception) {
@@ -483,7 +484,7 @@ class OpenSkyAdsBProvider(
     private data class Box(val latMin: Double, val latMax: Double, val lonMin: Double, val lonMax: Double)
 
     private fun expectedPosition(flight: Flight, now: Long): Pair<Double, Double> {
-        val last = flight.live?.takeIf { now - it.atEpochMs < 2 * HOUR }
+        val last = flight.live?.takeIf { now - it.atEpochMs < AppConfig.LIVE_POSITION_STALE_MS }
         if (last != null) return last.lat to last.lon
         val frac = FlightClock.timeProgress(flight, now) / 100.0
         return AirportDirectory.interpolateGreatCircle(flight.origin, flight.destination, frac)
@@ -504,7 +505,6 @@ class OpenSkyAdsBProvider(
     }
 
     private companion object {
-        const val HOUR = 3_600_000L
         const val HALF_BOX_DEG = 12.0
     }
 }
@@ -514,8 +514,8 @@ class OpenSkyAdsBProvider(
 /** Layer 2 Primary: keyless `ADSBdb` route (`/v0/callsign/{callsign}`) and aircraft (`/v0/aircraft/{hex_or_reg}`). */
 class AdsbDbMetadataProvider(
     private val fetcher: HttpFetcher,
-    private val baseUrl: String = "https://api.adsbdb.com/v0",
-    private val defaultCooldownMs: Long = 15 * 60_000L
+    private val baseUrl: String = AppConfig.ADSBDB_BASE_URL,
+    private val defaultCooldownMs: Long = AppConfig.PROVIDER_DEFAULT_COOLDOWN_MS
 ) : MetadataProvider {
     override val name: String = "ADSBdb"
 
@@ -528,7 +528,7 @@ class AdsbDbMetadataProvider(
         if (isInCooldown(nowMs) || callsign.isBlank()) return null
         val url = "${baseUrl.trimEnd('/')}/callsign/${urlEncodeSegment(callsign)}"
         val resp = runCatching {
-            fetcher.execute(url, "GET", mapOf("User-Agent" to SKYPULSE_USER_AGENT), null)
+            fetcher.execute(url, "GET", mapOf("User-Agent" to AppConfig.USER_AGENT), null)
         }.getOrNull() ?: return null
 
         if (resp.code == 429) {
@@ -546,7 +546,7 @@ class AdsbDbMetadataProvider(
             ?: return null
         val url = "${baseUrl.trimEnd('/')}/aircraft/${urlEncodeSegment(lookupKey)}"
         val resp = runCatching {
-            fetcher.execute(url, "GET", mapOf("User-Agent" to SKYPULSE_USER_AGENT), null)
+            fetcher.execute(url, "GET", mapOf("User-Agent" to AppConfig.USER_AGENT), null)
         }.getOrNull() ?: return null
 
         if (resp.code == 429) {
@@ -624,8 +624,8 @@ class AdsbDbMetadataProvider(
 /** Layer 2 Fallback #1 (Route): keyless `adsb.lol` Routeset (`POST https://api.adsb.lol/api/0/routeset`). */
 class AdsbLolRoutesetProvider(
     private val fetcher: HttpFetcher,
-    private val baseUrl: String = "https://api.adsb.lol/api/0/routeset",
-    private val defaultCooldownMs: Long = 15 * 60_000L
+    private val baseUrl: String = AppConfig.ADSB_LOL_ROUTESET_URL,
+    private val defaultCooldownMs: Long = AppConfig.PROVIDER_DEFAULT_COOLDOWN_MS
 ) : MetadataProvider {
     override val name: String = "ADSB.lol Routeset"
 
@@ -643,7 +643,7 @@ class AdsbLolRoutesetProvider(
                 url = baseUrl,
                 method = "POST",
                 headers = mapOf(
-                    "User-Agent" to SKYPULSE_USER_AGENT,
+                    "User-Agent" to AppConfig.USER_AGENT,
                     "Content-Type" to "application/json"
                 ),
                 jsonBody = payload
@@ -729,8 +729,8 @@ class AdsbLolRoutesetProvider(
 /** Layer 2 Fallback #2: keyless `HexDB.io` route (`/api/v1/route/icao/{callsign}`) & aircraft (`/api/v1/aircraft/icao/{icao24}`). */
 class HexDbMetadataProvider(
     private val fetcher: HttpFetcher,
-    private val baseUrl: String = "https://hexdb.io/api/v1",
-    private val defaultCooldownMs: Long = 15 * 60_000L
+    private val baseUrl: String = AppConfig.HEXDB_BASE_URL,
+    private val defaultCooldownMs: Long = AppConfig.PROVIDER_DEFAULT_COOLDOWN_MS
 ) : MetadataProvider {
     override val name: String = "HexDB.io"
 
@@ -743,7 +743,7 @@ class HexDbMetadataProvider(
         if (isInCooldown(nowMs) || callsign.isBlank()) return null
         val url = "${baseUrl.trimEnd('/')}/route/icao/${urlEncodeSegment(callsign)}"
         val resp = runCatching {
-            fetcher.execute(url, "GET", mapOf("User-Agent" to SKYPULSE_USER_AGENT), null)
+            fetcher.execute(url, "GET", mapOf("User-Agent" to AppConfig.USER_AGENT), null)
         }.getOrNull() ?: return null
 
         if (resp.code == 429) {
@@ -759,7 +759,7 @@ class HexDbMetadataProvider(
         val hex = icao24Hex?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() } ?: return null
         val url = "${baseUrl.trimEnd('/')}/aircraft/icao/${urlEncodeSegment(hex)}"
         val resp = runCatching {
-            fetcher.execute(url, "GET", mapOf("User-Agent" to SKYPULSE_USER_AGENT), null)
+            fetcher.execute(url, "GET", mapOf("User-Agent" to AppConfig.USER_AGENT), null)
         }.getOrNull() ?: return null
 
         if (resp.code == 429) {
@@ -825,13 +825,13 @@ class HexDbMetadataProvider(
 
 /**
  * Layer 3: Keyless worldwide METAR weather via NOAA/FAA `AviationWeather.gov`.
- * Uses custom `User-Agent: SkyPulse/4.2.0 (Android)` and a ~25-minute in-memory cache.
+ * Uses custom `User-Agent` from [AppConfig.USER_AGENT] and a ~25-minute in-memory cache.
  */
 class AviationWeatherProvider(
     private val fetcher: HttpFetcher,
-    private val baseUrl: String = "https://aviationweather.gov/api/data/metar",
+    private val baseUrl: String = AppConfig.AVIATION_WEATHER_METAR_URL,
     private val cacheTtlMs: Long = DEFAULT_CACHE_TTL_MS,
-    private val defaultCooldownMs: Long = 15 * 60_000L
+    private val defaultCooldownMs: Long = AppConfig.PROVIDER_DEFAULT_COOLDOWN_MS
 ) : WeatherProvider {
     override val name: String = "AviationWeather.gov"
 
@@ -882,7 +882,7 @@ class AviationWeatherProvider(
             fetcher.execute(
                 url = url,
                 method = "GET",
-                headers = mapOf("User-Agent" to SKYPULSE_USER_AGENT),
+                headers = mapOf("User-Agent" to AppConfig.USER_AGENT),
                 jsonBody = null
             )
         }.getOrNull() ?: return result
@@ -904,7 +904,7 @@ class AviationWeatherProvider(
     }
 
     companion object {
-        const val DEFAULT_CACHE_TTL_MS = 25 * 60_000L
+        const val DEFAULT_CACHE_TTL_MS = AppConfig.WEATHER_CACHE_TTL_MS
 
         internal fun parseMetarJson(
             body: String,
@@ -999,8 +999,6 @@ class AviationWeatherProvider(
 
 // ------------------------------------------------------------------ Unified Telemetry Orchestrator
 
-internal const val SKYPULSE_USER_AGENT = "SkyPulse/4.2.0 (Android)"
-
 /**
  * Multi-layer $0 aviation telemetry & metadata orchestrator:
  *  - Layer 1 (Keyless Live ADS-B): `adsb.lol` → `adsb.fi` (<=1 req/s) → `OpenSky Network`
@@ -1010,16 +1008,16 @@ internal const val SKYPULSE_USER_AGENT = "SkyPulse/4.2.0 (Android)"
  */
 class FlightTelemetryService(
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
-        .callTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(AppConfig.HTTP_CONNECT_TIMEOUT_SEC, TimeUnit.SECONDS)
+        .readTimeout(AppConfig.HTTP_READ_TIMEOUT_SEC, TimeUnit.SECONDS)
+        .callTimeout(AppConfig.HTTP_CALL_TIMEOUT_SEC, TimeUnit.SECONDS)
         .build(),
     private val nowMs: () -> Long = { System.currentTimeMillis() },
-    private val openSkyBase: String = "https://opensky-network.org/api/states/all",
-    private val airLabsFlightBase: String = "https://airlabs.co/api/v9/flight",
-    private val airLabsRoutesBase: String = "https://airlabs.co/api/v9/routes",
-    private val airLabsSchedulesBase: String = "https://airlabs.co/api/v9/schedules",
-    private val airLabsPingBase: String = "https://airlabs.co/api/v9/ping",
+    private val openSkyBase: String = AppConfig.OPENSKY_STATES_URL,
+    private val airLabsFlightBase: String = AppConfig.AIRLABS_FLIGHT_URL,
+    private val airLabsRoutesBase: String = AppConfig.AIRLABS_ROUTES_URL,
+    private val airLabsSchedulesBase: String = AppConfig.AIRLABS_SCHEDULES_URL,
+    private val airLabsPingBase: String = AppConfig.AIRLABS_PING_URL,
     private val onAirLabsCall: ((AirLabsQuotaSnapshot) -> Unit)? = null,
     private val httpFetcher: HttpFetcher = OkHttpFetcher(client),
     private val adsbProviders: List<LiveAdsBProvider> = listOf(
@@ -1044,7 +1042,9 @@ class FlightTelemetryService(
     fun isInTrackingWindow(flight: Flight, now: Long = nowMs()): Boolean {
         val dep = FlightClock.effectiveDeparture(flight)
         val arr = FlightClock.effectiveArrival(flight)
-        return !flight.cancelled && now >= dep - 3 * HOUR && now <= arr + 1 * HOUR
+        return !flight.cancelled &&
+            now >= dep - AppConfig.TRACKING_WINDOW_BEFORE_DEP_MS &&
+            now <= arr + AppConfig.TRACKING_WINDOW_AFTER_ARR_MS
     }
 
     /**
@@ -1258,7 +1258,7 @@ class FlightTelemetryService(
                     .build()
                 val request = Request.Builder()
                     .url(url)
-                    .header("User-Agent", SKYPULSE_USER_AGENT)
+                    .header("User-Agent", AppConfig.USER_AGENT)
                     .build()
                 client.newCall(request).execute().use { resp ->
                     if (resp.code == 429) {
@@ -1372,7 +1372,7 @@ class FlightTelemetryService(
 
     private fun fetchAirLabsObject(base: String, params: Map<String, String>, secret: String): JsonObject? {
         val url = base.toHttpUrl().newBuilder().apply { params.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
-        val request = Request.Builder().url(url).header("User-Agent", SKYPULSE_USER_AGENT).build()
+        val request = Request.Builder().url(url).header("User-Agent", AppConfig.USER_AGENT).build()
         client.newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) {
                 onAirLabsCall?.invoke(AirLabsQuotaSnapshot())
@@ -1390,7 +1390,7 @@ class FlightTelemetryService(
 
     private fun fetchAirLabsArray(base: String, params: Map<String, String>, secret: String): JsonArray {
         val url = base.toHttpUrl().newBuilder().apply { params.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
-        val request = Request.Builder().url(url).header("User-Agent", SKYPULSE_USER_AGENT).build()
+        val request = Request.Builder().url(url).header("User-Agent", AppConfig.USER_AGENT).build()
         client.newCall(request).execute().use { resp ->
             if (resp.code == 429) {
                 onAirLabsCall?.invoke(AirLabsQuotaSnapshot())
@@ -1483,10 +1483,10 @@ class FlightTelemetryService(
             .addQueryParameter("flight_iata", iataNum)
             .addQueryParameter("api_key", apiKey)
             .build()
-        val request = Request.Builder().url(url).header("User-Agent", SKYPULSE_USER_AGENT).build()
+        val request = Request.Builder().url(url).header("User-Agent", AppConfig.USER_AGENT).build()
         client.newCall(request).execute().use { resp ->
             if (resp.code == 429) {
-                airLabsBlockedUntil = now + HOUR
+                airLabsBlockedUntil = now + AppConfig.AIRLABS_RATE_LIMIT_COOLDOWN_MS
                 onAirLabsCall?.invoke(AirLabsQuotaSnapshot())
                 return LiveTelemetrySyncResult(flight, "Monthly flight feed limit reached; using fallback radar.", false)
             }
@@ -1500,7 +1500,9 @@ class FlightTelemetryService(
             (root["error"] as? JsonObject)?.let { err ->
                 val code = err.strOrNull("code").orEmpty()
                 val msg = err.strOrNull("message") ?: "unknown error"
-                if (code.contains("quota", true) || code.contains("limit", true)) airLabsBlockedUntil = now + 6 * HOUR
+                if (code.contains("quota", true) || code.contains("limit", true)) {
+                    airLabsBlockedUntil = now + AppConfig.AIRLABS_QUOTA_COOLDOWN_MS
+                }
                 return LiveTelemetrySyncResult(flight, "Feed: ${redact(msg, apiKey)}", false)
             }
 

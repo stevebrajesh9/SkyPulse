@@ -1,4 +1,4 @@
-# Google Play Console Release Checklist — SkyPulse v4.2.0
+# Google Play Console Release Checklist — SkyPulse v4.3.0
 
 Use this copy-paste guide when creating and submitting **SkyPulse** (`com.skypulse.flighttracker`) on Google Play Console.
 
@@ -9,11 +9,12 @@ Use this copy-paste guide when creating and submitting **SkyPulse** (`com.skypul
 ## 1. Upload Bundle & Signing
 
 - **Artifact to upload:** `app/build/outputs/bundle/playRelease/app-play-release.aab`
-- **Version:** `versionName = "4.2.0"`, `versionCode = 15`
+- **Version:** `versionName = "4.3.0"`, `versionCode = 18`
+- **License:** **Source-Available (PolyForm Noncommercial 1.0.0)** (`https://polyformproject.org/licenses/noncommercial/1.0.0`)
 - **Target SDK:** `36` (Android 16) · **Min SDK:** `34` (Android 14) · **ABI:** `arm64-v8a` only · **16 KB page-size aligned:** Yes
 - **Upload Keystore:** `skypulse-upload.jks` (gitignored, alias: `skypulse-upload`, RSA-4096 PKCS12, valid 10,000 days)
 - **Credentials file:** `keystore.properties` (gitignored — **back up both `skypulse-upload.jks` and `keystore.properties` securely offline; never commit them**)
-- **Play App Signing:** Opt in to **Google Play App Signing** on first upload (Google manages the final distribution key; your local `.jks` becomes the upload key).
+- **Play App Signing:** Opt in to **Google Play App Signing** on first upload (Google manages the final distribution key; your local `.jks` becomes the upload key). *(Note: v3 proof-of-rotation signing lineage, `minSdk = 34`, applies strictly to the direct `github` release APK — `playRelease` is untouched.)*
 
 ---
 
@@ -32,13 +33,13 @@ SkyPulse is a free, privacy-first, client-only flight tracker for Android 14+ ph
 Track live flights on crisp vector maps with zero ads, zero tracking, zero developer servers, and no account required.
 
 KEY FEATURES
-• Keyless Live ADS-B Radar: Real-time airborne position, altitude, speed, heading, and live ETA powered by open ADS-B feeds (adsb.lol, adsb.fi, OpenSky Network) with automatic failover.
+• Keyless Live ADS-B Radar: Real-time airborne position, altitude, speed, heading, and live ETA powered by public keyless ADS-B feeds (adsb.lol, adsb.fi, OpenSky Network) with automatic failover.
 • Route & Aircraft Enrichment: Automatic aircraft type, manufacturer, registration, and route lookup via ADSBdb and HexDB.io.
 • Live Airport Weather: Origin and destination METAR weather badges from NOAA / FAA AviationWeather.gov (°C/°F & metric/imperial support).
-• Full-Screen Vector Maps: Hardware-accelerated Dark & Light vector maps (OpenStreetMap, CARTO, OpenFreeMap) with great-circle routes and frosted glass controls.
-• Offline Boarding Pass & Trip Import: Scan boarding pass barcodes (IATA BCBP), PDFs, and photos 100% on-device using Google ML Kit, import CSV trip logs, share booking emails directly to SkyPulse, or scan calendar events opt-in.
-• Live Updates & Home Screen Widget: Persistent live flight progress notifications (including Android 16+ ProgressStyle Live Updates) and a Jetpack Glance home screen widget.
-• Flight Passport: Completed-trip statistics, distance flown, countries visited, and route history stored strictly on your device.
+• Full-Screen Vector Maps: Hardware-accelerated Dark & Light vector maps (OpenStreetMap, CARTO, OpenFreeMap) with great-circle routes, adaptive frosted glass controls, and a pull-down Flight Banner gesture to jump straight to the Map.
+• Offline Boarding Pass, Multi-Leg PDF & Trip Import: Scan multi-page e-ticket PDFs, photos, and multi-leg boarding pass barcodes (IATA BCBP) 100% on-device with Google ML Kit, use typo-tolerant offline search, import or export universal .CSV trip logs, share booking emails or calendar events opt-in, and share flights directly with zero servers via skypulse://import links.
+• Live Updates & 4-Size Home Screen Widget Suite: Persistent phase-aware live flight progress notifications (Android 16+ ProgressStyle with segments, milestones & chips) and four Jetpack Glance widget sizes (2×1 pill, 2×2 squircle, 4×2 medium, 4×3 banner) with Glass (Transparent) default plus Black / White / System themes.
+• Flight Passport: Completed-trip statistics, distance flown, countries visited, route history, and long-press zero-server flight sharing stored strictly on your device.
 • Optional AirLabs Integration: Optionally connect your own free AirLabs API key (encrypted with Android Keystore AES-256-GCM) for flight schedule search, terminal/gate info, and delay updates.
 
 PRIVACY & PERMISSIONS
@@ -78,8 +79,9 @@ All generated locally and verified:
 
 ### Data Safety Form
 - **Does your app collect or share any of the required user data types?** **No**
-  - All flight records, PNRs, seat numbers, scanned boarding passes/PDFs/images, and calendar events are processed **strictly on-device** and never transmitted to the developer or third-party trackers.
-  - Outbound HTTPS requests send only public aviation identifiers (ICAO callsigns, aircraft hex/registration, airport ICAO codes, map tile coordinates).
+  - All flight records, PNRs, seat numbers, scanned boarding passes/PDFs/images, CSV exports, and calendar events are processed **strictly on-device** and never transmitted to the developer or third-party trackers.
+  - Zero-server Passport flight sharing encodes flights locally into `skypulse://import` links (stripping seat & PNR by default) or temporary single-flight `.CSV` files shared directly via Android's share sheet.
+  - Outbound HTTPS requests send only public aviation identifiers (ICAO callsigns, flight numbers, aircraft hex/registration, airport ICAO codes, map tile coordinates).
   - If a user opts in to connect their own AirLabs API key, requests go directly from the device to `airlabs.co` using their key (encrypted at rest in Android Keystore).
 - **Is data encrypted in transit?** Yes (HTTPS-only enforced via `network_security_config.xml`).
 - **Do you provide a way for users to request data deletion?** Users can delete all flights/settings anytime in-app or by clearing app storage / uninstalling; no developer server stores any copy.
@@ -98,4 +100,4 @@ SkyPulse uses a specialUse foreground service (LiveFlightService) to display a c
 ## 5. Rollout Note
 
 - **Personal Google Play developer accounts created after Nov 2023:** Run a **Closed Testing** track with at least **12 testers opted in continuously for 14 days** before applying for Production access.
-- **License / API reminder:** Because SkyPulse is released as a **free, non-commercial app**, keep it free/ad-free to stay aligned with `adsb.fi` and `OpenSky Network` personal/non-commercial data terms.
+- **License / API reminder:** SkyPulse is **Source-Available (PolyForm Noncommercial 1.0.0)** and distributed as a **free, non-commercial app**. Keep it free/ad-free to stay aligned with `adsb.fi` and `OpenSky Network` personal/non-commercial data terms.

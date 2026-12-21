@@ -38,9 +38,29 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+                <data android:mimeType="text/csv" />
+                <data android:mimeType="text/comma-separated-values" />
                 <data android:mimeType="message/rfc822" />
                 <data android:mimeType="application/pdf" />
                 <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="skypulse"
+                    android:host="import" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".ui.widget.SkyPulseWidgetConfigActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.SkyPulse">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
 
@@ -72,9 +92,45 @@
         </provider>
 
         <receiver
+            android:name=".ui.widget.SkyPulseWidget2x1Receiver"
+            android:exported="true"
+            android:label="@string/widget_label_2x1">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/skypulse_widget_2x1_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ui.widget.SkyPulseWidget2x2Receiver"
+            android:exported="true"
+            android:label="@string/widget_label_2x2">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/skypulse_widget_2x2_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ui.widget.SkyPulseWidget4x2Receiver"
+            android:exported="true"
+            android:label="@string/widget_label_4x2">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/skypulse_widget_4x2_info" />
+        </receiver>
+
+        <receiver
             android:name=".ui.widget.SkyPulseFlightWidgetReceiver"
             android:exported="true"
-            android:label="@string/app_name">
+            android:label="@string/widget_label_4x3">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

@@ -2,8 +2,9 @@ package com.skypulse.flighttracker.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,16 +57,18 @@ import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
 import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun PassportScreen(
     flights: List<Flight>,
     stats: PassportStats,
     useMetricUnits: Boolean,
     onSelectFlight: (String) -> Unit,
-    onDeleteFlight: (String) -> Unit
+    onDeleteFlight: (String) -> Unit,
+    onShareFlight: (Flight) -> Unit = {}
 ) {
     val colors = SkyPulseTheme.colors
+    val haptic = LocalHapticFeedback.current
     var pendingDelete by remember { mutableStateOf<Flight?>(null) }
 
     val animatedDistanceKm by animateFloatAsState(
@@ -254,13 +259,28 @@ fun PassportScreen(
         }
 
         item {
-            Text(
-                text = "FLIGHT LOGBOOK (${flights.size})",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.1.sp,
-                color = colors.textSecondary
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "FLIGHT LOGBOOK (${flights.size})",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.1.sp,
+                    color = colors.textSecondary
+                )
+                if (flights.isNotEmpty()) {
+                    Text(
+                        text = "HOLD TO SHARE",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp,
+                        color = colors.textMuted
+                    )
+                }
+            }
         }
 
         items(flights, key = { it.id }) { flight ->
@@ -280,9 +300,17 @@ fun PassportScreen(
                     )
                     .fillMaxWidth()
                     .bouncyPress(rowInteraction, pressedScale = 0.98f)
-                    .clickable(interactionSource = rowInteraction, indication = null) {
-                        onSelectFlight(flight.id)
-                    }
+                    .combinedClickable(
+                        interactionSource = rowInteraction,
+                        indication = null,
+                        onClickLabel = "Open flight",
+                        onLongClickLabel = "Share flight",
+                        onClick = { onSelectFlight(flight.id) },
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onShareFlight(flight)
+                        }
+                    )
             ) {
                 Row(
                     modifier = Modifier

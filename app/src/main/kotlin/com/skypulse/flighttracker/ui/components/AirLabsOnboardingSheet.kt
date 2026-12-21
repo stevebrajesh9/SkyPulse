@@ -80,9 +80,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -222,9 +221,11 @@ fun AirLabsOnboardingSheet(
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var detectedClipboardKey by remember { mutableStateOf<String?>(null) }
-    val lifecycleOwner = LocalLifecycleOwner.current
+    val windowInfo = LocalWindowInfo.current
+    val view = LocalView.current
 
     fun scanClipboardForKey() {
+        if (!windowInfo.isWindowFocused || !view.hasWindowFocus()) return
         val clipText = runCatching {
             val cm = context.getSystemService(ClipboardManager::class.java)
             cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
@@ -254,7 +255,7 @@ fun AirLabsOnboardingSheet(
         }
     }
 
-    // Clear sensitive ephemeral state when sheet opens fresh and scan clipboard for a copied key
+    // Clear sensitive ephemeral state when sheet opens fresh
     LaunchedEffect(visible) {
         if (visible) {
             stepName = AuthStep.FORM.name
@@ -266,22 +267,16 @@ fun AirLabsOnboardingSheet(
             pendingLoadUrl = null
             showManualSection = false
             pendingAutoFillJs = null
-            scanClipboardForKey()
         } else {
             detectedClipboardKey = null
         }
     }
 
-    // Re-check clipboard when returning from external browser or email app
-    DisposableEffect(lifecycleOwner, visible) {
-        if (!visible) return@DisposableEffect onDispose {}
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && stepName != AuthStep.SUCCESS.name) {
-                scanClipboardForKey()
-            }
+    // Read clipboard strictly once the window actually holds focus (prevents ClipboardService denials on resume)
+    LaunchedEffect(visible, windowInfo.isWindowFocused, stepName) {
+        if (visible && windowInfo.isWindowFocused && stepName != AuthStep.SUCCESS.name) {
+            scanClipboardForKey()
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     fun handleCapturedKey(rawKey: String) {

@@ -78,12 +78,15 @@ class LiveFlightService : Service() {
             return START_NOT_STICKY
         }
 
-        val flightId = intent?.getStringExtra(EXTRA_FLIGHT_ID)
+        val flightId = intent?.getStringExtra(EXTRA_FLIGHT_ID) ?: _session.value?.flightId
+        val isRefresh = intent?.action == ACTION_REFRESH
         val simulate = intent?.action == ACTION_START_SIMULATION
 
         val known = flightId?.let { id -> app.repository.flights.value.firstOrNull { it.id == id } }
-        val first = if (known != null) {
-            LiveFlightNotificationManager.buildLiveNotification(this, FlightClock.resolve(known, System.currentTimeMillis()))
+        val resolvedKnown = known?.let { FlightClock.resolve(it, System.currentTimeMillis()) }
+        val useMetric = app.repository.settings.value.useMetricUnits
+        val first = if (resolvedKnown != null) {
+            LiveFlightNotificationManager.buildLiveNotification(this, resolvedKnown, useMetricUnits = useMetric)
         } else {
             LiveFlightNotificationManager.buildPlaceholder(this)
         }
@@ -93,20 +96,58 @@ class LiveFlightService : Service() {
             stopTracking()
             return START_NOT_STICKY
         }
-        begin(flightId, simulate)
+        if (isRefresh) {
+            triggerImmediateRefresh(flightId)
+            if (job?.isActive != true) {
+                begin(flightId, simulate = false, initialSignature = resolvedKnown?.let {
+                    LiveFlightNotificationManager.signature(it, useMetricUnits = useMetric)
+                })
+            }
+            return START_REDELIVER_INTENT
+        }
+        begin(
+            flightId = flightId,
+            simulate = simulate,
+            initialSignature = resolvedKnown?.let { LiveFlightNotificationManager.signature(it, useMetricUnits = useMetric) }
+        )
         return START_REDELIVER_INTENT
+    }
+
+    private fun triggerImmediateRefresh(flightId: String) {
+        scope.launch {
+            try {
+                app.awaitReady()
+                val repo = app.repository
+                val raw = repo.flights.value.firstOrNull { it.id == flightId } ?: return@launch
+                val settings = repo.settings.value
+                val resolved = FlightClock.resolve(raw, System.currentTimeMillis())
+                val isAirborne = resolved.status == FlightStatus.IN_FLIGHT || resolved.status == FlightStatus.APPROACH
+                val result = if (isAirborne || settings.apiKey.isBlank()) {
+                    app.telemetry.syncAirbornePositionFree(raw)
+                } else {
+                    app.telemetry.syncFlight(raw, settings)
+                }
+                if (result.liveMatchFound) {
+                    repo.updateFlight(result.updatedFlight)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep existing notification state on transient refresh errors.
+            }
+        }
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         stopTracking()
     }
 
-    private fun begin(flightId: String, simulate: Boolean) {
+    private fun begin(flightId: String, simulate: Boolean, initialSignature: String?) {
         job?.cancel()
         job = scope.launch {
             try {
                 app.awaitReady()
-                if (simulate) runSimulation(flightId) else runPinned(flightId)
+                if (simulate) runSimulation(flightId, initialSignature) else runPinned(flightId, initialSignature)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -115,7 +156,7 @@ class LiveFlightService : Service() {
         }
     }
 
-    private suspend fun runPinned(flightId: String) {
+    private suspend fun runPinned(flightId: String, initialSignature: String?) {
         val repo = app.repository
         _session.value = LiveSession(flightId, simulating = false, simProgress = null)
 
@@ -125,7 +166,7 @@ class LiveFlightService : Service() {
                 delay(TICK_MS)
             }
         }
-        var lastSignature = ""
+        var lastSignature: String? = initialSignature
         var lastAirLabsSync = 0L
         var lastFreeRadarSync = 0L
         var postLandingAirLabsChecked = false
@@ -136,11 +177,12 @@ class LiveFlightService : Service() {
                     stopTracking()
                     return@collect
                 }
+                val settings = repo.settings.value
                 val resolved = FlightClock.resolve(raw, now)
-                val sig = LiveFlightNotificationManager.signature(resolved)
-                if (sig != lastSignature) {
+                val sig = LiveFlightNotificationManager.signature(resolved, useMetricUnits = settings.useMetricUnits)
+                if (LiveFlightNotificationManager.shouldNotify(lastSignature, sig)) {
                     lastSignature = sig
-                    LiveFlightNotificationManager.post(this, resolved)
+                    LiveFlightNotificationManager.post(this, resolved, useMetricUnits = settings.useMetricUnits)
                 }
 
                 if (resolved.status == FlightStatus.LANDED && now > FlightClock.effectiveArrival(raw) + AUTO_STOP_AFTER_LANDING_MS) {
@@ -148,7 +190,6 @@ class LiveFlightService : Service() {
                     return@collect
                 }
 
-                val settings = repo.settings.value
                 val cadence = TelemetryPollPolicy.cadenceFor(raw, now)
                 if (settings.autoSyncLiveNotification && cadence != null) {
                     val isAirborne = resolved.status == FlightStatus.IN_FLIGHT || resolved.status == FlightStatus.APPROACH
@@ -216,16 +257,23 @@ class LiveFlightService : Service() {
             }
     }
 
-    private suspend fun runSimulation(flightId: String) {
+    private suspend fun runSimulation(flightId: String, initialSignature: String?) {
         val repo = app.repository
         val start = repo.flights.value.firstOrNull { it.id == flightId } ?: run { stopTracking(); return }
         val startProgress = FlightClock.resolve(start, System.currentTimeMillis()).progressPercent
         var progress = if (startProgress in 1..94) startProgress else 8
+        var lastSignature: String? = initialSignature
 
         while (true) {
             val raw = repo.flights.value.firstOrNull { it.id == flightId } ?: run { stopTracking(); return }
+            val useMetric = repo.settings.value.useMetricUnits
             _session.value = LiveSession(flightId, simulating = true, simProgress = progress)
-            LiveFlightNotificationManager.post(this, FlightClock.resolve(raw, System.currentTimeMillis(), simProgress = progress))
+            val resolved = FlightClock.resolve(raw, System.currentTimeMillis(), simProgress = progress)
+            val sig = LiveFlightNotificationManager.signature(resolved, useMetricUnits = useMetric)
+            if (LiveFlightNotificationManager.shouldNotify(lastSignature, sig)) {
+                lastSignature = sig
+                LiveFlightNotificationManager.post(this, resolved, useMetricUnits = useMetric)
+            }
             if (progress >= 100) {
                 delay(8_000L)
                 stopTracking()
@@ -253,6 +301,7 @@ class LiveFlightService : Service() {
     companion object {
         const val ACTION_START_PINNED = "com.skypulse.flighttracker.ACTION_START_PINNED"
         const val ACTION_START_SIMULATION = "com.skypulse.flighttracker.ACTION_START_SIMULATION"
+        const val ACTION_REFRESH = "com.skypulse.flighttracker.ACTION_REFRESH"
         const val ACTION_STOP = "com.skypulse.flighttracker.ACTION_STOP"
         const val EXTRA_FLIGHT_ID = "extra_flight_id"
 

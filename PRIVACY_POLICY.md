@@ -1,7 +1,8 @@
 # SkyPulse Privacy Policy
 
-**Effective Date:** December 20, 2026  
-**Application:** SkyPulse (`com.skypulse.flighttracker`)  
+**Effective Date:** December 21, 2026  
+**Application:** SkyPulse (`com.skypulse.flighttracker`) — v4.3.0 (`versionCode 18`)  
+**License:** Source-Available ([PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0))  
 **Source Repository:** [https://github.com/stevebrajesh9/SkyPulse](https://github.com/stevebrajesh9/SkyPulse)  
 **Canonical Policy URL:** [https://github.com/stevebrajesh9/SkyPulse/blob/main/PRIVACY_POLICY.md](https://github.com/stevebrajesh9/SkyPulse/blob/main/PRIVACY_POLICY.md)
 
@@ -22,9 +23,10 @@ SkyPulse is a strictly **client-only, privacy-first** Android flight tracker.
 All personal flight records and import parsers run **100% locally on your device**:
 
 - **Flight Logbook Storage:** Your trips, booking references (PNRs), seat numbers, and notes are stored solely in private app storage (`skypulse_flights_v2.json`).
-- **On-Device Ticket & Boarding Pass Scanning (ML Kit):** Photos, PDFs, and boarding pass barcodes (IATA BCBP) are processed locally on-device using Google ML Kit's bundled text recognition and barcode scanning models. Ticket images and extracted passenger text are never uploaded to any server.
-- **Calendar Import (`READ_CALENDAR` — Opt-In):** If you explicitly grant calendar permission and trigger a calendar scan, SkyPulse reads flight-related calendar events locally on-device to suggest trips for import. Calendar data never leaves your device.
-- **CSV & Share Sheet (`ACTION_SEND`) Import:** Shared booking emails, text snippets, PDFs, images, and CSV files are parsed strictly on-device.
+- **On-Device Ticket & Boarding Pass Scanning (ML Kit):** Photos, multi-page PDFs, and boarding pass barcodes (including multi-leg IATA M-type BCBP) are processed locally on-device off the main thread using Google ML Kit's bundled text recognition and barcode scanning models. Ticket images and extracted passenger text are never uploaded to any server.
+- **Calendar Import (`READ_CALENDAR` — Opt-In):** If you explicitly grant calendar permission and trigger a calendar scan, SkyPulse reads flight-related calendar events locally on-device to suggest trips for import. Calendar event text, titles, and locations never leave your device. If an imported flight's route is still ambiguous, an optional keyless route lookup may query only the public flight number (never personal details).
+- **CSV Export & Import + Share Sheet (`ACTION_SEND` / `ACTION_VIEW`):** Shared booking emails, text snippets, PDFs, images, and `.CSV` files are parsed strictly on-device. Exporting your flight logbook via **Settings → Data, Backup & Sync → Export Flights (.CSV)** writes directly to the location you pick with Android's document picker.
+- **Zero-Server Passport Flight Sharing (`skypulse://import`):** Long-pressing a flight in **Passport** encodes a compact, self-contained `skypulse://import?v=1&d=...` link (or single-flight temporary `.CSV` inside private app cache shared via `FileProvider`). No server relays or stores shared flights, and sensitive fields (seat number and booking reference/PNR) are **stripped by default** unless you explicitly opt in.
 
 ---
 
@@ -55,7 +57,7 @@ All network traffic in SkyPulse is strictly **HTTPS-only** (`cleartextTrafficPer
 - **Interactive Vector Map Tiles:**
   - MapLibre Native loads vector map styles and tiles directly from OpenStreetMap-derived public tile endpoints (CARTO / OpenFreeMap).
 - **Optional App Updates (`github` Direct-Download Flavor Only):**
-  - The GitHub/Obtainium build checks `https://api.github.com/repos/stevebrajesh9/SkyPulse/releases/latest` for new release APKs. The Google Play build completely disables in-app update checks and removes `REQUEST_INSTALL_PACKAGES`.
+  - The GitHub/Obtainium build checks `https://api.github.com/repos/stevebrajesh9/SkyPulse/releases/latest` for new release APKs and verifies SHA-256 and signing-key compatibility (including Android v3 proof-of-rotation signing lineage, `minSdk = 34`) locally before launching the installer. The Google Play build completely disables in-app update checks and removes `REQUEST_INSTALL_PACKAGES` and `SCHEDULE_EXACT_ALARM`.
 
 ---
 
@@ -73,7 +75,7 @@ SkyPulse uses an explicit Android Auto Backup and Device-to-Device transfer allo
 - `INTERNET`: Required to fetch public aviation telemetry, airport weather, vector map tiles, and optional AirLabs schedules over HTTPS.
 - `POST_NOTIFICATIONS` & `POST_PROMOTED_NOTIFICATIONS`: Optional; used to display active flight progress notifications, Android Live Updates, and Samsung Now Bar pills.
 - `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE`: Used while actively tracking a live flight notification so progress updates stay accurate during long-haul flights.
-- `RECEIVE_BOOT_COMPLETED` & `SCHEDULE_EXACT_ALARM`: Optional; restores scheduled T-3h live tracking wakeups after a device reboot.
+- `RECEIVE_BOOT_COMPLETED` & `SCHEDULE_EXACT_ALARM`: Optional; restores scheduled T-3h live tracking wakeups after a device reboot (`SCHEDULE_EXACT_ALARM` is **removed** from Google Play builds).
 - `READ_CALENDAR`: Optional, runtime opt-in only; used strictly on-device when you trigger Calendar flight import.
 - `REQUEST_INSTALL_PACKAGES`: Included **only** in the direct GitHub / Obtainium distribution build for user-initiated APK updates; **removed** from Google Play builds.
 
@@ -103,7 +105,7 @@ Material updates to this privacy policy will be published at this URL alongside 
 
 ## 10. Contact
 
-For privacy questions, security disclosures, or data-handling inquiries, please open an issue or review the open-source code at:
+For privacy questions, security disclosures, or data-handling inquiries, please open an issue or review the **Source-Available (PolyForm Noncommercial 1.0.0)** code at:
 
 - **GitHub Repository:** [https://github.com/stevebrajesh9/SkyPulse](https://github.com/stevebrajesh9/SkyPulse)
 - **Issue Tracker:** [https://github.com/stevebrajesh9/SkyPulse/issues](https://github.com/stevebrajesh9/SkyPulse/issues)

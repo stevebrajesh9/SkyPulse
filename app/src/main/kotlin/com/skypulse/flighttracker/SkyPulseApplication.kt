@@ -1,7 +1,7 @@
 package com.skypulse.flighttracker
 
 import android.app.Application
-import androidx.glance.appwidget.updateAll
+import com.skypulse.flighttracker.config.AppConfig
 import com.skypulse.flighttracker.data.AdsbDbMetadataProvider
 import com.skypulse.flighttracker.data.AdsbFiProvider
 import com.skypulse.flighttracker.data.AdsbLolProvider
@@ -56,9 +56,9 @@ class SkyPulseApplication : Application() {
             seedDemoOnFirstLaunch = BuildConfig.DEBUG
         )
         val httpClient = OkHttpClient.Builder()
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(12, TimeUnit.SECONDS)
-            .callTimeout(20, TimeUnit.SECONDS)
+            .connectTimeout(AppConfig.HTTP_CONNECT_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .readTimeout(AppConfig.HTTP_READ_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .callTimeout(AppConfig.HTTP_CALL_TIMEOUT_SEC, TimeUnit.SECONDS)
             .build()
         val fetcher = OkHttpFetcher(httpClient)
         telemetry = FlightTelemetryService(
@@ -99,7 +99,7 @@ class SkyPulseApplication : Application() {
                         flights = flights,
                         enabled = settings.autoSyncLiveNotification
                     )
-                    runCatching { SkyPulseFlightWidget().updateAll(this@SkyPulseApplication) }
+                    runCatching { SkyPulseFlightWidget.updateAllWidgets(this@SkyPulseApplication) }
                 }
         }
     }

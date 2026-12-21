@@ -16,12 +16,12 @@ import kotlin.math.abs
  */
 object TicketTextExtractor {
 
-    private val aircraftFalsePositives = setOf(
+    internal val aircraftFalsePositives = setOf(
         "A319", "A320", "A321", "A330", "A340", "A350", "A380",
         "B737", "B738", "B739", "B747", "B757", "B767", "B777", "B787", "B788", "B789", "B77W"
     )
 
-    private val knownAirlinePrefixes = setOf(
+    internal val knownAirlinePrefixes = setOf(
         "SQ", "BA", "EK", "QR", "EY", "AI", "6E", "QP", "IX", "SG", "UK",
         "LH", "AF", "KL", "LX", "TK", "VS", "UA", "DL", "AA", "AC",
         "QF", "NZ", "NH", "JL", "KE", "OZ", "CX", "TR", "AK", "MH",
@@ -31,7 +31,7 @@ object TicketTextExtractor {
     )
 
     /** Common 3-letter English / aviation / currency / calendar tokens that collide with small IATA codes. */
-    private val iataStopwords = setOf(
+    internal val iataStopwords = setOf(
         "THE", "AND", "FOR", "ARE", "NOT", "YOU", "OUR", "ALL", "ONE", "TWO", "SIX", "TEN",
         "OUT", "WAY", "NEW", "OLD", "NOW", "DAY", "PER", "VIA", "END", "TOP", "OFF", "GET",
         "SET", "ADD", "RUN", "PAY", "BUY", "DUE", "SEE", "BIG", "LOW", "MAX", "MIN", "YES",
@@ -45,7 +45,7 @@ object TicketTextExtractor {
         "JAN", "FEB", "MAR", "APR", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"
     )
 
-    private val monthMap = mapOf(
+    internal val monthMap = mapOf(
         "JAN" to Month.JANUARY, "FEB" to Month.FEBRUARY, "MAR" to Month.MARCH,
         "APR" to Month.APRIL, "MAY" to Month.MAY, "JUN" to Month.JUNE,
         "JUL" to Month.JULY, "AUG" to Month.AUGUST, "SEP" to Month.SEPTEMBER,
@@ -183,7 +183,7 @@ object TicketTextExtractor {
         return fallback?.let { "${it.groupValues[1]} ${it.groupValues[2]}" }
     }
 
-    private fun isCandidateAirport(code: String): Boolean =
+    internal fun isCandidateAirport(code: String): Boolean =
         code !in iataStopwords && AirportDirectory.isKnownIata(code)
 
     private fun extractRoute(upper: String): Pair<String?, String?> {

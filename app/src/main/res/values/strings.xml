@@ -1,3 +1,11 @@
 <resources>
     <string name="app_name">SkyPulse</string>
+    <string name="widget_label_2x1">SkyPulse Flight (2×1)</string>
+    <string name="widget_label_2x2">SkyPulse Flight (2×2)</string>
+    <string name="widget_label_4x2">SkyPulse Flight (4×2)</string>
+    <string name="widget_label_4x3">SkyPulse Flight (4×3)</string>
+    <string name="widget_desc_2x1">Compact pill showing flight number, route, and countdown</string>
+    <string name="widget_desc_2x2">Compact squircle flight tracker with progress bar and gate</string>
+    <string name="widget_desc_4x2">Medium flight card with route progress, times, and gate</string>
+    <string name="widget_desc_4x3">Expanded flight banner with terminal, gate, seat, and aircraft</string>
 </resources>

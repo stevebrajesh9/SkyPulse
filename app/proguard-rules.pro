@@ -24,6 +24,8 @@
 -keep class com.skypulse.flighttracker.model.AppSettings { *; }
 -keep class com.skypulse.flighttracker.data.UpdateManifest { *; }
 -keep class com.skypulse.flighttracker.data.LegacyMigration$* { *; }
+-keep class com.skypulse.flighttracker.data.SharedFlightPayload { *; }
+-keep class com.skypulse.flighttracker.data.SharedFlightPayload$$serializer { *; }
 
 # ML Kit & Firebase component registrars (instantiated reflectively at startup)
 -keep class * implements com.google.firebase.components.ComponentRegistrar {

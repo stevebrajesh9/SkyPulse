@@ -2,14 +2,18 @@ import com.android.build.api.artifact.ArtifactTransformationRequest
 import com.android.build.api.artifact.SingleArtifact
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
-import org.gradle.api.provider.Property
+import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.provider.Property
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Properties
 
@@ -47,6 +51,127 @@ abstract class RenameReleaseApkTask : DefaultTask() {
   }
 }
 
+abstract class RotateSignGithubReleaseApkTask : DefaultTask() {
+  @get:InputDirectory
+  @get:PathSensitive(PathSensitivity.RELATIVE)
+  abstract val inputDir: DirectoryProperty
+
+  @get:OutputDirectory
+  abstract val outputDir: DirectoryProperty
+
+  @get:InputDirectory
+  @get:PathSensitive(PathSensitivity.NONE)
+  abstract val sdkDirectory: DirectoryProperty
+
+  @get:Input
+  abstract val rootProjectPath: Property<String>
+
+  @get:Optional
+  @get:InputFile
+  @get:PathSensitive(PathSensitivity.NONE)
+  abstract val lineageFile: RegularFileProperty
+
+  @get:Optional
+  @get:InputFile
+  @get:PathSensitive(PathSensitivity.NONE)
+  abstract val keystorePropertiesFile: RegularFileProperty
+
+  @get:Internal
+  abstract val transformationRequest: Property<ArtifactTransformationRequest<RotateSignGithubReleaseApkTask>>
+
+  @TaskAction
+  fun rotateAndSignApk() {
+    val dstDir = outputDir.get().asFile
+    val lineage = lineageFile.orNull?.asFile
+    val propsFile = keystorePropertiesFile.orNull?.asFile
+    val shouldRotate = lineage != null && lineage.isFile && propsFile != null && propsFile.isFile
+
+    transformationRequest.get().submit(this) { builtArtifact ->
+      val sourceApk = File(builtArtifact.outputFile)
+      val targetApk = File(dstDir, sourceApk.name)
+      targetApk.parentFile?.mkdirs()
+      sourceApk.copyTo(targetApk, overwrite = true)
+
+      if (!shouldRotate) {
+        logger.lifecycle("SkyPulse v3.1 rotation skipped (skypulse.lineage or keystore.properties not present).")
+        return@submit targetApk
+      }
+
+      val props = Properties().apply { propsFile!!.inputStream().use { load(it) } }
+      val storeFileProp = props.getProperty("storeFile")?.trim().orEmpty()
+      val keyAlias = props.getProperty("keyAlias")?.trim().orEmpty()
+      val storePass = props.getProperty("storePassword").orEmpty()
+      val keyPass = props.getProperty("keyPassword").orEmpty()
+      if (storeFileProp.isEmpty() || keyAlias.isEmpty() || storePass.isEmpty() || keyPass.isEmpty()) {
+        throw IllegalStateException("keystore.properties is missing required signing fields.")
+      }
+      val rawStoreFile = File(storeFileProp)
+      val keystoreFile = if (rawStoreFile.isAbsolute) rawStoreFile else File(rootProjectPath.get(), storeFileProp)
+      if (!keystoreFile.isFile) {
+        throw IllegalStateException("Release keystore not found at configured storeFile path.")
+      }
+
+      val buildToolsDir = File(sdkDirectory.get().asFile, "build-tools")
+      val isWindows = System.getProperty("os.name").orEmpty().lowercase().contains("win")
+      val apksignerName = if (isWindows) "apksigner.bat" else "apksigner"
+      val zipalignName = if (isWindows) "zipalign.exe" else "zipalign"
+      val latestBuildTools = buildToolsDir.listFiles()
+        ?.filter { it.isDirectory && File(it, apksignerName).isFile }
+        ?.maxByOrNull { dir ->
+          dir.name.split('.').mapNotNull { it.toIntOrNull() }
+            .let { parts -> parts.getOrElse(0) { 0 } * 1_000_000 + parts.getOrElse(1) { 0 } * 1_000 + parts.getOrElse(2) { 0 } }
+        }
+        ?: throw IllegalStateException("Could not find $apksignerName under ${buildToolsDir.absolutePath}")
+
+      val apksigner = File(latestBuildTools, apksignerName)
+      val signCmd = listOf(
+        apksigner.absolutePath,
+        "sign",
+        "--ks", keystoreFile.absolutePath,
+        "--ks-key-alias", keyAlias,
+        "--ks-pass", "env:SKYPULSE_KS_PASS",
+        "--key-pass", "env:SKYPULSE_KEY_PASS",
+        "--lineage", lineage!!.absolutePath,
+        "--min-sdk-version", "34",
+        "--v1-signing-enabled", "false",
+        "--v2-signing-enabled", "false",
+        "--v3-signing-enabled", "true",
+        "--v4-signing-enabled", "false",
+        targetApk.absolutePath
+      )
+      runTool(
+        cmd = signCmd,
+        env = mapOf("SKYPULSE_KS_PASS" to storePass, "SKYPULSE_KEY_PASS" to keyPass),
+        failureLabel = "apksigner v3.1 lineage sign"
+      )
+
+      val zipalign = File(latestBuildTools, zipalignName)
+      if (zipalign.isFile) {
+        runTool(
+          cmd = listOf(zipalign.absolutePath, "-c", "-P", "16", "4", targetApk.absolutePath),
+          env = emptyMap(),
+          failureLabel = "zipalign 16 KB page alignment check"
+        )
+      }
+      logger.lifecycle("Signed ${targetApk.name} with v3.1 key-rotation lineage via ${latestBuildTools.name}.")
+      targetApk
+    }
+  }
+
+  private fun runTool(cmd: List<String>, env: Map<String, String>, failureLabel: String) {
+    val pb = ProcessBuilder(cmd).redirectErrorStream(true)
+    val procEnv = pb.environment()
+    env.forEach { (k, v) -> procEnv[k] = v }
+    val proc = pb.start()
+    val out = ByteArrayOutputStream()
+    proc.inputStream.copyTo(out)
+    val exit = proc.waitFor()
+    if (exit != 0) {
+      throw IllegalStateException("$failureLabel failed (exit $exit): ${out.toString(Charsets.UTF_8).trim()}")
+    }
+  }
+}
+
 android {
   namespace = "com.skypulse.flighttracker"
   compileSdk = 36
@@ -78,8 +203,8 @@ android {
     // compileSdk/targetSdk stay at 36; Android 17 runs API-36 packages unchanged.
     minSdk = 34
     targetSdk = 36
-    versionCode = 17
-    versionName = "4.2.2"
+    versionCode = 18
+    versionName = "4.3.0"
     buildConfigField("String", "DEFAULT_AIRLABS_API_KEY", "\"\"")
     buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
 
@@ -174,7 +299,7 @@ androidComponents {
       .withFlavor("distribution" to "github")
       .withBuildType("release")
   ) { variant ->
-    val releaseVersion = android.defaultConfig.versionName ?: "4.2.2"
+    val releaseVersion = android.defaultConfig.versionName ?: "4.3.0"
     val taskName = "rename${variant.name.replaceFirstChar { it.uppercase() }}Apk"
     val renameTask = tasks.register<RenameReleaseApkTask>(taskName) {
       targetFileName.set("SkyPulse-v$releaseVersion-arm64-v8a.apk")
@@ -187,6 +312,31 @@ androidComponents {
       .toTransformMany(SingleArtifact.APK)
     renameTask.configure {
       this.transformationRequest.set(transformationRequest)
+    }
+
+    val lineageCandidate = rootProject.file("skypulse.lineage")
+    val keystorePropsCandidate = rootProject.file("keystore.properties")
+    val rootDirAbs = rootProject.rootDir.absolutePath
+    val sdkDirProvider = androidComponents.sdkComponents.sdkDirectory
+    val rotateTaskName = "rotateSign${variant.name.replaceFirstChar { it.uppercase() }}Apk"
+    val rotateTask = tasks.register<RotateSignGithubReleaseApkTask>(rotateTaskName) {
+      sdkDirectory.set(sdkDirProvider)
+      rootProjectPath.set(rootDirAbs)
+      if (lineageCandidate.isFile) {
+        lineageFile.set(lineageCandidate)
+      }
+      if (keystorePropsCandidate.isFile) {
+        keystorePropertiesFile.set(keystorePropsCandidate)
+      }
+    }
+    val rotateTransformationRequest = variant.artifacts.use(rotateTask)
+      .wiredWithDirectories(
+        RotateSignGithubReleaseApkTask::inputDir,
+        RotateSignGithubReleaseApkTask::outputDir
+      )
+      .toTransformMany(SingleArtifact.APK)
+    rotateTask.configure {
+      this.transformationRequest.set(rotateTransformationRequest)
     }
   }
 }

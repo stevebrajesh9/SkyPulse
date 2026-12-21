@@ -14,8 +14,12 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.skypulse.flighttracker.data.MultiFlightTicketParser
+import com.skypulse.flighttracker.data.MultiFlightTicketResult
 import com.skypulse.flighttracker.model.ParsedTicketResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
@@ -25,8 +29,9 @@ import kotlin.math.roundToInt
 
 /**
  * On-device ticket uploader & scanner.
- * Accepts either a PDF e-ticket (scans up to [MAX_PDF_PAGES] pages) or a boarding pass image.
- * Runs ML Kit Barcode Scanning (IATA BCBP PDF417/Aztec/QR) first, then falls back to ML Kit OCR.
+ * Accepts either a PDF e-ticket (iterating EVERY page sequentially with per-page bitmap recycling
+ * to stay memory-safe on low-RAM phones) or a boarding pass image.
+ * Runs ML Kit Barcode Scanning (IATA BCBP PDF417/Aztec/QR/DataMatrix) and ML Kit OCR off the main thread.
  */
 class TicketScanner(private val context: Context) {
 
@@ -39,117 +44,129 @@ class TicketScanner(private val context: Context) {
         )
         .build()
 
-    suspend fun scanTicketUri(uri: Uri): Result<ParsedTicketResult> = withContext(Dispatchers.IO) {
-        runCatching {
-            val pages = decodeUriToBitmaps(uri)
-            if (pages.isEmpty()) {
-                error("Could not read selected file. Please pick a PDF e-ticket or image.")
-            }
+    /**
+     * Scans a ticket URI and returns the primary (first) flight leg as [ParsedTicketResult].
+     * For multi-leg itineraries, prefer [scanTicketAllLegs].
+     */
+    suspend fun scanTicketUri(uri: Uri): Result<ParsedTicketResult> =
+        scanTicketAllLegs(uri).mapCatching { result ->
+            result.primaryLeg?.toParsedTicketResult()
+                ?: error("No readable flight text or barcode detected in this ticket.")
+        }
 
+    /**
+     * Scans EVERY page of a PDF e-ticket (no 3-page cap) or a boarding pass image,
+     * decoding all multi-leg `M1`–`M9` barcodes and segmenting OCR text into a deduplicated,
+     * chronologically sorted [MultiFlightTicketResult].
+     */
+    suspend fun scanTicketAllLegs(uri: Uri): Result<MultiFlightTicketResult> = withContext(Dispatchers.IO) {
+        runCatching {
             val barcodeScanner = BarcodeScanning.getClient(barcodeOptions)
             val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-            val ocrBuilder = StringBuilder()
+            val barcodePayloads = mutableListOf<String>()
+            val ocrPages = mutableListOf<String>()
+
+            suspend fun processPageBitmap(bitmap: Bitmap) {
+                currentCoroutineContext().ensureActive()
+                val inputImage = InputImage.fromBitmap(bitmap, 0)
+                val barcodes = runCatching { barcodeScanner.process(inputImage).awaitResult() }
+                    .getOrDefault(emptyList())
+                for (barcode in barcodes) {
+                    val raw = barcode.rawValue ?: continue
+                    if (raw.isNotBlank()) barcodePayloads.add(raw)
+                }
+                val visionText = runCatching { recognizer.process(inputImage).awaitResult().text }
+                    .getOrDefault("")
+                if (visionText.isNotBlank()) {
+                    ocrPages.add(visionText)
+                }
+            }
 
             try {
-                // Step 1: Try IATA Boarding Pass barcode scan across pages (highest accuracy)
-                for (bitmap in pages) {
-                    val inputImage = InputImage.fromBitmap(bitmap, 0)
-                    val barcodes = runCatching { barcodeScanner.process(inputImage).awaitResult() }
-                        .getOrDefault(emptyList())
-                    for (barcode in barcodes) {
-                        val raw = barcode.rawValue ?: continue
-                        val parsed = TicketTextExtractor.parseIataBcbp(raw)
-                        if (parsed != null) {
-                            val ocrBoarding = runCatching { recognizer.process(inputImage).awaitResult().text }
-                                .getOrNull()
-                                ?.let(TicketTextExtractor::extractBoardingTime)
-                            return@runCatching if (ocrBoarding != null) {
-                                parsed.copy(
-                                    boardingTime = ocrBoarding,
-                                    rawSummary = "${parsed.rawSummary} • Boarding $ocrBoarding"
-                                )
-                            } else {
-                                parsed
+                val mime = context.contentResolver.getType(uri)?.lowercase().orEmpty()
+                val isPdf = mime.contains("pdf") || uri.toString().lowercase().endsWith(".pdf")
+
+                if (isPdf) {
+                    val pfd = context.contentResolver.openFileDescriptor(uri, "r")
+                        ?: error("Could not read selected file. Please pick a PDF e-ticket or image.")
+                    var renderedAny = false
+                    pfd.use { descriptor ->
+                        PdfRenderer(descriptor).use { renderer ->
+                            val totalPages = renderer.pageCount
+                            for (pageIndex in 0 until totalPages) {
+                                currentCoroutineContext().ensureActive()
+                                val bitmap = renderSinglePdfPage(renderer, pageIndex)
+                                try {
+                                    renderedAny = true
+                                    processPageBitmap(bitmap)
+                                } finally {
+                                    if (!bitmap.isRecycled) bitmap.recycle()
+                                }
                             }
                         }
                     }
-                }
-
-                // Step 2: Fall back to on-device ML Kit OCR text extraction across pages
-                for (bitmap in pages) {
-                    val inputImage = InputImage.fromBitmap(bitmap, 0)
-                    val visionText = recognizer.process(inputImage).awaitResult()
-                    if (visionText.text.isNotBlank()) {
-                        ocrBuilder.appendLine(visionText.text)
+                    if (!renderedAny) {
+                        error("Could not read selected PDF. Please pick a valid e-ticket or image.")
+                    }
+                } else {
+                    val bitmap = decodeImageUri(uri)
+                    try {
+                        processPageBitmap(bitmap)
+                    } finally {
+                        if (!bitmap.isRecycled) bitmap.recycle()
                     }
                 }
             } finally {
                 runCatching { barcodeScanner.close() }
                 runCatching { recognizer.close() }
-                pages.forEach { if (!it.isRecycled) it.recycle() }
             }
 
-            val fullText = ocrBuilder.toString().trim()
-            if (fullText.isBlank()) {
+            if (barcodePayloads.isEmpty() && ocrPages.isEmpty()) {
                 error("No readable flight text or barcode detected in this ticket.")
             }
-            TicketTextExtractor.extractFromOcrText(fullText)
+
+            val parsed = MultiFlightTicketParser.parseMultiPageTicket(
+                barcodePayloads = barcodePayloads,
+                ocrPages = ocrPages
+            )
+            if (parsed.legs.isEmpty()) {
+                error("No readable flight text or barcode detected in this ticket.")
+            }
+            parsed
         }
     }
 
-    private fun decodeUriToBitmaps(uri: Uri): List<Bitmap> {
-        val mime = context.contentResolver.getType(uri)?.lowercase().orEmpty()
-        val isPdf = mime.contains("pdf") || uri.toString().lowercase().endsWith(".pdf")
-        return if (isPdf) {
-            renderPdfPages(uri)
-        } else {
-            val source = ImageDecoder.createSource(context.contentResolver, uri)
-            val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                decoder.isMutableRequired = false
-                // Downsample large 12–200 MP camera photos to avoid OOM while keeping barcodes sharp.
-                val longest = max(info.size.width, info.size.height)
-                if (longest > MAX_IMAGE_DIM) {
-                    val scale = MAX_IMAGE_DIM.toFloat() / longest.toFloat()
-                    decoder.setTargetSize(
-                        (info.size.width * scale).roundToInt().coerceAtLeast(1),
-                        (info.size.height * scale).roundToInt().coerceAtLeast(1)
-                    )
-                }
-            }
-            listOf(bitmap)
+    private fun renderSinglePdfPage(renderer: PdfRenderer, pageIndex: Int): Bitmap {
+        renderer.openPage(pageIndex).use { page ->
+            val rawW = page.width.coerceAtLeast(1)
+            val rawH = page.height.coerceAtLeast(1)
+            // Memory-safe uniform scale preserving aspect ratio (~10-12 MB transient bitmap max).
+            val scale = (TARGET_PDF_LONGEST.toFloat() / max(rawW, rawH).toFloat())
+                .coerceIn(1.0f, 2.5f)
+            val width = (rawW * scale).roundToInt().coerceAtLeast(1)
+            val height = (rawH * scale).roundToInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(Color.WHITE)
+            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            return bitmap
         }
     }
 
-    private fun renderPdfPages(uri: Uri): List<Bitmap> {
-        val pfd = context.contentResolver.openFileDescriptor(uri, "r") ?: return emptyList()
-        val bitmaps = mutableListOf<Bitmap>()
-        try {
-            pfd.use { descriptor ->
-                PdfRenderer(descriptor).use { renderer ->
-                    val count = renderer.pageCount.coerceAtMost(MAX_PDF_PAGES)
-                    for (i in 0 until count) {
-                        renderer.openPage(i).use { page ->
-                            val rawW = page.width.coerceAtLeast(1)
-                            val rawH = page.height.coerceAtLeast(1)
-                            // Uniform scale preserving aspect ratio (no stretching)
-                            val scale = (TARGET_PDF_LONGEST.toFloat() / max(rawW, rawH).toFloat())
-                                .coerceIn(1.0f, 3.0f)
-                            val width = (rawW * scale).roundToInt().coerceAtLeast(1)
-                            val height = (rawH * scale).roundToInt().coerceAtLeast(1)
-                            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                            val canvas = Canvas(bitmap)
-                            canvas.drawColor(Color.WHITE)
-                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            bitmaps.add(bitmap)
-                        }
-                    }
-                }
+    private fun decodeImageUri(uri: Uri): Bitmap {
+        val source = ImageDecoder.createSource(context.contentResolver, uri)
+        return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.isMutableRequired = false
+            // Downsample large 12-200 MP camera photos to avoid OOM while keeping barcodes sharp.
+            val longest = max(info.size.width, info.size.height)
+            if (longest > MAX_IMAGE_DIM) {
+                val scale = MAX_IMAGE_DIM.toFloat() / longest.toFloat()
+                decoder.setTargetSize(
+                    (info.size.width * scale).roundToInt().coerceAtLeast(1),
+                    (info.size.height * scale).roundToInt().coerceAtLeast(1)
+                )
             }
-            return bitmaps
-        } catch (e: Exception) {
-            bitmaps.forEach { if (!it.isRecycled) it.recycle() }
-            throw e
         }
     }
 
@@ -166,8 +183,7 @@ class TicketScanner(private val context: Context) {
     }
 
     private companion object {
-        const val MAX_PDF_PAGES = 3
-        const val MAX_IMAGE_DIM = 2400
-        const val TARGET_PDF_LONGEST = 2200
+        const val MAX_IMAGE_DIM = 2200
+        const val TARGET_PDF_LONGEST = 2000
     }
 }

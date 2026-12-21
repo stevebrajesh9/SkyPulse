@@ -1,5 +1,6 @@
 package com.skypulse.flighttracker.model
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import java.time.Instant
@@ -9,6 +10,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
+@Immutable
 @Serializable
 data class Airport(
     val iata: String,
@@ -53,6 +55,7 @@ enum class ThemeMode(val label: String) {
 }
 
 /** Last known real-world position/telemetry for a flight, from Layer 1 ADS-B or AirLabs. */
+@Immutable
 @Serializable
 data class LiveFix(
     val lat: Double,
@@ -68,6 +71,7 @@ data class LiveFix(
 )
 
 /** Optional aircraft identity & airframe metadata resolved via Layer 1/2 keyless APIs. */
+@Immutable
 @Serializable
 data class AircraftMetadata(
     val icao24Hex: String? = null,
@@ -80,6 +84,7 @@ data class AircraftMetadata(
 )
 
 /** Keyless Layer 2 route lookup result from ADSBdb, adsb.lol routeset, or HexDB.io. */
+@Immutable
 @Serializable
 data class RouteMetadata(
     val callsign: String,
@@ -94,6 +99,7 @@ data class RouteMetadata(
 )
 
 /** Keyless Layer 3 airport METAR weather snapshot from NOAA/FAA AviationWeather.gov. */
+@Immutable
 @Serializable
 data class AirportWeather(
     val iata: String,
@@ -147,6 +153,7 @@ data class AirportWeather(
  * A tracked flight. Only schedule/identity/telemetry facts are persisted.
  * Everything marked [Transient] is derived from the clock by [resolve] and is never stored.
  */
+@Immutable
 @Serializable
 data class Flight(
     val id: String,
@@ -356,6 +363,7 @@ fun formatTerminalShort(raw: String): String {
     }
 }
 
+@Immutable
 @Serializable
 data class AppSettings(
     val providerMode: DataProviderMode = DataProviderMode.OPENSKY,
@@ -374,9 +382,12 @@ data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val onboardingDismissed: Boolean = false,
     /** Explicit user opt-in via "Load Sample Flights" so Release never leaks Debug demo flights. */
-    val demoFlightsOptIn: Boolean = false
+    val demoFlightsOptIn: Boolean = false,
+    /** Swaps heavy backdrop blur for lightweight translucent frosted scrims to save battery/GPU. */
+    val reducedBlur: Boolean = false
 )
 
+@Immutable
 data class PassportStats(
     val totalFlights: Int,
     val upcomingFlights: Int,
@@ -393,6 +404,7 @@ data class PassportStats(
     }
 }
 
+@Immutable
 data class ParsedTicketResult(
     val flightNumber: String?,
     val originIata: String?,

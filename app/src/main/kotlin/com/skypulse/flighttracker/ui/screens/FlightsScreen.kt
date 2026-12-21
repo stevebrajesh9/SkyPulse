@@ -6,6 +6,7 @@ import android.provider.CalendarContract
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -59,6 +60,8 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.FlightLand
 import androidx.compose.material.icons.rounded.FlightTakeoff
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Thunderstorm
@@ -70,8 +73,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,25 +93,38 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.skypulse.flighttracker.config.AppConfig
 import com.skypulse.flighttracker.live.LiveFlightNotificationManager
 import com.skypulse.flighttracker.model.AirportWeather
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.FlightStatus
 import com.skypulse.flighttracker.model.formatTerminalShort
+import com.skypulse.flighttracker.ui.components.AdaptiveFrostedCard
 import com.skypulse.flighttracker.ui.components.LiquidGlassCircleButton
 import com.skypulse.flighttracker.ui.components.LocalDisplayCornerRadii
 import com.skypulse.flighttracker.ui.components.TopStatusBarFade
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
+import com.skypulse.flighttracker.ui.theme.pullToMapOffset
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.sin
@@ -134,11 +157,123 @@ fun FlightsScreen(
     val isSamsung = remember { LiveFlightNotificationManager.isSamsungDevice() }
     val supportsPromoted = remember { LiveFlightNotificationManager.supportsPromotedLiveUpdates() }
     val scrollState = rememberScrollState()
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val latestOnExpandMap by rememberUpdatedState(onExpandMap)
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    // Deliberate high-effort pull-down gesture to open full Map tab (only at scroll top).
+    val pullThresholdDp = AppConfig.PULL_TO_MAP_THRESHOLD_DP
+    val maxVisualPullPx = with(density) { AppConfig.PULL_TO_MAP_MAX_OFFSET_DP.dp.toPx() }
+
+    val isAtScrollTop by remember { derivedStateOf { scrollState.value == 0 } }
+    var rawPullPx by remember { mutableFloatStateOf(0f) }
+    val settleAnim = remember { Animatable(0f) }
+    var isSettling by remember { mutableStateOf(false) }
+    var thresholdHapticFired by remember { mutableStateOf(false) }
+
+    val activePullPx by remember {
+        derivedStateOf { if (isSettling) settleAnim.value else rawPullPx }
+    }
+    val dampedPullDp by remember(density, maxVisualPullPx) {
+        derivedStateOf {
+            val raw = activePullPx.coerceAtLeast(0f)
+            if (raw <= 0f) 0f
+            else {
+                val dampedPx = pullToMapOffset(raw, maxVisualPullPx)
+                with(density) { dampedPx.toDp().value }
+            }
+        }
+    }
+    val mapThresholdReached by remember {
+        derivedStateOf { dampedPullDp >= pullThresholdDp }
+    }
+    val pullProgress by remember {
+        derivedStateOf { (dampedPullDp / pullThresholdDp).coerceIn(0f, 1f) }
+    }
+
+    LaunchedEffect(mapThresholdReached, isSettling) {
+        if (!isSettling) {
+            if (mapThresholdReached && !thresholdHapticFired) {
+                thresholdHapticFired = true
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            } else if (!mapThresholdReached && thresholdHapticFired) {
+                thresholdHapticFired = false
+            }
+        }
+    }
+
+    fun settlePull(allowTrigger: Boolean) {
+        if (rawPullPx <= 0f || isSettling) return
+        val shouldOpenMap = allowTrigger && mapThresholdReached
+        val startPx = rawPullPx
+        isSettling = true
+        thresholdHapticFired = false
+        rawPullPx = 0f
+        if (shouldOpenMap) {
+            latestOnExpandMap()
+        }
+        scope.launch {
+            try {
+                settleAnim.snapTo(startPx)
+                settleAnim.animateTo(0f, animationSpec = SkyPulseMotion.spatialSpring())
+            } finally {
+                isSettling = false
+            }
+        }
+    }
+
+    val pullToMapConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && rawPullPx > 0f && available.y < 0f) {
+                    val consumedY = available.y.coerceAtLeast(-rawPullPx)
+                    rawPullPx = (rawPullPx + consumedY).coerceAtLeast(0f)
+                    return Offset(0f, consumedY)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && isAtScrollTop && available.y > 0f && consumed.y == 0f) {
+                    if (isSettling) {
+                        scope.launch { settleAnim.stop() }
+                        isSettling = false
+                    }
+                    rawPullPx += available.y
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (rawPullPx > 0f) {
+                    settlePull(allowTrigger = true)
+                    return Velocity(0f, available.y)
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(pullToMapConnection)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (rawPullPx > 0f && event.changes.none { it.pressed }) {
+                            settlePull(allowTrigger = true)
+                        }
+                    }
+                }
+            }
+    ) {
         val isCompact = maxWidth < 385.dp
         val sidePad = if (isCompact) 14.dp else 20.dp
-        val mapWindowHeight = (maxHeight * 0.36f).coerceIn(200.dp, 340.dp)
+        val mapWindowHeight = (maxHeight * 0.30f).coerceIn(180.dp, 280.dp)
 
         // Shared permanent top status-bar fade gradient
         TopStatusBarFade(modifier = Modifier.align(Alignment.TopCenter))
@@ -147,6 +282,9 @@ fun FlightsScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    translationY = with(density) { dampedPullDp.dp.toPx() }
+                }
                 .padding(top = (mapWindowHeight - 64.dp).coerceAtLeast(120.dp))
                 .background(
                     Brush.verticalGradient(
@@ -161,10 +299,13 @@ fun FlightsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    translationY = with(density) { dampedPullDp.dp.toPx() }
+                }
                 .verticalScroll(scrollState)
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(bottom = 112.dp + cornerRadii.bottomBarExtraBottomPadding)
+                .padding(bottom = 128.dp + cornerRadii.bottomBarExtraBottomPadding)
         ) {
             // Top bar with SkyPulse title + semi-transparent Liquid Glass Settings Gear button
             Row(
@@ -226,7 +367,7 @@ fun FlightsScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height((mapWindowHeight - 86.dp).coerceAtLeast(135.dp))
+                    .height((mapWindowHeight - 86.dp).coerceAtLeast(112.dp))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -378,6 +519,85 @@ fun FlightsScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Subtle frosted Pull-to-Map pill revealed during deliberate downward pull at scroll top
+        if (dampedPullDp > 8f) {
+            val pillAlpha = ((dampedPullDp - 8f) / 36f).coerceIn(0f, 1f)
+            val pillScale = 0.90f + 0.10f * pullProgress
+            val pillBg by animateColorAsState(
+                targetValue = if (mapThresholdReached) colors.inverseSurface else colors.cardElevated.copy(alpha = 0.88f),
+                animationSpec = SkyPulseMotion.effectSpring(),
+                label = "pull_map_pill_bg"
+            )
+            val pillFg by animateColorAsState(
+                targetValue = if (mapThresholdReached) colors.inverseOnSurface else colors.textPrimary,
+                animationSpec = SkyPulseMotion.effectSpring(),
+                label = "pull_map_pill_fg"
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = (16f + dampedPullDp * 0.34f).coerceAtMost(72f).dp)
+                    .graphicsLayer {
+                        alpha = pillAlpha
+                        scaleX = pillScale
+                        scaleY = pillScale
+                    }
+            ) {
+                if (mapThresholdReached) {
+                    Surface(
+                        color = pillBg,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, colors.inverseSurface)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Map,
+                                contentDescription = null,
+                                tint = pillFg,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Release for Map",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = pillFg
+                            )
+                        }
+                    }
+                } else {
+                    AdaptiveFrostedCard(
+                        shape = RoundedCornerShape(50),
+                        hazeState = hazeState,
+                        borderColor = colors.cardBorder
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = pillFg,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Pull further for Map",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = pillFg
+                            )
                         }
                     }
                 }

@@ -72,6 +72,9 @@ object AirportDirectory {
 
     fun isKnownIata(code: String): Boolean = byIata.containsKey(code.trim().uppercase(Locale.ROOT))
 
+    /** Snapshot view of all loaded airports (empty until [loadFromAssets] or [load] is called). */
+    fun allAirports(): Collection<Airport> = byIata.values
+
     /** Airports whose IATA code, city or name starts with / contains [query] (for autocomplete hints). */
     fun search(query: String, limit: Int = 6): List<Airport> {
         val q = query.trim().uppercase(Locale.ROOT)

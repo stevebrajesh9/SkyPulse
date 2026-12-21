@@ -57,11 +57,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Flight
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -73,6 +81,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -98,16 +107,22 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
+import com.skypulse.flighttracker.config.AppConfig
 import com.skypulse.flighttracker.data.AirLabsOnboardingLogic
 import com.skypulse.flighttracker.data.AppUpdateState
+import com.skypulse.flighttracker.data.FlightShareCodec
+import com.skypulse.flighttracker.data.SharedFlightPayload
+import com.skypulse.flighttracker.live.LiveFlightNotificationManager
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.ui.ColdStartAnimationGuard
 import com.skypulse.flighttracker.ui.ColdStartLaunchOverlay
 import com.skypulse.flighttracker.ui.SkyPulseViewModel
 import com.skypulse.flighttracker.ui.StatusBanner
 import com.skypulse.flighttracker.ui.components.AddFlightBottomSheet
+import com.skypulse.flighttracker.ui.components.AddFlightInitialMode
 import com.skypulse.flighttracker.ui.components.AirLabsOnboardingSheet
 import com.skypulse.flighttracker.ui.components.AppleSheetOverlay
 import com.skypulse.flighttracker.ui.components.AttributionsSheet
@@ -116,11 +131,13 @@ import com.skypulse.flighttracker.ui.components.LiquidGlassSurface
 import com.skypulse.flighttracker.ui.components.LocalDisplayCornerRadii
 import com.skypulse.flighttracker.ui.components.MapTileSource
 import com.skypulse.flighttracker.ui.components.ProvideDisplayCornerRadii
+import com.skypulse.flighttracker.ui.components.SheetHeader
 import com.skypulse.flighttracker.ui.components.SkyPulseMapView
 import com.skypulse.flighttracker.ui.screens.FlightsScreen
 import com.skypulse.flighttracker.ui.screens.MapScreen
 import com.skypulse.flighttracker.ui.screens.PassportScreen
 import com.skypulse.flighttracker.ui.screens.SettingsScreen
+import com.skypulse.flighttracker.ui.theme.ProvideReducedBlur
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
@@ -128,6 +145,12 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** 3 main tabs in the iOS 26 slide-to-select Liquid Glass pill (Settings opens via top-right Gear). */
@@ -142,6 +165,7 @@ class MainActivity : ComponentActivity() {
     private val vm: SkyPulseViewModel by viewModels()
 
     private val pendingSharedSheetOpen = mutableStateOf(false)
+    private val pendingOpenMapRequest = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
@@ -164,14 +188,28 @@ class MainActivity : ComponentActivity() {
                     controller.isAppearanceLightNavigationBars = !isDark
                 }
                 ProvideDisplayCornerRadii {
-                    SkyPulseApp(
-                        vm = vm,
-                        openSharedSheetRequest = pendingSharedSheetOpen.value,
-                        onConsumeSharedSheetRequest = { pendingSharedSheetOpen.value = false }
-                    )
+                    ProvideReducedBlur(reducedBlur = settings.reducedBlur) {
+                        SkyPulseApp(
+                            vm = vm,
+                            openSharedSheetRequest = pendingSharedSheetOpen.value,
+                            onConsumeSharedSheetRequest = { pendingSharedSheetOpen.value = false },
+                            openMapRequest = pendingOpenMapRequest.value,
+                            onConsumeOpenMapRequest = { pendingOpenMapRequest.value = false }
+                        )
+                    }
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        vm.setAppInForeground(true)
+    }
+
+    override fun onStop() {
+        vm.setAppInForeground(false)
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -182,7 +220,17 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        // Path 1: ACTION_VIEW deep link (skypulse://import?v=1&d=...)
+        if (intent.action == Intent.ACTION_VIEW) {
+            val dataUri = intent.data?.toString()
+            if (!dataUri.isNullOrBlank() && dataUri.startsWith(AppConfig.DEEP_LINK_PREFIX, ignoreCase = true)) {
+                vm.inspectSharedDeepLink(dataUri)
+                return
+            }
+        }
+        // Path 2: ACTION_SEND (share link text, CSV file/text, booking email, or boarding pass PDF/image)
         if (intent.action == Intent.ACTION_SEND) {
+            val mime = intent.type.orEmpty().lowercase(Locale.ROOT)
             val streamUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
             } else {
@@ -190,20 +238,38 @@ class MainActivity : ComponentActivity() {
                 intent.getParcelableExtra(Intent.EXTRA_STREAM)
             }
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+            val isCsvMime = mime == "text/csv" || mime == "text/comma-separated-values" || mime == "application/csv"
+            val isCsvUri = streamUri?.lastPathSegment?.endsWith(".csv", ignoreCase = true) == true
             when {
+                streamUri != null && (isCsvMime || isCsvUri) -> {
+                    vm.inspectSharedCsvUri(streamUri)
+                }
                 streamUri != null -> {
                     vm.scanUploadedTicket(streamUri)
                     pendingSharedSheetOpen.value = true
                 }
                 !sharedText.isNullOrBlank() -> {
-                    vm.parseBookingEmailText(sharedText)
-                    pendingSharedSheetOpen.value = true
+                    when {
+                        vm.inspectSharedLinkInText(sharedText) -> Unit
+                        sharedText.lineSequence().firstOrNull()?.contains(",") == true &&
+                            sharedText.contains("flight", ignoreCase = true) &&
+                            vm.handleSharedCsvText(sharedText) -> Unit
+                        else -> {
+                            vm.parseBookingEmailText(sharedText)
+                            pendingSharedSheetOpen.value = true
+                        }
+                    }
                 }
             }
             return
         }
-        val flightId = intent.getStringExtra(EXTRA_FLIGHT_ID) ?: return
-        vm.selectFlight(flightId)
+        val flightId = intent.getStringExtra(EXTRA_FLIGHT_ID)
+        if (!flightId.isNullOrBlank()) {
+            vm.selectFlight(flightId)
+        }
+        if (intent.getBooleanExtra(LiveFlightNotificationManager.EXTRA_OPEN_MAP, false)) {
+            pendingOpenMapRequest.value = true
+        }
     }
 
     companion object {
@@ -215,7 +281,9 @@ class MainActivity : ComponentActivity() {
 fun SkyPulseApp(
     vm: SkyPulseViewModel,
     openSharedSheetRequest: Boolean = false,
-    onConsumeSharedSheetRequest: () -> Unit = {}
+    onConsumeSharedSheetRequest: () -> Unit = {},
+    openMapRequest: Boolean = false,
+    onConsumeOpenMapRequest: () -> Unit = {}
 ) {
     val colors = SkyPulseTheme.colors
     val cornerRadii = LocalDisplayCornerRadii.current
@@ -235,7 +303,11 @@ fun SkyPulseApp(
 
     val isScanningTicket by vm.isScanningTicket.collectAsState()
     val parsedTicket by vm.parsedTicket.collectAsState()
+    val parsedMultiTicket by vm.parsedMultiTicket.collectAsState()
+    val pendingSharedFlight by vm.pendingSharedFlight.collectAsState()
     val ticketError by vm.ticketError.collectAsState()
+    val scope = rememberCoroutineScope()
+    var shareTargetFlight by remember { mutableStateOf<Flight?>(null) }
     val isSearchingFlights by vm.isSearchingFlights.collectAsState()
     val searchResults by vm.searchResults.collectAsState()
     val searchError by vm.searchError.collectAsState()
@@ -247,6 +319,9 @@ fun SkyPulseApp(
     var currentTabName by rememberSaveable { mutableStateOf(SkyPulseTab.FLIGHTS.name) }
     val currentTab = runCatching { SkyPulseTab.valueOf(currentTabName) }.getOrDefault(SkyPulseTab.FLIGHTS)
     var showSearchSheet by rememberSaveable { mutableStateOf(false) }
+    var searchSheetInitialModeName by rememberSaveable { mutableStateOf(AddFlightInitialMode.SEARCH.name) }
+    val searchSheetInitialMode = runCatching { AddFlightInitialMode.valueOf(searchSheetInitialModeName) }
+        .getOrDefault(AddFlightInitialMode.SEARCH)
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var showOnboardingSheet by rememberSaveable { mutableStateOf(false) }
     var showAttributionsSheet by rememberSaveable { mutableStateOf(false) }
@@ -287,16 +362,29 @@ fun SkyPulseApp(
         }
     }
 
+    LaunchedEffect(openMapRequest) {
+        if (openMapRequest) {
+            mapShowAllRoutes = false
+            currentTabName = SkyPulseTab.MAP.name
+            mapCameraResetKey++
+            onConsumeOpenMapRequest()
+        }
+    }
+
     // Apple iOS sheet depth: scale underlying app subtly down to 0.948f when any sheet rises
     var searchSheetFraction by remember { mutableFloatStateOf(0f) }
     var settingsSheetFraction by remember { mutableFloatStateOf(0f) }
     var onboardingSheetFraction by remember { mutableFloatStateOf(0f) }
     var attributionsSheetFraction by remember { mutableFloatStateOf(0f) }
+    var shareSheetFraction by remember { mutableFloatStateOf(0f) }
+    var importSheetFraction by remember { mutableFloatStateOf(0f) }
     val activeSheetFraction = maxOf(
         searchSheetFraction,
         settingsSheetFraction,
         onboardingSheetFraction,
-        attributionsSheetFraction
+        attributionsSheetFraction,
+        shareSheetFraction,
+        importSheetFraction
     )
 
     BackHandler(
@@ -304,9 +392,27 @@ fun SkyPulseApp(
             !showSearchSheet &&
             !showSettingsSheet &&
             !showOnboardingSheet &&
-            !showAttributionsSheet
+            !showAttributionsSheet &&
+            shareTargetFlight == null &&
+            pendingSharedFlight == null
     ) {
         currentTabName = SkyPulseTab.FLIGHTS.name
+    }
+
+    fun launchCsvShare(file: File, chooserTitle: String) {
+        runCatching {
+            val contentUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/csv"
+                putExtra(Intent.EXTRA_STREAM, contentUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(sendIntent, chooserTitle))
+        }
     }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
@@ -364,7 +470,7 @@ fun SkyPulseApp(
                 interactive = currentTab == SkyPulseTab.MAP,
                 isDarkTheme = colors.isDark,
                 topPadding = if (currentTab == SkyPulseTab.MAP) 104.dp else 88.dp,
-                bottomPadding = if (currentTab == SkyPulseTab.MAP) 176.dp else 430.dp,
+                bottomPadding = if (currentTab == SkyPulseTab.MAP) 176.dp else 490.dp,
                 cameraResetKey = mapCameraResetKey,
                 onMapTap = if (currentTab == SkyPulseTab.FLIGHTS) {
                     { currentTabName = SkyPulseTab.MAP.name }
@@ -447,7 +553,8 @@ fun SkyPulseApp(
                         vm.selectFlight(id)
                         currentTabName = SkyPulseTab.FLIGHTS.name
                     },
-                    onDeleteFlight = vm::deleteFlight
+                    onDeleteFlight = vm::deleteFlight,
+                    onShareFlight = { target -> shareTargetFlight = target }
                 )
             }
 
@@ -476,6 +583,7 @@ fun SkyPulseApp(
                 onOpenSearch = {
                     vm.clearParsedTicket()
                     vm.clearKeylessRouteLookup()
+                    searchSheetInitialModeName = AddFlightInitialMode.SEARCH.name
                     showSearchSheet = true
                 },
                 modifier = Modifier
@@ -510,9 +618,11 @@ fun SkyPulseApp(
         // Apple-style Flight Search / Add Flight / Boarding Pass Sheet (zero bounce glitch!)
         AddFlightBottomSheet(
             visible = showSearchSheet,
+            initialMode = searchSheetInitialMode,
             latestUpcomingFlight = flights.firstOrNull { !it.isPast },
             isScanningTicket = isScanningTicket,
             parsedTicket = parsedTicket,
+            parsedMultiTicket = parsedMultiTicket,
             ticketError = ticketError,
             isSearchingFlights = isSearchingFlights,
             searchResults = searchResults,
@@ -539,7 +649,12 @@ fun SkyPulseApp(
                 vm.importCsvFlights(rows)
                 currentTabName = SkyPulseTab.FLIGHTS.name
             },
+            onImportMultiTicketLegs = { legs ->
+                vm.importMultiTicketLegs(legs)
+                currentTabName = SkyPulseTab.FLIGHTS.name
+            },
             onParseBookingEmailText = vm::parseBookingEmailText,
+            onDidParseSharedLink = { showSearchSheet = false },
             onOpenFractionChanged = { searchSheetFraction = it },
             onDismiss = { showSearchSheet = false },
             onAddManualFlight = { num, orig, dest, date, dep, arr, term, gate, seat, pnr, pax, src, pin, boarding ->
@@ -556,6 +671,7 @@ fun SkyPulseApp(
         ) { requestClose ->
             SettingsScreen(
                 settings = settings,
+                flightCount = flights.size,
                 selectedFlight = selectedFlight ?: flights.firstOrNull(),
                 activeLiveFlight = activeLiveFlight,
                 isSimulating = isSimulating,
@@ -577,6 +693,22 @@ fun SkyPulseApp(
                     }
                 },
                 onUpdateSettings = vm::updateSettings,
+                onSetReducedBlur = vm::setReducedBlur,
+                onExportCsvToUri = vm::exportAllFlightsToUri,
+                onShareCsvBackup = {
+                    scope.launch {
+                        vm.createCsvBackupShareFile().onSuccess { file ->
+                            launchCsvShare(file, "Share SkyPulse CSV Backup")
+                        }
+                    }
+                },
+                onOpenImportSync = {
+                    showSettingsSheet = false
+                    vm.clearParsedTicket()
+                    vm.clearKeylessRouteLookup()
+                    searchSheetInitialModeName = AddFlightInitialMode.IMPORT_SYNC.name
+                    showSearchSheet = true
+                },
                 onPinNowBar = { flight -> triggerLiveNotification(flight, simulate = false) },
                 onSimulateLive = { flight -> triggerLiveNotification(flight, simulate = true) },
                 onStopLive = vm::stopLiveNowBar,
@@ -618,6 +750,44 @@ fun SkyPulseApp(
                 }
             },
             onOpenFractionChanged = { onboardingSheetFraction = it }
+        )
+
+        // Share Flight Sheet (opened by long-pressing any flight in Passport)
+        ShareFlightSheet(
+            flight = shareTargetFlight,
+            onShareLink = { flight, includePrivate ->
+                val text = FlightShareCodec.buildShareText(flight, includePrivate = includePrivate)
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
+                runCatching {
+                    context.startActivity(Intent.createChooser(sendIntent, "Share ${flight.flightNumber}"))
+                }
+                shareTargetFlight = null
+            },
+            onShareCsv = { flight ->
+                scope.launch {
+                    vm.createSingleFlightShareCsv(flight).onSuccess { file ->
+                        launchCsvShare(file, "Share ${flight.flightNumber} as CSV")
+                    }
+                    shareTargetFlight = null
+                }
+            },
+            onOpenFractionChanged = { shareSheetFraction = it },
+            onDismiss = { shareTargetFlight = null }
+        )
+
+        // Import Shared Flight Preview Sheet (all 3 zero-server intake paths converge here)
+        ImportSharedFlightSheet(
+            payload = pendingSharedFlight,
+            isDuplicate = pendingSharedFlight?.let { FlightShareCodec.isDuplicate(it, flights) } == true,
+            onConfirmAdd = { payload ->
+                vm.confirmImportSharedFlight(payload)
+                currentTabName = SkyPulseTab.FLIGHTS.name
+            },
+            onOpenFractionChanged = { importSheetFraction = it },
+            onDismiss = vm::dismissPendingSharedFlight
         )
 
         // One-shot cold-start takeoff transition overlay (removed from composition once finished)
@@ -935,6 +1105,288 @@ private fun FloatingStatusBanner(
                                 )
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShareFlightSheet(
+    flight: Flight?,
+    onShareLink: (Flight, Boolean) -> Unit,
+    onShareCsv: (Flight) -> Unit,
+    onOpenFractionChanged: (Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = SkyPulseTheme.colors
+    var lastFlight by remember { mutableStateOf<Flight?>(null) }
+    SideEffect { if (flight != null) lastFlight = flight }
+    val target = flight ?: lastFlight
+    var includePrivate by remember(flight?.id) { mutableStateOf(false) }
+
+    AppleSheetOverlay(
+        visible = flight != null,
+        onDismiss = onDismiss,
+        onOpenFractionChanged = onOpenFractionChanged,
+        heightFraction = 0.50f
+    ) { requestClose ->
+        SheetHeader(
+            title = "Share Flight",
+            subtitle = target?.let { "${it.flightNumber} • ${it.origin.iata} → ${it.destination.iata}" },
+            onClose = requestClose
+        )
+        if (target != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Surface(
+                    color = colors.cardSurface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, colors.cardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "${target.origin.iata} → ${target.destination.iata}",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            text = "${target.flightNumber} • ${target.airlineName}",
+                            fontSize = 12.sp,
+                            color = colors.textSecondary
+                        )
+                        Text(
+                            text = "${target.flightDate} • Dep ${target.departureTime} → Arr ${target.arrivalTime}",
+                            fontSize = 12.sp,
+                            color = colors.textSecondary
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.cardElevated, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Include seat & booking ref",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            text = "Off by default to keep private booking details hidden",
+                            fontSize = 11.sp,
+                            color = colors.textSecondary
+                        )
+                    }
+                    Switch(
+                        checked = includePrivate,
+                        onCheckedChange = { includePrivate = it },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = colors.emerald)
+                    )
+                }
+
+                Button(
+                    onClick = { onShareLink(target, includePrivate) },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.inverseSurface,
+                        contentColor = colors.inverseOnSurface
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Share Flight (Link + Summary)", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+
+                OutlinedButton(
+                    onClick = { onShareCsv(target) },
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, colors.cardBorder),
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                ) {
+                    Icon(Icons.Rounded.TableChart, contentDescription = null, tint = colors.textPrimary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Share as .CSV", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImportSharedFlightSheet(
+    payload: SharedFlightPayload?,
+    isDuplicate: Boolean,
+    onConfirmAdd: (SharedFlightPayload) -> Unit,
+    onOpenFractionChanged: (Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = SkyPulseTheme.colors
+    var lastPayload by remember { mutableStateOf<SharedFlightPayload?>(null) }
+    SideEffect { if (payload != null) lastPayload = payload }
+    val target = payload ?: lastPayload
+    val dateFmt = remember { DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.ENGLISH) }
+    val timeFmt = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH) }
+
+    AppleSheetOverlay(
+        visible = payload != null,
+        onDismiss = onDismiss,
+        onOpenFractionChanged = onOpenFractionChanged,
+        heightFraction = 0.56f
+    ) { requestClose ->
+        SheetHeader(
+            title = "Import Shared Flight",
+            subtitle = "Zero-server offline link preview",
+            onClose = requestClose
+        )
+        if (target != null) {
+            val depZone = remember(target.orgTz) {
+                runCatching { ZoneId.of(target.orgTz) }.getOrDefault(ZoneId.systemDefault())
+            }
+            val arrZone = remember(target.dstTz) {
+                runCatching { ZoneId.of(target.dstTz) }.getOrDefault(depZone)
+            }
+            val depZdt = remember(target.departureEpochMs, depZone) {
+                Instant.ofEpochMilli(target.departureEpochMs).atZone(depZone)
+            }
+            val arrZdt = remember(target.arrivalEpochMs, arrZone) {
+                Instant.ofEpochMilli(target.arrivalEpochMs).atZone(arrZone)
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (isDuplicate) {
+                    Surface(
+                        color = colors.amber.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, colors.amber.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = colors.amber, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = "This flight is already in your logbook.",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.amber
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    color = colors.cardSurface,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, colors.cardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = target.flightNumber,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = target.airlineName,
+                                fontSize = 12.sp,
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            text = "${target.originIata} → ${target.destinationIata}",
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = colors.textPrimary
+                        )
+                        if (target.orgCity.isNotBlank() || target.dstCity.isNotBlank()) {
+                            Text(
+                                text = "${target.orgCity.ifBlank { target.originIata }} to ${target.dstCity.ifBlank { target.destinationIata }}",
+                                fontSize = 12.sp,
+                                color = colors.textSecondary
+                            )
+                        }
+                        Text(
+                            text = "${depZdt.format(dateFmt)} • ${depZdt.format(timeFmt)} → ${arrZdt.format(timeFmt)}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.textPrimary
+                        )
+                        val extras = buildList {
+                            if (target.terminal.isNotBlank()) add("Term ${target.terminal}")
+                            if (target.gate.isNotBlank()) add("Gate ${target.gate}")
+                            if (target.aircraftType.isNotBlank()) add(target.aircraftType)
+                            if (target.seat.isNotBlank()) add("Seat ${target.seat}")
+                            if (target.bookingRef.isNotBlank()) add("PNR ${target.bookingRef}")
+                        }.joinToString(" • ")
+                        if (extras.isNotBlank()) {
+                            Text(extras, fontSize = 11.sp, color = colors.textMuted)
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = requestClose,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, colors.cardBorder),
+                        modifier = Modifier.weight(0.9f).height(48.dp)
+                    ) {
+                        Text("Cancel", fontSize = 14.sp, color = colors.textSecondary)
+                    }
+                    Button(
+                        onClick = { onConfirmAdd(target) },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.inverseSurface,
+                            contentColor = colors.inverseOnSurface
+                        ),
+                        modifier = Modifier.weight(1.3f).height(48.dp)
+                    ) {
+                        Text(
+                            text = if (isDuplicate) "Add Anyway" else "Add to My Flights",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }

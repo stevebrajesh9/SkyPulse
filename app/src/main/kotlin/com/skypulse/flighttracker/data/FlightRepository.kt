@@ -127,6 +127,12 @@ class FlightRepository(
 
     suspend fun addFlight(flight: Flight) = mutate { listOf(flight) + it }
 
+    /** Atomically prepends multiple flights in a single disk write (e.g., multi-leg PDF, CSV, or calendar batch import). */
+    suspend fun addFlights(flights: List<Flight>) {
+        if (flights.isEmpty()) return
+        mutate { existing -> flights + existing }
+    }
+
     /** Replaces the flight with the same id. No-op when it no longer exists. */
     suspend fun updateFlight(flight: Flight) = mutate { list -> list.map { if (it.id == flight.id) flight else it } }
 

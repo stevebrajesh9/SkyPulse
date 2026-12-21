@@ -4,14 +4,14 @@
 
 **A $0/month, offline-first, privacy-first flight tracker for Android 14+ (`arm64-v8a`) phones.**
 
-Live keyless ADS-B tracking · Aircraft & route metadata · NOAA airport weather · GPU vector maps with real frosted glass · On-device boarding pass & itinerary import
+Live keyless ADS-B tracking · Aircraft & route metadata · NOAA airport weather · GPU vector maps with adaptive frosted glass · On-device multi-leg ticket & itinerary import · Zero-server flight sharing
 
 <p>
   <a href="https://github.com/stevebrajesh9/SkyPulse/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v4.2.0-0A84FF?style=for-the-badge&logo=github" alt="Release v4.2.0" />
+    <img src="https://img.shields.io/badge/Release-v4.3.0-0A84FF?style=for-the-badge&logo=github" alt="Release v4.3.0" />
   </a>
   <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-All%20Rights%20Reserved-64748B?style=for-the-badge" alt="All Rights Reserved" />
+    <img src="https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-64748B?style=for-the-badge" alt="PolyForm Noncommercial 1.0.0 License" />
   </a>
   <img src="https://img.shields.io/badge/Android-14%2B%20(arm64--v8a)-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android 14+ arm64-v8a" />
   <img src="https://img.shields.io/badge/Cost-%240%2FMonth-38BDF8?style=for-the-badge" alt="$0/Month" />
@@ -25,6 +25,7 @@ Live keyless ADS-B tracking · Aircraft & route metadata · NOAA airport weather
   <a href="#-highlights">Highlights</a> •
   <a href="#-privacy--security">Privacy</a> •
   <a href="#-map--data-attributions">Attributions</a> •
+  <a href="#-future-releases--planned-roadmap">Roadmap</a> •
   <a href="CHANGELOG.md">Changelog</a> •
   <a href="PRIVACY_POLICY.md">Privacy Policy</a>
 </p>
@@ -36,7 +37,7 @@ Live keyless ADS-B tracking · Aircraft & route metadata · NOAA airport weather
 ## 📱 Showcase — Dark & Light Mode
 
 <div align="center">
-  <img src="docs/screenshots/hero-showcase.png" alt="SkyPulse v4.2.0 Dark and Light Mode Showcase" width="100%" />
+  <img src="docs/screenshots/hero-showcase.png" alt="SkyPulse v4.3.0 Dark and Light Mode Showcase" width="100%" />
 </div>
 
 <br />
@@ -45,15 +46,15 @@ Live keyless ADS-B tracking · Aircraft & route metadata · NOAA airport weather
   <tr>
     <td align="center" width="33%">
       <img src="docs/screenshots/flights-dark.png" alt="Flights Boarding Card — Dark Mode" width="240" /><br />
-      <sub><b>Flights · Dark Mode</b><br />Live boarding card, NOAA METAR weather &amp; pulsing radar pill</sub>
+      <sub><b>Flights · Dark Mode</b><br />Softened dark palette, decluttered boarding card &amp; NOAA METAR weather</sub>
     </td>
     <td align="center" width="33%">
       <img src="docs/screenshots/flights-light.png" alt="Flights Boarding Card — Light Mode" width="240" /><br />
-      <sub><b>Flights · Light Mode</b><br />Semantic Light palette with frosted Liquid Glass chrome</sub>
+      <sub><b>Flights · Light Mode</b><br />Semantic Light palette with adaptive frosted glass chrome</sub>
     </td>
     <td align="center" width="33%">
       <img src="docs/screenshots/passport-dark.png" alt="Flight Passport — Dark Mode" width="240" /><br />
-      <sub><b>Flight Passport · Dark Mode</b><br />Offline lifetime stats, countries &amp; logbook</sub>
+      <sub><b>Flight Passport · Dark Mode</b><br />Offline lifetime stats, logbook &amp; long-press flight sharing</sub>
     </td>
   </tr>
   <tr>
@@ -82,15 +83,15 @@ Install directly and track every GitHub release automatically with **Obtainium**
 
 ### 2. Direct APK *(GitHub Releases)*
 
-Download **`SkyPulse-v4.2.0-arm64-v8a.apk`** from [**GitHub Releases**](https://github.com/stevebrajesh9/SkyPulse/releases/latest) — includes a built-in **SHA-256 verified OTA updater** inside Settings.
+Download **`SkyPulse-v4.3.0-arm64-v8a.apk`** from [**GitHub Releases**](https://github.com/stevebrajesh9/SkyPulse/releases/latest) — includes a built-in **SHA-256 & signing-certificate verified OTA updater** inside Settings with seamless **Android v3 signing-key rotation** (`minSdk = 34`, `--set-installed-data true --set-permission true`, preserving data when upgrading from older debug-signed GitHub builds).
 
 ```powershell
-adb install -r SkyPulse-v4.2.0-arm64-v8a.apk
+adb install -r SkyPulse-v4.3.0-arm64-v8a.apk
 ```
 
 ### 3. Google Play Store
 
-> **Coming Soon** — SkyPulse ships a dedicated `play` distribution flavor (`.aab` bundle) with `REQUEST_INSTALL_PACKAGES` stripped, 16 KB ELF memory page-size alignment verified across all native libraries, and a public [Privacy Policy](PRIVACY_POLICY.md).
+> **Coming Soon** — SkyPulse ships a dedicated `play` distribution flavor (`.aab` bundle) with `REQUEST_INSTALL_PACKAGES` and `SCHEDULE_EXACT_ALARM` stripped, 16 KB ELF memory page-size alignment verified across all native libraries, and a public [Privacy Policy](PRIVACY_POLICY.md).
 
 ---
 
@@ -99,22 +100,30 @@ adb install -r SkyPulse-v4.2.0-arm64-v8a.apk
 - **Keyless $0/Month Aviation Stack (Layers 1–3, Zero API Keys Required)**
   - **Layer 1 — Live Airborne ADS-B:** Multi-provider failover across [`adsb.lol`](https://www.adsb.lol/), [`adsb.fi`](https://adsb.fi/), and [`OpenSky Network`](https://opensky-network.org/) using a bundled 778-carrier offline IATA→ICAO directory (`assets/airlines.json`), per-provider HTTP 429 cooldowns, and autonomous `IN_FLIGHT`, live ground-speed ETA, and `LANDED` detection.
   - **Layer 2 — Route Auto-Fill & Aircraft Metadata:** Keyless failover across [`ADSBdb`](https://www.adsbdb.com/), `adsb.lol` Routeset, and [`HexDB.io`](https://hexdb.io/) for route lookup when adding a flight without an API key, plus aircraft type, registration, manufacturer, and operator enrichment.
-  - **Layer 3 — Worldwide Airport Weather:** Keyless live METAR observations from **NOAA / FAA [AviationWeather.gov](https://aviationweather.gov/)** (25-minute in-memory cache) rendered as compact origin & destination temperature/condition badges respecting your Metric/Imperial preference.
+  - **Layer 3 — Worldwide Airport Weather:** Keyless live METAR observations from **NOAA / FAA [AviationWeather.gov](https://aviationweather.gov/)** (25-minute in-memory cache) rendered as monochrome-clean origin & destination temperature/condition badges respecting your Metric/Imperial preference.
 - **Optional AirLabs Free Tier (Schedules, Gates & Delays)**
-  - Optionally connect a free [AirLabs](https://airlabs.co) account (1,000 req/month, $0, no credit card) via native in-app onboarding or manual key entry for live flight search, terminal/gate assignments, baggage belts, and delay updates.
+  - Optionally connect a free [AirLabs](https://airlabs.co) account (1,000 req/month, $0, no credit card) via native in-app onboarding with one-tap **focus-guarded clipboard UUID key detection** (zero unwanted clipboard-denial logs), **Open in Browser** / **Open Email App** shortcuts, or manual key entry for live flight search, terminal/gate assignments, baggage belts, and delay updates.
   - Offloading airborne cruise tracking and weather to keyless Layers 1–3 trims typical usage to **~3–4 AirLabs calls per flight** (tracked live via Settings → Quota Meter + Refresh).
-- **Real GPU Vector Map & Haze Frosted Glass**
-  - Powered by **MapLibre Native (`13.8.0`)** in `TextureView` mode with **CARTO Dark Matter / Positron** vector tiles (automatic **OpenFreeMap** fallback), date-line-safe curved great-circle arcs, smooth 120 Hz A → B aircraft gliding, 7,913 bundled worldwide airports with IANA time zones, real live-map frosted glass refraction (**Haze `1.6.10`**), and an always-visible attribution chip (`© OSM · CARTO` / `© OSM · OpenFreeMap`).
-- **Full Light & Dark Modes + Hardware-Adaptive Corner Geometry**
-  - Semantic `System | Light | Dark` theme palette paired with Android `WindowInsets.getRoundedCorner()` (`LocalDisplayCornerRadii`) so sheets, cards, viewport clips, and floating Liquid Glass bars adapt concentrically to every Android 14+ phone — from sharp-cornered displays to high-radius curved bezels.
-- **1,020 ms 120 Hz Canvas Cold-Start Takeoff Animation & Vector Motion**
-  - Pure Jetpack Compose `Canvas` Bezier takeoff contrail sequence (`PathMeasure` Cyan → Emerald contrail, radar pulse rings, seamless SplashScreen handoff & dissolve; strictly one-shot and respecting system reduced-motion), plus isolated zero-parent-recomposition beacon and `IN_FLIGHT` radar ping indicators.
-- **100% On-Device Ticket & Itinerary Import + Home Screen Widget**
-  - **Offline ML Kit Scanning:** Scan boarding pass barcodes (IATA BCBP) and multi-page e-ticket PDFs/photos with zero cloud uploads.
-  - **CSV, Calendar & Share Sheet (`ACTION_SEND`):** Import Flighty / myFlightradar24 / standard CSV logs via `OpenDocument`, scan local calendar flights on tap (`READ_CALENDAR` opt-in), share confirmation emails/PDFs directly to SkyPulse, or write flights back to your calendar via zero-permission `Intent.ACTION_INSERT`.
-  - **Jetpack Glance Home Screen Widget (`1.1.1`):** Reads directly from local storage and refreshes automatically when flights change.
-- **Automatic T−3h Android Live Updates**
-  - Schedules an `AlarmManager` wake trigger 3 hours before departure (surviving reboots via `BOOT_COMPLETED`) backed by a `specialUse` foreground service rendering `Notification.ProgressStyle` (`PROMOTED_ONGOING`) on Android 16/17 and rich ongoing progress notifications on Android 14–15.
+- **Calm Dark-Mode Palette, Decluttered Boarding Card & Aligned Controls *(v4.2.1–v4.3.0)***
+  - Softened OLED-friendly dark accents and primary text (`#ECECF1`), single status-aware progress fill, compact terminal labels (`Terminal 5` → `T5`, `Term. 2a` → `T2A`), scrolling `AIRCRAFT` marquee for long aircraft names, dead-level aligned `38dp` `PREVIEW & TESTING` buttons in Settings, and a calibrated **pull-down Flight Banner gesture** (`96dp` damped / `~284dp` raw pull, `Pull further for Map` → `Release for Map`) that ignores casual bumps and springs smoothly to the Map tab.
+- **Typo-Tolerant Offline Search, Persistent Route Selector & Full Date Pickers *(v4.3.0)***
+  - Pure-Kotlin Damerau-Levenshtein fuzzy parser resolves natural queries offline in milliseconds (e.g., `"flgiht frm signapore to melborne 20th decmeber"` → `SIN → MEL · 20 Dec`, `"emriates 406 1st jan"` → `EK 406 · 1 Jan`) while keeping 3-letter IATA / 2-letter airline codes exact.
+  - **Find by Route** keeps airport suggestions visible even on exact 3-letter matches until confirmed, locking into sleek compact **`54dp` removable selector pills** (`DXB · Dubai International`) above a single-row calendar date selector (`Today`, `Tomorrow`, `+2d`, + `Pick Date`).
+- **Multi-Leg PDF & Barcode Scanner + Upgraded Gmail Calendar Hub Resolver *(v4.2.2–v4.3.0)***
+  - **Uncapped Offline ML Kit Scanner:** Scans *every* page of multi-page e-ticket PDFs off-main-thread with per-page bitmap recycling (no OOM on low-RAM phones), parses multi-leg IATA M-type BCBP barcodes (`M2`–`M9`), and presents a selectable **Multi-Flight Checklist** (`Add All X Flights` + inline per-leg edit).
+  - **Gmail & Airline Auto-Calendar Import:** Resolves arrow-free Gmail / airline events (e.g., `"Flight to Dubai (EK 569)"` + `EVENT_LOCATION: "Bengaluru BLR"` → `BLR → DXB`) using a commercial-hub ranker and optional keyless online route fallback, preserving exact `DTSTART`/`DTEND` time zones.
+- **Zero-Server Passport Sharing & Exclusive Settings `.CSV` Export *(v4.3.0)***
+  - **Long-Press Flight Sharing (`skypulse://import`):** Long-press any flight in **Passport** to share a compact self-contained deep link + summary (stripping seat & booking ref/PNR by default) or a single-flight `.CSV`. Recipients import via `ACTION_VIEW`, `ACTION_SEND`, or pasting into **Import & Sync** with duplicate detection.
+  - **Universal `.CSV` Export & Import:** Export your full logbook exclusively from **Settings → Data, Backup & Sync → Export Flights (.CSV)** using RFC-4180 headers compatible with **Flighty**, **myFlightradar24**, and **byAir** (lossless round-trip with **Import `.CSV`**).
+- **Real GPU Vector Map & Adaptive Frosted Glass**
+  - Powered by **MapLibre Native (`13.8.0`)** in `TextureView` mode with **CARTO Dark Matter / Positron** vector tiles (automatic **OpenFreeMap** fallback), date-line-safe curved great-circle arcs, smooth 120 Hz A → B aircraft gliding, 7,913 bundled worldwide airports with IANA time zones, **Haze `1.6.10`** live-map frosted glass refraction, and an **adaptive reduced-blur fallback** that swaps heavy blur for crisp hardware-composited scrims in Power Saver, low-RAM devices, or via **Settings → Appearance & Performance**.
+- **4-Size One UI Glance Widget Suite (`Glass` / `Black` / `White` / `System`) & API 36 Live Notifications *(v4.3.0)***
+  - **Jetpack Glance Widgets (`1.1.1`):** Four dedicated receivers selectable directly from the One UI / launcher long-press **`Widgets`** menu — **`2×1` Pill** (`44dp` corners), **`2×2` Squircle** (`28dp`), **`4×2` Medium** (`28dp`), and **`4×3` Banner** (`28dp`) — with **`Glass` (`Transparent`) default** plus **`Black`**, **`White`**, and **`System`** themes, live Compose config preview, per-widget persistence, and diff-gated updates.
+  - **Android 16+ `Notification.ProgressStyle` Live Updates:** T−3h scheduled `AlarmManager` wake triggers (surviving reboots) backed by a `specialUse` foreground service rendering color-coded flown/remaining segments, milestone points, a plane tracker icon, status chips, and strict diff-gating (rich ongoing progress fallback on Android 14–15).
+- **Hardware-Adaptive Corners & 120 Hz Cold-Start Takeoff Animation**
+  - Semantic `System | Light | Dark` theme palette paired with `WindowInsets.getRoundedCorner()` (`LocalDisplayCornerRadii`) and a one-shot 1,020 ms pure-Compose `Canvas` Bezier takeoff contrail sequence respecting reduced-motion settings.
+- **Seamless v3 Proof-of-Rotation APK Signing *(GitHub Flavor Only)***
+  - Direct-download `github` release APKs embed an Android **v3 proof-of-rotation signing lineage** (`minSdk = 34`, `--set-installed-data true --set-permission true`) alongside a signing-certificate history pre-check in `AppUpdateManager`, allowing clean upgrades from older debug-signed GitHub installs while preserving local flight logs (`playRelease` untouched).
 
 ---
 
@@ -125,14 +134,14 @@ SkyPulse is strictly **client-only** with **zero developer servers, zero analyti
 - **HTTPS-Only Transport:** Global `network_security_config.xml` enforces `cleartextTrafficPermitted="false"`.
 - **Hardware-Backed Keystore Encryption:** Your optional AirLabs API key is encrypted at rest using **AES-256-GCM** inside the **Android Keystore** (`skypulse_key_v1.bin`) and excluded from cloud backups and device transfers.
 - **In-App WebView Session Purge:** Immediately after capturing your AirLabs key — or whenever the onboarding sheet is dismissed — SkyPulse purges `CookieManager` cookies, `WebStorage`, cache, history, and form data.
-- **Strict Backup Allow-List:** `backup_rules.xml` and `data_extraction_rules.xml` allow-list only your flight logbook (`skypulse_flights_v2.json`); secrets, settings, caches, and WebView data are excluded.
-- **Zero Personal Data in Network Calls:** Outbound HTTPS requests send only public aviation identifiers (ICAO callsigns, aircraft hex/registration codes, airport ICAO codes, or map tile coordinates) — never your PNR, seat, name, email, calendar, or ticket images.
+- **Zero-Server Flight Sharing & Backups:** Passport share links (`skypulse://import`) strip seat & PNR by default; `backup_rules.xml` and `data_extraction_rules.xml` allow-list only `skypulse_flights_v2.json`.
+- **Zero Personal Data in Network Calls:** Outbound HTTPS requests send only public aviation identifiers (ICAO callsigns, flight numbers, aircraft hex/registration codes, airport ICAO codes, or map tile coordinates) — never your PNR, seat, name, email, calendar, or ticket images.
 
 ---
 
 ## 📡 Automatic T−3h Live Tracking & Free Quota
 
-When **Auto Live Updates (3h Before)** is enabled, local UI and notification progress tick every **15–30 seconds** with zero network calls, while smart phase-based polling keeps live telemetry fresh at **$0/month**:
+When **Auto Live Updates (3h Before)** is enabled, background UI tickers pause when outside the foreground service and notification/widget updates are diff-gated to save battery, while smart phase-based polling keeps live telemetry fresh at **$0/month**:
 
 | Flight Phase | Optional AirLabs Poll *(1,000 req/mo free)* | Layer 1 Keyless ADS-B *(adsb.lol → adsb.fi → OpenSky)* |
 | :--- | :--- | :--- |
@@ -167,36 +176,39 @@ SkyPulse is built for **all Android 14+ (`arm64-v8a`) phones** and requires no S
 
 ### Run Unit Tests, Lint & Build Both Distribution Flavors
 ```powershell
-# Unit tests across both flavors (53 tests)
+# Unit tests across both flavors (69/69 unit tests passed, 0 lint errors)
 .\gradlew.bat testGithubDebugUnitTest testPlayDebugUnitTest --console=plain
 
 # Lint checks
 .\gradlew.bat lintGithubDebug lintVitalGithubRelease lintVitalPlayRelease --console=plain
 
-# GitHub / Obtainium Release APK (in-app SHA-256 OTA updater enabled)
+# GitHub / Obtainium Release APK (in-app SHA-256 + v3 proof-of-rotation lineage OTA updater enabled)
 .\gradlew.bat assembleGithubRelease --console=plain
 
-# Google Play Release AAB (in-app updater disabled, REQUEST_INSTALL_PACKAGES stripped)
+# Google Play Release AAB (in-app updater disabled, REQUEST_INSTALL_PACKAGES & SCHEDULE_EXACT_ALARM stripped)
 .\gradlew.bat bundlePlayRelease --console=plain
 ```
-- **GitHub Release APK:** `app\build\outputs\apk\github\release\SkyPulse-v4.2.0-arm64-v8a.apk` (`arm64-v8a` only, 16 KB aligned, `DEFAULT_AIRLABS_API_KEY = ""`)
+- **GitHub Release APK:** `app\build\outputs\apk\github\release\SkyPulse-v4.3.0-arm64-v8a.apk` (`36.60 MB`, `arm64-v8a` only, 16 KB aligned, `DEFAULT_AIRLABS_API_KEY = ""`)
 - **Google Play AAB:** `app\build\outputs\bundle\playRelease\app-play-release.aab`
-- **Optional Release Signing Keystore:** Add a gitignored `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) in the project root.
+- **Optional Release Signing Keystore:** Add a gitignored `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) in the project root (and optional gitignored `skypulse.lineage` for GitHub v3 proof-of-rotation signing).
 
 ---
 
-## 🗺️ Future Releases & Planned Roadmap (`$0/month`)
+## 🗺️ Future Releases & Planned Roadmap
 
-### Wear OS Companion App (`$0/month`)
+### 1. Wear OS Companion App (`$0/month`)
 - **Module Split:** Extract `model/` (`Flight`, `Airport`, `FlightClock`, `ThemeMode`) and `data/` (`FlightArcGeometry`, `FlightFactory`) into a pure Kotlin `:shared-core` module shared by `:app` and `:wear` (Wear OS 4+ / 5+).
 - **Watch Surfaces:** Jetpack Compose for Wear OS (`ScalingLazyColumn`, curved `TimeText`), glanceable **Wear OS Tile** (route, countdown, gate, delay badge), and **Watch Face Complications** (`SHORT_TEXT` / `RANGED_VALUE` flight progress).
 - **Zero-Cost Sync & Releases:** Mirror `skypulse_flights_v2.json` phone-to-watch via Google Play Services `Wearable Data Layer API` (`DataClient`) — zero cloud servers and zero API keys required on the watch — published alongside the phone APK with an independent `versionCode` offset (`20000+`).
+
+### 2. Clean Speedtest Alternative
+- A minimal, ad-free, "it just works" alternative to `speedtest.com` with clean design — follow upcoming releases at [github.com/stevebrajesh9](https://github.com/stevebrajesh9).
 
 ---
 
 ## 📄 Map & Data Attributions
 
-SkyPulse displays live map and open-data attributions directly inside the app (via the map attribution chip and **Settings → About & Attributions → Data Sources & Attributions**):
+SkyPulse displays live map and open-data attributions directly inside the app (via the map attribution chip and **Settings → About, License & Future Projects → About & Attributions → Data Sources & Attributions**):
 
 - **Map Vector Tiles:** © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors ([ODbL 1.0](https://opendatacommons.org/licenses/odbl/)), © [CARTO](https://carto.com/attributions), and [OpenFreeMap](https://openfreemap.org/) / OpenMapTiles.
 - **Keyless Live ADS-B Telemetry:** Contains data from [ADSB.lol](https://www.adsb.lol/) ([ODbL 1.0](https://opendatacommons.org/licenses/odbl/)), [adsb.fi](https://adsb.fi/) (personal/non-commercial open data), and [OpenSky Network](https://opensky-network.org/).
@@ -211,6 +223,9 @@ SkyPulse displays live map and open-data attributions directly inside the app (v
 
 ## ⚖️ License
 
-Copyright © 2026 SkyPulse. **All rights reserved.** See [LICENSE](LICENSE) for details.
+**Source-Available — [PolyForm Noncommercial License 1.0.0](LICENSE)**  
+Required Notice: Copyright (c) 2026 [Steve Brajesh](https://github.com/stevebrajesh9) ([https://github.com/stevebrajesh9/SkyPulse](https://github.com/stevebrajesh9/SkyPulse))
 
-No copying, modification, redistribution, sublicensing, or republishing is permitted without prior written permission. Third-party open-source libraries and datasets remain governed by their respective licenses (listed above under **Map & Data Attributions**).
+In plain English: you are free to inspect, build, modify, and share SkyPulse for **personal, educational, research, hobby, charitable, and other noncommercial purposes** (including keeping the license URL and `Required Notice:` line intact). **Commercial use requires prior written permission from the copyright holder.**
+
+Third-party libraries and datasets remain governed by their respective licenses (listed above under **Map & Data Attributions**).

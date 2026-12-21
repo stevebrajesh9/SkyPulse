@@ -37,6 +37,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.IntOffset
@@ -44,21 +45,23 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.skypulse.flighttracker.config.AppConfig
 import com.skypulse.flighttracker.ui.theme.LocalReducedBlur
+import com.skypulse.flighttracker.ui.theme.LocalReducedMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
  * True Apple iOS-style presentation sheet (replaces Material 3 ModalBottomSheet).
  *
- * Fixes both Material 3 bugs completely:
- *  - Single continuous critically-damped spring rise (zero two-stage slow creep at top edge).
- *  - Always dismissible at any instant (scrim tap, Back, close button, or drag down).
- *  - Single-authority NestedScrollConnection: dragging down from the handle OR from anywhere inside
- *    scrollable content once at scroll-top smoothly tracks your finger 1:1 with ZERO bounce loop.
- *  - Reports `onOpenFractionChanged(0f..1f)` so the underlying screen can scale down subtly like iOS.
+ * - Tightened critically-damped 120 Hz spring rise with zero two-stage slow creep.
+ * - Always interruptible & dismissible (scrim tap, Back, close button, or drag down).
+ * - Single-authority NestedScrollConnection + VelocityTracker grabber handoff so flings carry
+ *   real finger velocity straight into open/close springs with zero bounce loop.
+ * - Reports `onOpenFractionChanged(0f..1f)` so the underlying screen scales down subtly like iOS.
  */
 @Composable
 fun AppleSheetOverlay(
@@ -70,36 +73,76 @@ fun AppleSheetOverlay(
     reducedBlur: Boolean = LocalReducedBlur.current,
     content: @Composable ColumnScope.(requestClose: () -> Unit) -> Unit
 ) {
+    val reducedMotion = LocalReducedMotion.current
     var mounted by remember { mutableStateOf(visible) }
     var sheetHeightPx by remember { mutableFloatStateOf(0f) }
     val isPreview = LocalInspectionMode.current
     val offsetY = remember { Animatable(if (isPreview && visible) 0f else 2400f) }
     val scope = rememberCoroutineScope()
+    var activeMotionJob by remember { mutableStateOf<Job?>(null) }
 
-    // Slightly slower, silkier Apple presentation curve at 120 Hz
     val openSpring = remember { SkyPulseMotion.sheetOpenSpring<Float>() }
     val closeSpring = remember { SkyPulseMotion.sheetCloseSpring<Float>() }
 
-    fun animateClose() {
-        scope.launch {
-            val target = sheetHeightPx.coerceAtLeast(1800f)
-            offsetY.animateTo(target, closeSpring)
-            mounted = false
-            onOpenFractionChanged(0f)
-            onDismiss()
+    fun animateToOpen(initialVelocity: Float = 0f) {
+        activeMotionJob?.cancel()
+        activeMotionJob = scope.launch {
+            if (reducedMotion) {
+                offsetY.snapTo(0f)
+            } else {
+                offsetY.animateTo(
+                    targetValue = 0f,
+                    animationSpec = openSpring,
+                    initialVelocity = initialVelocity
+                )
+            }
         }
     }
 
-    LaunchedEffect(visible, sheetHeightPx) {
+    fun animateClose(initialVelocity: Float = 0f) {
+        activeMotionJob?.cancel()
+        activeMotionJob = scope.launch {
+            try {
+                val target = sheetHeightPx.coerceAtLeast(1800f)
+                if (reducedMotion) {
+                    offsetY.snapTo(target)
+                } else {
+                    offsetY.animateTo(
+                        targetValue = target,
+                        animationSpec = closeSpring,
+                        initialVelocity = initialVelocity.coerceAtLeast(0f)
+                    )
+                }
+                mounted = false
+                onOpenFractionChanged(0f)
+                onDismiss()
+            } catch (_: CancellationException) {
+                // Interrupted by a mid-close drag-up or reopen — retarget seamlessly.
+            }
+        }
+    }
+
+    LaunchedEffect(visible, sheetHeightPx, reducedMotion) {
         if (visible) {
+            val wasUnmounted = !mounted
             mounted = true
             if (sheetHeightPx > 0f) {
-                if (offsetY.value > sheetHeightPx) offsetY.snapTo(sheetHeightPx)
-                offsetY.animateTo(0f, openSpring)
+                if (wasUnmounted || offsetY.value > sheetHeightPx) {
+                    offsetY.snapTo(sheetHeightPx)
+                }
+                if (reducedMotion) {
+                    offsetY.snapTo(0f)
+                } else {
+                    offsetY.animateTo(0f, openSpring)
+                }
             }
         } else if (mounted) {
             val target = sheetHeightPx.coerceAtLeast(1800f)
-            offsetY.animateTo(target, closeSpring)
+            if (reducedMotion) {
+                offsetY.snapTo(target)
+            } else {
+                offsetY.animateTo(target, closeSpring)
+            }
             mounted = false
             onOpenFractionChanged(0f)
         }
@@ -118,12 +161,12 @@ fun AppleSheetOverlay(
     BackHandler(enabled = visible) { animateClose() }
 
     // Single-authority nested scroll: when the inner list is at top and user drags downward,
-    // we take over and pull the sheet down smoothly 1:1; when releasing, snap cleanly open or closed.
-    val nestedScroll = remember(sheetHeightPx) {
+    // we take over and pull the sheet down smoothly 1:1; when releasing, hand off real velocity.
+    val nestedScroll = remember(sheetHeightPx, reducedMotion) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                // If sheet is already pulled down partially and user pushes back UP, push sheet up first
                 if (available.y < 0f && offsetY.value > 0f) {
+                    activeMotionJob?.cancel()
                     val next = (offsetY.value + available.y).coerceAtLeast(0f)
                     val consumed = next - offsetY.value
                     scope.launch { offsetY.snapTo(next) }
@@ -133,8 +176,8 @@ fun AppleSheetOverlay(
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                // Inner scroll hit top edge and still has downward drag -> pull sheet down cleanly
                 if (available.y > 0f && source == NestedScrollSource.UserInput) {
+                    activeMotionJob?.cancel()
                     val next = (offsetY.value + available.y).coerceAtLeast(0f)
                     scope.launch { offsetY.snapTo(next) }
                     return Offset(0f, available.y)
@@ -146,7 +189,11 @@ fun AppleSheetOverlay(
                 if (offsetY.value > 0f) {
                     val dismiss = offsetY.value > sheetHeightPx * AppConfig.SHEET_DISMISS_FRACTION ||
                         available.y > AppConfig.SHEET_DISMISS_FLING_VELOCITY
-                    if (dismiss) animateClose() else offsetY.animateTo(0f, openSpring)
+                    if (dismiss) {
+                        animateClose(initialVelocity = available.y)
+                    } else {
+                        animateToOpen(initialVelocity = available.y)
+                    }
                     return available
                 }
                 return Velocity.Zero
@@ -156,7 +203,11 @@ fun AppleSheetOverlay(
                 if (offsetY.value > 0f) {
                     val dismiss = offsetY.value > sheetHeightPx * AppConfig.SHEET_DISMISS_FRACTION ||
                         available.y > AppConfig.SHEET_DISMISS_FLING_VELOCITY
-                    if (dismiss) animateClose() else offsetY.animateTo(0f, openSpring)
+                    if (dismiss) {
+                        animateClose(initialVelocity = available.y)
+                    } else {
+                        animateToOpen(initialVelocity = available.y)
+                    }
                 }
                 return Velocity.Zero
             }
@@ -174,7 +225,7 @@ fun AppleSheetOverlay(
     val fallbackFill = rememberAdaptiveGlassFill(reducedBlur = reducedBlur)
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Dimmed backdrop scrim (tap anywhere above sheet to close)
+        // Dimmed backdrop scrim (tap anywhere above sheet to close immediately)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -182,7 +233,7 @@ fun AppleSheetOverlay(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = ::animateClose
+                    onClick = { animateClose() }
                 )
         )
 
@@ -199,13 +250,7 @@ fun AppleSheetOverlay(
                 .fillMaxHeight(heightFraction)
                 .onSizeChanged { size ->
                     val h = size.height.toFloat()
-                    if (sheetHeightPx == 0f && h > 0f) {
-                        sheetHeightPx = h
-                        scope.launch {
-                            offsetY.snapTo(h)
-                            if (visible) offsetY.animateTo(0f, openSpring)
-                        }
-                    } else if (h > 0f) {
+                    if (h > 0f && sheetHeightPx != h) {
                         sheetHeightPx = h
                     }
                 }
@@ -232,26 +277,33 @@ fun AppleSheetOverlay(
                     }
                 }
             Column(modifier = columnModifier) {
-                // Dedicated Apple drag grabber pill (works anytime regardless of scroll position)
+                // Dedicated Apple drag grabber pill with VelocityTracker handoff
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .pointerInput(sheetHeightPx) {
-                            var dragVelocityHint = 0f
+                        .pointerInput(sheetHeightPx, reducedMotion) {
+                            val tracker = VelocityTracker()
                             detectVerticalDragGestures(
+                                onDragStart = {
+                                    activeMotionJob?.cancel()
+                                    tracker.resetTracking()
+                                },
                                 onDragEnd = {
-                                    scope.launch {
-                                        val dismiss = offsetY.value > sheetHeightPx * AppConfig.SHEET_HANDLE_DISMISS_FRACTION ||
-                                            dragVelocityHint > AppConfig.SHEET_HANDLE_DISMISS_DRAG
-                                        if (dismiss) animateClose() else offsetY.animateTo(0f, openSpring)
+                                    val velocityY = tracker.calculateVelocity().y
+                                    val dismiss = offsetY.value > sheetHeightPx * AppConfig.SHEET_HANDLE_DISMISS_FRACTION ||
+                                        velocityY > AppConfig.SHEET_DISMISS_FLING_VELOCITY
+                                    if (dismiss) {
+                                        animateClose(initialVelocity = velocityY)
+                                    } else {
+                                        animateToOpen(initialVelocity = velocityY)
                                     }
                                 },
                                 onDragCancel = {
-                                    scope.launch { offsetY.animateTo(0f, openSpring) }
+                                    animateToOpen(initialVelocity = 0f)
                                 },
-                                onVerticalDrag = { _, dragAmount ->
-                                    dragVelocityHint = dragAmount
+                                onVerticalDrag = { change, dragAmount ->
+                                    tracker.addPosition(change.uptimeMillis, change.position)
                                     scope.launch {
                                         offsetY.snapTo((offsetY.value + dragAmount).coerceAtLeast(0f))
                                     }
@@ -268,7 +320,7 @@ fun AppleSheetOverlay(
                     )
                 }
 
-                content(::animateClose)
+                content { animateClose() }
             }
         }
     }

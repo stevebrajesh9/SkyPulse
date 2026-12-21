@@ -20,8 +20,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -94,6 +95,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -137,7 +139,9 @@ import com.skypulse.flighttracker.ui.screens.FlightsScreen
 import com.skypulse.flighttracker.ui.screens.MapScreen
 import com.skypulse.flighttracker.ui.screens.PassportScreen
 import com.skypulse.flighttracker.ui.screens.SettingsScreen
+import com.skypulse.flighttracker.ui.theme.LocalReducedMotion
 import com.skypulse.flighttracker.ui.theme.ProvideReducedBlur
+import com.skypulse.flighttracker.ui.theme.ProvideReducedMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
@@ -188,14 +192,16 @@ class MainActivity : ComponentActivity() {
                     controller.isAppearanceLightNavigationBars = !isDark
                 }
                 ProvideDisplayCornerRadii {
-                    ProvideReducedBlur(reducedBlur = settings.reducedBlur) {
-                        SkyPulseApp(
-                            vm = vm,
-                            openSharedSheetRequest = pendingSharedSheetOpen.value,
-                            onConsumeSharedSheetRequest = { pendingSharedSheetOpen.value = false },
-                            openMapRequest = pendingOpenMapRequest.value,
-                            onConsumeOpenMapRequest = { pendingOpenMapRequest.value = false }
-                        )
+                    ProvideReducedMotion {
+                        ProvideReducedBlur(reducedBlur = settings.reducedBlur) {
+                            SkyPulseApp(
+                                vm = vm,
+                                openSharedSheetRequest = pendingSharedSheetOpen.value,
+                                onConsumeSharedSheetRequest = { pendingSharedSheetOpen.value = false },
+                                openMapRequest = pendingOpenMapRequest.value,
+                                onConsumeOpenMapRequest = { pendingOpenMapRequest.value = false }
+                            )
+                        }
                     }
                 }
             }
@@ -287,6 +293,7 @@ fun SkyPulseApp(
 ) {
     val colors = SkyPulseTheme.colors
     val cornerRadii = LocalDisplayCornerRadii.current
+    val reducedMotion = LocalReducedMotion.current
     val context = LocalContext.current
     val mapHazeState = rememberHazeState()
     val appReady by vm.appReady.collectAsState()
@@ -481,13 +488,13 @@ fun SkyPulseApp(
                     .hazeSource(state = mapHazeState)
             )
 
-            // Tab 1: Flights foreground card & carousel (glides smoothly down when switching to Map)
+            // Tab 1: Flights foreground card & carousel (crisp ease-out exit, tight spatial enter)
             AnimatedVisibility(
                 visible = currentTab == SkyPulseTab.FLIGHTS,
-                enter = slideInVertically(SkyPulseMotion.spatialSpring()) { it / 5 } +
-                    fadeIn(SkyPulseMotion.effectSpring()),
-                exit = slideOutVertically(SkyPulseMotion.gentleSpring()) { it / 4 } +
-                    fadeOut(SkyPulseMotion.effectSpring())
+                enter = if (reducedMotion) fadeIn(tween(0)) else slideInVertically(SkyPulseMotion.utilitySpring()) { it / 7 } +
+                    fadeIn(SkyPulseMotion.utilityFadeTween()),
+                exit = if (reducedMotion) fadeOut(tween(0)) else slideOutVertically(SkyPulseMotion.tabExitTween()) { it / 6 } +
+                    fadeOut(SkyPulseMotion.tabExitTween())
             ) {
                 FlightsScreen(
                     flights = flights,
@@ -512,10 +519,10 @@ fun SkyPulseApp(
             // Tab 2: Map HUD overlay (floats cleanly above persistent MapLibre map)
             AnimatedVisibility(
                 visible = currentTab == SkyPulseTab.MAP,
-                enter = fadeIn(SkyPulseMotion.effectSpring()) +
-                    scaleIn(initialScale = 0.98f, animationSpec = SkyPulseMotion.gentleSpring()),
-                exit = fadeOut(SkyPulseMotion.effectSpring()) +
-                    scaleOut(targetScale = 0.98f, animationSpec = SkyPulseMotion.gentleSpring())
+                enter = if (reducedMotion) fadeIn(tween(0)) else fadeIn(SkyPulseMotion.utilityFadeTween()) +
+                    scaleIn(initialScale = 0.985f, animationSpec = SkyPulseMotion.utilitySpring()),
+                exit = if (reducedMotion) fadeOut(tween(0)) else fadeOut(SkyPulseMotion.tabExitTween()) +
+                    scaleOut(targetScale = 0.985f, animationSpec = SkyPulseMotion.tabExitTween())
             ) {
                 MapScreen(
                     flights = flights,
@@ -540,10 +547,10 @@ fun SkyPulseApp(
             // Tab 3: Flight Passport (slides in cleanly over obsidian canvas)
             AnimatedVisibility(
                 visible = currentTab == SkyPulseTab.PASSPORT,
-                enter = slideInVertically(SkyPulseMotion.spatialSpring()) { it / 10 } +
-                    fadeIn(SkyPulseMotion.effectSpring()),
-                exit = slideOutVertically(SkyPulseMotion.gentleSpring()) { it / 12 } +
-                    fadeOut(SkyPulseMotion.effectSpring())
+                enter = if (reducedMotion) fadeIn(tween(0)) else slideInVertically(SkyPulseMotion.utilitySpring()) { it / 14 } +
+                    fadeIn(SkyPulseMotion.utilityFadeTween()),
+                exit = if (reducedMotion) fadeOut(tween(0)) else slideOutVertically(SkyPulseMotion.tabExitTween()) { it / 16 } +
+                    fadeOut(SkyPulseMotion.tabExitTween())
             ) {
                 PassportScreen(
                     flights = flights,
@@ -845,59 +852,93 @@ private fun AppleLiquidGlassBottomBar(
             ) {
                 val slotWidthDp = maxWidth / tabs.size
                 val slotWidthPx = with(density) { slotWidthDp.toPx() }
-                val maxOffsetPx = slotWidthPx * (tabs.size - 1)
+                val maxOffsetPx = (slotWidthPx * (tabs.size - 1)).coerceAtLeast(0f)
+                val reducedMotion = LocalReducedMotion.current
+                val barScope = rememberCoroutineScope()
 
                 var isDragging by remember { mutableStateOf(false) }
-                var dragOffsetPx by remember { mutableFloatStateOf(currentTab.ordinal * slotWidthPx) }
+                val lensOffsetPx = remember { Animatable(currentTab.ordinal * slotWidthPx) }
                 val latestTab by rememberUpdatedState(currentTab)
                 val latestOnSelectTab by rememberUpdatedState(onSelectTab)
 
-                val animatedOffsetDp by animateDpAsState(
-                    targetValue = slotWidthDp * currentTab.ordinal,
-                    animationSpec = SkyPulseMotion.snappySpring(),
-                    label = "liquid_lens_slide"
-                )
+                // Re-sync pill position whenever tab changes externally or bar width changes
+                LaunchedEffect(currentTab, slotWidthPx, isDragging, reducedMotion) {
+                    if (!isDragging) {
+                        val targetPx = (currentTab.ordinal * slotWidthPx).coerceIn(0f, maxOffsetPx)
+                        if (reducedMotion || slotWidthPx <= 0f) {
+                            lensOffsetPx.snapTo(targetPx)
+                        } else {
+                            lensOffsetPx.animateTo(
+                                targetValue = targetPx,
+                                animationSpec = SkyPulseMotion.snappySpring()
+                            )
+                        }
+                    }
+                }
                 val lensScaleX by animateFloatAsState(
                     targetValue = if (isDragging) 1.07f else 1.0f,
-                    animationSpec = SkyPulseMotion.snappySpring(),
+                    animationSpec = if (reducedMotion) snap() else SkyPulseMotion.snappySpring(),
                     label = "lens_scale_x"
                 )
                 val lensScaleY by animateFloatAsState(
                     targetValue = if (isDragging) 1.04f else 1.0f,
-                    animationSpec = SkyPulseMotion.snappySpring(),
+                    animationSpec = if (reducedMotion) snap() else SkyPulseMotion.snappySpring(),
                     label = "lens_scale_y"
                 )
 
-                val currentOffsetPx = if (isDragging) {
-                    dragOffsetPx.coerceIn(0f, maxOffsetPx)
-                } else {
-                    with(density) { animatedOffsetDp.toPx() }
-                }
+                val currentOffsetPx = lensOffsetPx.value.coerceIn(0f, maxOffsetPx)
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(slotWidthPx) {
+                        .pointerInput(slotWidthPx, maxOffsetPx, reducedMotion) {
+                            val tracker = VelocityTracker()
                             detectHorizontalDragGestures(
                                 onDragStart = { startOffset ->
                                     isDragging = true
-                                    dragOffsetPx = (startOffset.x - slotWidthPx * 0.5f).coerceIn(0f, maxOffsetPx)
-                                    val idx = (dragOffsetPx / slotWidthPx).roundToInt().coerceIn(0, tabs.lastIndex)
+                                    tracker.resetTracking()
+                                    val snappedStart = (startOffset.x - slotWidthPx * 0.5f).coerceIn(0f, maxOffsetPx)
+                                    barScope.launch { lensOffsetPx.snapTo(snappedStart) }
+                                    val idx = (snappedStart / slotWidthPx.coerceAtLeast(1f)).roundToInt().coerceIn(0, tabs.lastIndex)
                                     if (tabs[idx] != latestTab) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         latestOnSelectTab(tabs[idx])
                                     }
                                 },
-                                onHorizontalDrag = { _, dragAmount ->
-                                    dragOffsetPx = (dragOffsetPx + dragAmount).coerceIn(0f, maxOffsetPx)
-                                    val idx = (dragOffsetPx / slotWidthPx).roundToInt().coerceIn(0, tabs.lastIndex)
+                                onHorizontalDrag = { change, dragAmount ->
+                                    tracker.addPosition(change.uptimeMillis, change.position)
+                                    val next = (lensOffsetPx.value + dragAmount).coerceIn(0f, maxOffsetPx)
+                                    barScope.launch { lensOffsetPx.snapTo(next) }
+                                    val idx = (next / slotWidthPx.coerceAtLeast(1f)).roundToInt().coerceIn(0, tabs.lastIndex)
                                     if (tabs[idx] != latestTab) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         latestOnSelectTab(tabs[idx])
                                     }
                                 },
-                                onDragEnd = { isDragging = false },
-                                onDragCancel = { isDragging = false }
+                                onDragEnd = {
+                                    val velocityX = tracker.calculateVelocity().x
+                                    val targetPx = (latestTab.ordinal * slotWidthPx).coerceIn(0f, maxOffsetPx)
+                                    isDragging = false
+                                    barScope.launch {
+                                        if (reducedMotion) {
+                                            lensOffsetPx.snapTo(targetPx)
+                                        } else {
+                                            lensOffsetPx.animateTo(
+                                                targetValue = targetPx,
+                                                animationSpec = SkyPulseMotion.snappySpring(),
+                                                initialVelocity = velocityX.coerceIn(-4500f, 4500f)
+                                            )
+                                        }
+                                    }
+                                },
+                                onDragCancel = {
+                                    val targetPx = (latestTab.ordinal * slotWidthPx).coerceIn(0f, maxOffsetPx)
+                                    isDragging = false
+                                    barScope.launch {
+                                        if (reducedMotion) lensOffsetPx.snapTo(targetPx)
+                                        else lensOffsetPx.animateTo(targetPx, SkyPulseMotion.snappySpring())
+                                    }
+                                }
                             )
                         }
                 ) {
@@ -1014,6 +1055,7 @@ private fun FloatingStatusBanner(
     modifier: Modifier = Modifier
 ) {
     val colors = SkyPulseTheme.colors
+    val reducedMotion = LocalReducedMotion.current
     var lastNonNullBanner by remember { mutableStateOf<StatusBanner?>(null) }
     SideEffect {
         if (statusBanner != null) lastNonNullBanner = statusBanner
@@ -1023,19 +1065,27 @@ private fun FloatingStatusBanner(
 
     AnimatedVisibility(
         visible = statusBanner != null,
-        enter = slideInVertically(SkyPulseMotion.bannerEnterSpring()) { -it / 2 } +
-            scaleIn(initialScale = 0.94f, animationSpec = SkyPulseMotion.bannerEnterSpring()) +
-            fadeIn(SkyPulseMotion.bannerFadeTween()),
-        exit = slideOutVertically(SkyPulseMotion.bannerExitTween()) { -it / 2 } +
-            scaleOut(targetScale = 0.95f, animationSpec = SkyPulseMotion.bannerExitTween()) +
-            fadeOut(SkyPulseMotion.bannerFadeTween()),
+        enter = if (reducedMotion) {
+            fadeIn(tween(0))
+        } else {
+            slideInVertically(SkyPulseMotion.bannerEnterSpring()) { -it / 2 } +
+                scaleIn(initialScale = 0.94f, animationSpec = SkyPulseMotion.bannerEnterSpring()) +
+                fadeIn(SkyPulseMotion.bannerFadeTween())
+        },
+        exit = if (reducedMotion) {
+            fadeOut(tween(0))
+        } else {
+            slideOutVertically(SkyPulseMotion.bannerExitTween()) { -it / 2 } +
+                scaleOut(targetScale = 0.96f, animationSpec = SkyPulseMotion.bannerExitTween()) +
+                fadeOut(SkyPulseMotion.bannerFadeTween())
+        },
         modifier = modifier
     ) {
         LiquidGlassSurface(
             shape = bannerShape,
             hazeState = hazeState,
             modifier = Modifier
-                .animateContentSize(animationSpec = SkyPulseMotion.gentleSpring())
+                .animateContentSize(animationSpec = if (reducedMotion) snap() else SkyPulseMotion.utilitySpring())
                 .pointerInput(Unit) {
                     var cumulativeDragY = 0f
                     detectVerticalDragGestures(

@@ -9,7 +9,6 @@ import android.graphics.Path as AndroidPath
 import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -35,6 +34,10 @@ import com.skypulse.flighttracker.data.AirportDirectory
 import com.skypulse.flighttracker.data.CurvedRouteArc
 import com.skypulse.flighttracker.data.FlightArcGeometry
 import com.skypulse.flighttracker.model.Flight
+import com.skypulse.flighttracker.ui.theme.LocalReducedBlur
+import com.skypulse.flighttracker.ui.theme.LocalReducedMotion
+import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
+import com.skypulse.flighttracker.ui.theme.SkyPulseMotionSpec
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import kotlin.math.hypot
 import org.maplibre.android.MapLibre
@@ -120,6 +123,8 @@ fun SkyPulseMapView(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val density = LocalDensity.current
+    val reducedBlur = LocalReducedBlur.current
+    val reducedMotion = LocalReducedMotion.current
     val latestOnMapTap by rememberUpdatedState(onMapTap)
     val latestOnTileSourceChanged by rememberUpdatedState(onActiveTileSourceChanged)
 
@@ -218,7 +223,7 @@ fun SkyPulseMapView(
     }
 
     // Push updated GeoJSON flight arcs, airport pills & aircraft positions to GPU layers with smooth A -> B glide
-    LaunchedEffect(mapRef, styleReady, styleVersion, isDarkTheme, visibleFlights, focusedFlight, showAllRoutes) {
+    LaunchedEffect(mapRef, styleReady, styleVersion, isDarkTheme, visibleFlights, focusedFlight, showAllRoutes, reducedBlur, reducedMotion) {
         val map = mapRef ?: return@LaunchedEffect
         if (!styleReady) return@LaunchedEffect
         val style = map.style ?: return@LaunchedEffect
@@ -245,7 +250,7 @@ fun SkyPulseMapView(
             }
         }
 
-        if (fromStates.isEmpty()) {
+        if (fromStates.isEmpty() || reducedMotion) {
             updateFlightLayers(style, context, visibleFlights, focusedArg, targetArcs, isDarkTheme)
             syncRenderedAircraft(renderedAircraft, visibleFlights, targetArcs)
             return@LaunchedEffect
@@ -256,15 +261,17 @@ fun SkyPulseMapView(
             maxJumpDeg < 1.5 -> 1150
             else -> 1500
         }
+        val minFrameIntervalNs = SkyPulseMotionSpec.mapFrameIntervalNs(reducedBlur)
         val anim = Animatable(0f)
-        var lastFrameMs = 0L
+        var lastFrameNs = 0L
         anim.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
+            // In-place A -> B aircraft travel keeps ease-in-out momentum across the route arc.
+            animationSpec = tween(durationMillis = durationMs, easing = SkyPulseMotion.EaseInOutTravel)
         ) {
-            val nowFrameMs = System.currentTimeMillis()
-            if (value < 0.999f && nowFrameMs - lastFrameMs < 16L) return@animateTo
-            lastFrameMs = nowFrameMs
+            val nowFrameNs = System.nanoTime()
+            if (value < 0.999f && nowFrameNs - lastFrameNs < minFrameIntervalNs) return@animateTo
+            lastFrameNs = nowFrameNs
 
             val t = value.toDouble()
             val frameArcs = visibleFlights.associate { flight ->
@@ -293,11 +300,11 @@ fun SkyPulseMapView(
     }
 
     // Smooth camera fly-to whenever focused flight, tab mode (padding), or Recenter changes
-    LaunchedEffect(mapRef, styleReady, focusedFlight?.id, showAllRoutes, visibleFlights.size, bottomPadPx, cameraResetKey) {
+    LaunchedEffect(mapRef, styleReady, focusedFlight?.id, showAllRoutes, visibleFlights.size, bottomPadPx, cameraResetKey, reducedMotion) {
         val map = mapRef ?: return@LaunchedEffect
         if (!styleReady) return@LaunchedEffect
         val targetFlights = if (!showAllRoutes && focusedFlight != null) listOf(focusedFlight) else visibleFlights
-        easeCameraToFlights(map, targetFlights, sidePadPx, topPadPx, bottomPadPx, interactive)
+        easeCameraToFlights(map, targetFlights, sidePadPx, topPadPx, bottomPadPx, interactive, reducedMotion)
     }
 
     AndroidView(
@@ -532,15 +539,18 @@ private fun easeCameraToFlights(
     sidePadPx: Int,
     topPadPx: Int,
     bottomPadPx: Int,
-    interactive: Boolean
+    interactive: Boolean,
+    reducedMotion: Boolean = false
 ) {
+    val durationMs = SkyPulseMotionSpec.durationMs(560, reducedMotion)
     if (flights.isEmpty()) {
         val pos = CameraPosition.Builder()
             .target(LatLng(20.0, 45.0))
             .zoom(1.8)
             .tilt(if (interactive) 20.0 else 0.0)
             .build()
-        map.easeCamera(CameraUpdateFactory.newCameraPosition(pos), 650)
+        val update = CameraUpdateFactory.newCameraPosition(pos)
+        if (durationMs == 0) map.moveCamera(update) else map.easeCamera(update, durationMs)
         return
     }
 
@@ -570,7 +580,7 @@ private fun easeCameraToFlights(
             sidePadPx,
             bottomPadPx
         )
-        map.easeCamera(update, 700)
+        if (durationMs == 0) map.moveCamera(update) else map.easeCamera(update, durationMs)
     }
 }
 

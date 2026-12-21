@@ -12,6 +12,24 @@ Newest entries are at the top. Format: **what changed** — *why*.
 
 ---
 
+## [4.3.3] – 2026-12-21
+
+### 120 Hz Motion Engineering Playbook Upgrade (Tartarotti & Kowalski Principles)
+- **Frequency-gated easing & unified spring palette** (`ui/theme/Motion.kt`) — *added pure unit-testable `SkyPulseMotionSpec` alongside `SkyPulseMotion` to internalize Tartarotti & Kowalski's motion playbook:*
+  - *Enter/exit transitions:* introduced `EaseOutCrisp` (`CubicBezierEasing(0.22f, 1f, 0.36f, 1f)`) for immediate start & soft settle; tightened `bannerExitTween` (`160 ms`), `bannerFadeTween` (`150 ms`), `utilityFadeTween` (`140 ms`), and `tabExitTween` (`150 ms`) — replacing slow-starting `FastOutSlowInEasing` exits.
+  - *In-place A → B travel:* retained `EaseInOutTravel` (`FastOutSlowInEasing`) for objects already visible on screen gliding between anchors (aircraft moving along route arcs).
+  - *Tightened repeat-action springs:* added near-critically damped `utilitySpring()` (`0.96f / 620f`) for repeated sheet mode, card, and tab switches; tightened `sheetOpenSpring` (`0.92f / 380f`), zero-bounce `sheetCloseSpring` (`1.0f / 480f`), `effectSpring` (`1.0f / 680f`), `spatialSpring` (`0.78f / 420f`), `snappySpring` (`0.72f / 520f`), `gentleSpring` (`0.84f / 290f`), and `rubberBandSpring` (`0.82f / 380f`).
+  - *Live reduced-motion propagation:* added `LocalReducedMotion` + `ProvideReducedMotion` observing `Settings.Global.ANIMATOR_DURATION_SCALE` via `ContentObserver` so durations collapse to `0 ms` and springs/ambient loops snap cleanly when accessibility reduced motion is enabled.
+- **Interruptible gesture velocity handoff across sheet, bottom bar & pull-to-map** (`ui/components/AppleSheet.kt`, `MainActivity.kt`, `ui/screens/FlightsScreen.kt`) — *eliminated disconnected fling stops and duplicate layout-race launches:*
+  - *`AppleSheetOverlay`:* replaced raw last-delta handle hint with `VelocityTracker` handoff, passed real `initialVelocity` into `onPreFling` / `onPostFling` / `animateClose` / `animateToOpen`, tracked an interruptible `activeMotionJob` so rapid mid-close drag-ups retarget cleanly, and consolidated mount/open/close into a single `LaunchedEffect`.
+  - *`AppleLiquidGlassBottomBar`:* replaced split `dragOffsetPx` + `animateDpAsState` with a single `Animatable` in pixels + `VelocityTracker` momentum handoff into `snappySpring()` on drag release.
+  - *`FlightsScreen` pull-to-map:* passed real `onPreFling` `available.y` velocity into `settleAnim.animateTo(0f, rubberBandSpring(), initialVelocity)` while keeping the deliberate `96 dp` threshold and `0.60` damping intact.
+- **True 120 Hz monotonic map frame pacing & faster utility flows** (`ui/components/SkyPulseMapView.kt`, `ui/components/AddFlightSheet.kt`, `ui/ColdStartLaunchOverlay.kt`) — *fixed `System.currentTimeMillis() < 16L` frame cap that locked aircraft glides to 60 fps on 120 Hz panels; switched to monotonic `System.nanoTime()` at **`8 ms` (`120 Hz`)** normally (`16 ms` under `LocalReducedBlur` / battery saver). Tightened `AddFlightSheet` mode switches to `utilitySpring()` with shorter travel (`it / 6`), kept `ColdStartLaunchOverlay` strictly one-shot with a crisper `920 ms` climb & `spatialSpring()` wordmark settle, and reduced `easeCamera` fly-to to `560 ms` (`0 ms` under reduced motion).*
+- **Non-blocking completion beat & ambient loop gating** (`ui/screens/FlightsScreen.kt`) — *added a subtle `1.4 s` emerald checkmark **"Synced"** beat triggered strictly on `isSyncingRadar: true -> false` (never blocking taps) and gated `EmptyFlightArcBeacon`, `InFlightRadarPingIndicator`, and empty-state sway arrows behind `LocalReducedMotion`.*
+- **Versioning, Tests & Verification** (`app/build.gradle.kts`, `SkyPulseUnitTests.kt`) — *bumped unified version to `4.3.3` (`versionCode = 21`; `v4.3.1` & `v4.3.2` already shipped), added comprehensive deterministic motion-playbook unit test (`motionSpec_enforcesEasingCurvesFrequencyHierarchyAndReducedMotion`), **`70/70` unit tests passing**, `compilePlayDebugKotlin` green, **`0` lint errors** (`lintGithubDebug`, `lintVitalGithubRelease`), `SkyPulse-v4.3.3-arm64-v8a.apk` (`40,190,151` bytes / `38.33 MB`, 16 KB aligned, v3 signature verified, `DEFAULT_AIRLABS_API_KEY = ""`). Verified live via non-destructive `adb install -r` on Galaxy S26 Ultra (`SM-S948B`, Android 17): cold start **`259 ms`**, warm/hot resume **`24 ms`**, `gfxinfo` **`p50 = 5 ms` / `p90 = 5 ms` / `p95 = 8 ms` / `p99 = 14 ms`** (`2.24%` janky across 134 frames), and **`0`** crashes, ANRs, R8 errors, or clipboard denials. All `v4.3.0–v4.3.2` Glance widget fixes, sleek `62 dp` `2×1` pill, Flighty-style Live Notifications, and PolyForm Noncommercial 1.0.0 license preserved.*
+
+---
+
 ## [4.3.2] – 2026-12-21
 
 ### Sleek `62 dp` 3-Line `2×1` Pill Widget Polish

@@ -51,6 +51,7 @@ import com.skypulse.flighttracker.ui.components.AirLabsWebViewCleaner
 import com.skypulse.flighttracker.ui.components.DisplayCornerRadii
 import com.skypulse.flighttracker.ui.components.computeAdaptiveDisplayCornerRadii
 import com.skypulse.flighttracker.ui.components.purgeAirLabsWebViewSession
+import com.skypulse.flighttracker.ui.theme.SkyPulseMotionSpec
 import com.skypulse.flighttracker.ui.theme.pullToMapOffset
 import com.skypulse.flighttracker.ui.widget.WidgetFormFactor
 import com.skypulse.flighttracker.ui.widget.WidgetTheme
@@ -2598,7 +2599,7 @@ class SkyPulseUnitTests {
     @Test
     fun appConfigUserAgent_isDynamicAndPullToMapOffsetClampsSafely() {
         assertEquals("SkyPulse/${BuildConfig.VERSION_NAME} (Android)", AppConfig.USER_AGENT)
-        assertEquals("4.3.2", BuildConfig.VERSION_NAME)
+        assertEquals("4.3.3", BuildConfig.VERSION_NAME)
 
         val maxPx = AppConfig.PULL_TO_MAP_MAX_OFFSET_DP
         assertEquals(0f, pullToMapOffset(0f, maxPx), 1e-4f)
@@ -2614,5 +2615,71 @@ class SkyPulseUnitTests {
         assertTrue("Deliberate 300dp swipe should reach threshold (${AppConfig.PULL_TO_MAP_THRESHOLD_DP}), got $deliberatePull", deliberatePull >= AppConfig.PULL_TO_MAP_THRESHOLD_DP)
         assertTrue("Expected monotonic resistance", heavyPull > deliberatePull)
         assertTrue("Expected asymptotic cap below maxPx ($maxPx), got $extremePull", extremePull in 1f..maxPx)
+    }
+
+    // ------------------------------------------------------------------ v4.3.3 Motion Playbook & 120 Hz Invariants
+
+    @Test
+    fun motionSpec_enforcesEasingCurvesFrequencyHierarchyAndReducedMotion() {
+        // 1) Enter/exit ease-out starts fast and settles smoothly (strictly concave / ahead of linear)
+        val eo = SkyPulseMotionSpec.EaseOutControlPoints
+        val eoEarly = SkyPulseMotionSpec.evalCubicBezier(0.20f, eo[0], eo[1], eo[2], eo[3])
+        val eoMid = SkyPulseMotionSpec.evalCubicBezier(0.50f, eo[0], eo[1], eo[2], eo[3])
+        val eoLate = SkyPulseMotionSpec.evalCubicBezier(0.80f, eo[0], eo[1], eo[2], eo[3])
+        assertTrue("Ease-out should start aggressively ahead of linear at t=0.20, got $eoEarly", eoEarly > 0.45f)
+        assertTrue("Ease-out should be strictly monotonic", eoEarly < eoMid && eoMid < eoLate && eoLate < 1f)
+        assertEquals(0f, SkyPulseMotionSpec.evalCubicBezier(0f, eo[0], eo[1], eo[2], eo[3]), 1e-4f)
+        assertEquals(1f, SkyPulseMotionSpec.evalCubicBezier(1f, eo[0], eo[1], eo[2], eo[3]), 1e-4f)
+
+        // 2) In-place travel ease-in-out is symmetric around (0.5, 0.5) and calmer at start
+        val eio = SkyPulseMotionSpec.EaseInOutControlPoints
+        val eioEarly = SkyPulseMotionSpec.evalCubicBezier(0.20f, eio[0], eio[1], eio[2], eio[3])
+        val eioMid = SkyPulseMotionSpec.evalCubicBezier(0.50f, eio[0], eio[1], eio[2], eio[3])
+        val eioLate = SkyPulseMotionSpec.evalCubicBezier(0.80f, eio[0], eio[1], eio[2], eio[3])
+        assertTrue("Ease-in-out should accelerate more gently than ease-out at t=0.20", eioEarly < eoEarly)
+        assertEquals(0.5f, eioMid, 0.01f)
+        assertEquals(1f, eioEarly + eioLate, 0.01f)
+
+        // 3) High-frequency utility springs settle faster than spatial/gentle curves with minimal/zero bounce
+        assertTrue(SkyPulseMotionSpec.UTILITY_STIFFNESS > SkyPulseMotionSpec.SPATIAL_STIFFNESS)
+        assertTrue(SkyPulseMotionSpec.SPATIAL_STIFFNESS > SkyPulseMotionSpec.GENTLE_STIFFNESS)
+        assertTrue(SkyPulseMotionSpec.SHEET_CLOSE_STIFFNESS > SkyPulseMotionSpec.SHEET_OPEN_STIFFNESS)
+        assertTrue("Utility spring must stay near-critically damped", SkyPulseMotionSpec.UTILITY_DAMPING >= 0.92f)
+        assertEquals("Sheet close must have zero bounce", 1.0f, SkyPulseMotionSpec.SHEET_CLOSE_DAMPING, 1e-4f)
+        assertEquals("Effect/alpha transitions must have zero bounce", 1.0f, SkyPulseMotionSpec.EFFECT_DAMPING, 1e-4f)
+
+        // 4) Utility UI durations stay well under 300 ms
+        for (ms in listOf(SkyPulseMotionSpec.BANNER_EXIT_MS, SkyPulseMotionSpec.BANNER_FADE_MS, SkyPulseMotionSpec.UTILITY_FADE_MS, SkyPulseMotionSpec.TAB_EXIT_MS)) {
+            assertTrue("Utility duration ${ms}ms must be in 1..250ms", ms in 1..250)
+        }
+
+        // 5) Reduced-motion accessibility collapses durations & detects disabled/invalid animator scales
+        assertTrue(SkyPulseMotionSpec.shouldReduceMotion(0f))
+        assertTrue(SkyPulseMotionSpec.shouldReduceMotion(-1f))
+        assertTrue(SkyPulseMotionSpec.shouldReduceMotion(Float.NaN))
+        assertFalse(SkyPulseMotionSpec.shouldReduceMotion(0.5f))
+        assertFalse(SkyPulseMotionSpec.shouldReduceMotion(1.0f))
+        assertEquals(0, SkyPulseMotionSpec.durationMs(560, reducedMotion = true))
+        assertEquals(560, SkyPulseMotionSpec.durationMs(560, reducedMotion = false))
+        assertEquals(0, SkyPulseMotionSpec.durationMs(-10, reducedMotion = false))
+
+        // 6) Map pacing targets 120 Hz normally, 60 Hz under reduced blur / power saver
+        assertEquals(8_000_000L, SkyPulseMotionSpec.mapFrameIntervalNs(reducedBlur = false))
+        assertEquals(16_000_000L, SkyPulseMotionSpec.mapFrameIntervalNs(reducedBlur = true))
+
+        // 7) Radar completion beat fires strictly on syncing: true -> false
+        assertFalse(SkyPulseMotionSpec.shouldTriggerSyncCompleteBeat(wasSyncing = false, isSyncing = false))
+        assertFalse(SkyPulseMotionSpec.shouldTriggerSyncCompleteBeat(wasSyncing = false, isSyncing = true))
+        assertFalse(SkyPulseMotionSpec.shouldTriggerSyncCompleteBeat(wasSyncing = true, isSyncing = true))
+        assertTrue(SkyPulseMotionSpec.shouldTriggerSyncCompleteBeat(wasSyncing = true, isSyncing = false))
+
+        // 8) Cold-start guard stays strictly one-shot and skips under reduced motion
+        ColdStartAnimationGuard.resetForTest()
+        assertTrue("First normal cold launch should play once", ColdStartAnimationGuard.consumeShouldPlay(1.0f))
+        assertFalse("Warm resume must never replay cold-start takeoff", ColdStartAnimationGuard.consumeShouldPlay(1.0f))
+        ColdStartAnimationGuard.resetForTest()
+        assertFalse("Reduced-motion cold launch must skip takeoff", ColdStartAnimationGuard.consumeShouldPlay(0f))
+        assertFalse("Guard remains consumed after reduced-motion skip", ColdStartAnimationGuard.consumeShouldPlay(1.0f))
+        ColdStartAnimationGuard.resetForTest()
     }
 }

@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -107,6 +108,7 @@ import com.skypulse.flighttracker.model.Airport
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.ParsedTicketResult
 import com.skypulse.flighttracker.model.RouteMetadata
+import com.skypulse.flighttracker.ui.theme.LocalReducedMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
@@ -279,6 +281,7 @@ fun AddFlightBottomSheet(
         onOpenFractionChanged = onOpenFractionChanged
     ) { requestClose ->
         val colors = SkyPulseTheme.colors
+        val reducedMotion = LocalReducedMotion.current
         // Inner BackHandler composed AFTER AppleSheetOverlay's outer BackHandler so Android
         // back swipe / Back button on any "More" subpage pops cleanly back to ROOT instead of
         // closing the entire sheet.
@@ -310,11 +313,15 @@ fun AddFlightBottomSheet(
             AnimatedContent(
                 targetState = mode,
                 transitionSpec = {
-                    val forward = targetState.ordinal > initialState.ordinal
-                    (slideInHorizontally(SkyPulseMotion.spatialSpring()) { if (forward) it / 4 else -it / 4 } +
-                        fadeIn(SkyPulseMotion.effectSpring())) togetherWith
-                        (slideOutHorizontally(SkyPulseMotion.gentleSpring()) { if (forward) -it / 6 else it / 6 } +
-                            fadeOut(SkyPulseMotion.effectSpring()))
+                    if (reducedMotion) {
+                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                    } else {
+                        val forward = targetState.ordinal > initialState.ordinal
+                        (slideInHorizontally(SkyPulseMotion.utilitySpring()) { if (forward) it / 6 else -it / 6 } +
+                            fadeIn(SkyPulseMotion.utilityFadeTween())) togetherWith
+                            (slideOutHorizontally(SkyPulseMotion.utilitySpring()) { if (forward) -it / 8 else it / 8 } +
+                                fadeOut(SkyPulseMotion.tabExitTween()))
+                    }
                 },
                 label = "add_sheet_mode"
             ) { activeMode ->

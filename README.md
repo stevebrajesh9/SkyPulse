@@ -8,7 +8,7 @@ Live keyless ADS-B tracking · Aircraft & route metadata · NOAA airport weather
 
 <p>
   <a href="https://github.com/stevebrajesh9/SkyPulse/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v4.3.2-0A84FF?style=for-the-badge&logo=github" alt="Release v4.3.2" />
+    <img src="https://img.shields.io/badge/Release-v4.3.3-0A84FF?style=for-the-badge&logo=github" alt="Release v4.3.3" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-64748B?style=for-the-badge" alt="PolyForm Noncommercial 1.0.0 License" />
@@ -44,7 +44,7 @@ Live keyless ADS-B tracking · Aircraft & route metadata · NOAA airport weather
 <br />
 
 <div align="center">
-  <img src="docs/screenshots/hero-showcase.png" alt="SkyPulse v4.3.2 Dark and Light Mode Showcase" width="100%" />
+  <img src="docs/screenshots/hero-showcase.png" alt="SkyPulse v4.3.3 Dark and Light Mode Showcase" width="100%" />
 </div>
 
 <br />
@@ -90,10 +90,10 @@ Install directly and track every GitHub release automatically with **Obtainium**
 
 ### 2. Direct APK *(GitHub Releases)*
 
-Download **`SkyPulse-v4.3.2-arm64-v8a.apk`** from [**GitHub Releases**](https://github.com/stevebrajesh9/SkyPulse/releases/latest) — includes a built-in **SHA-256 & signing-certificate verified OTA updater** inside Settings with seamless **Android v3 signing-key rotation** (`minSdk = 34`, `--set-installed-data true --set-permission true`, preserving data when upgrading from older debug-signed GitHub builds).
+Download **`SkyPulse-v4.3.3-arm64-v8a.apk`** from [**GitHub Releases**](https://github.com/stevebrajesh9/SkyPulse/releases/latest) — includes a built-in **SHA-256 & signing-certificate verified OTA updater** inside Settings with seamless **Android v3 signing-key rotation** (`minSdk = 34`, `--set-installed-data true --set-permission true`, preserving data when upgrading from older debug-signed GitHub builds).
 
 ```powershell
-adb install -r SkyPulse-v4.3.2-arm64-v8a.apk
+adb install -r SkyPulse-v4.3.3-arm64-v8a.apk
 ```
 
 ### 3. Google Play Store
@@ -123,7 +123,9 @@ adb install -r SkyPulse-v4.3.2-arm64-v8a.apk
   - **Long-Press Flight Sharing (`skypulse://import`):** Long-press any flight in **Passport** to share a compact self-contained deep link + summary (stripping seat & booking ref/PNR by default) or a single-flight `.CSV`. Recipients import via `ACTION_VIEW`, `ACTION_SEND`, or pasting into **Import & Sync** with duplicate detection.
   - **Universal `.CSV` Export & Import:** Export your full logbook exclusively from **Settings → Data, Backup & Sync → Export Flights (.CSV)** using RFC-4180 headers compatible with **Flighty**, **myFlightradar24**, and **byAir** (lossless round-trip with **Import `.CSV`**).
 - **Real GPU Vector Map & Adaptive Frosted Glass**
-  - Powered by **MapLibre Native (`13.8.0`)** in `TextureView` mode with **CARTO Dark Matter / Positron** vector tiles (automatic **OpenFreeMap** fallback), date-line-safe curved great-circle arcs, smooth 120 Hz A → B aircraft gliding, 7,913 bundled worldwide airports with IANA time zones, **Haze `1.6.10`** live-map frosted glass refraction, and an **adaptive reduced-blur fallback** that swaps heavy blur for crisp hardware-composited scrims in Power Saver, low-RAM devices, or via **Settings → Appearance & Performance**.
+  - Powered by **MapLibre Native (`13.8.0`)** in `TextureView` mode with **CARTO Dark Matter / Positron** vector tiles (automatic **OpenFreeMap** fallback), date-line-safe curved great-circle arcs, true monotonic **120 Hz (`8 ms`)** A → B aircraft gliding (`60 Hz` under reduced blur / battery saver), 7,913 bundled worldwide airports with IANA time zones, **Haze `1.6.10`** live-map frosted glass refraction, and an **adaptive reduced-blur fallback** that swaps heavy blur for crisp hardware-composited scrims in Power Saver, low-RAM devices, or via **Settings → Appearance & Performance**.
+- **Tactile 120 Hz Motion Playbook *(v4.3.3)***
+  - Built on Tartarotti & Kowalski's animation-engineering principles: crisp **`ease-out`** (`≤ 160 ms`) on user-initiated enter/exit overlays, **`ease-in-out`** on in-place A → B aircraft travel, near-critically damped **`utilitySpring()`** on repeat actions, **`VelocityTracker`** momentum handoff and mid-flight interruptibility across sheets/tab-bar scrubbing/pull-to-map, subtle non-blocking radar **"Synced"** checkmark beat, one-shot cold-start takeoff (`920 ms`), and live **`LocalReducedMotion`** honoring `ANIMATOR_DURATION_SCALE == 0f`.
 - **4-Size One UI Glance Widget Suite (`Glass` / `Black` / `White` / `System`) & Flighty-Style Live Notifications *(v4.3.0–v4.3.2)***
   - **Jetpack Glance Widgets (`1.1.1`):** Four dedicated receivers selectable directly from the One UI / launcher long-press **`Widgets`** menu — sleek centered **`2×1` Pill** (`62dp` height, `999dp` stadium corners, 3-line Flighty-grade info density, `SizeMode.Exact`), **`2×2` Squircle** (`28dp`), **`4×2` Medium** (`28dp`), and **`4×3` Banner** (`28dp`) — with **`Glass` (`Transparent`) default** plus **`Black`**, **`White`**, and **`System`** themes, live Compose config preview, `@RemoteView`-safe initial/preview layouts, hardened WorkManager/Glance R8 keep rules, per-widget persistence, and diff-gated updates. *(Upgrading a `2×1` widget placed prior to `v4.3.1`? Remove & re-add it once so One UI refreshes its cached host frame.)*
   - **Flighty-Style Phase-Aware Live Updates (`Notification.ProgressStyle`):** T−3h scheduled `AlarmManager` wake triggers (surviving reboots) backed by a `specialUse` foreground service rendering clutter-free, phase-specific content (`SCHEDULED`, `BOARDING`, `DEPARTED`, `IN_FLIGHT`/`APPROACH`, `LANDED`, `CANCELLED`), strictly `≤ 7`-char Now Bar chips (`G·B14`, `BOARD`, `TAXI`, `2h14m`, `Belt 7`, `CANCEL`), **2** crisp actions (`Refresh`, `Stop`), zero placeholder tokens, live keyless destination METAR refresh, and thread-safe diff-gating (rich `BigTextStyle` fallback on Android 14–15).
@@ -195,7 +197,7 @@ SkyPulse is built for **all Android 14+ (`arm64-v8a`) phones** and requires no S
 # Google Play Release AAB (in-app updater disabled, REQUEST_INSTALL_PACKAGES & SCHEDULE_EXACT_ALARM stripped)
 .\gradlew.bat bundlePlayRelease --console=plain
 ```
-- **GitHub Release APK:** `app\build\outputs\apk\github\release\SkyPulse-v4.3.2-arm64-v8a.apk` (`38.33 MB`, `arm64-v8a` only, 16 KB aligned, `DEFAULT_AIRLABS_API_KEY = ""`)
+- **GitHub Release APK:** `app\build\outputs\apk\github\release\SkyPulse-v4.3.3-arm64-v8a.apk` (`38.33 MB`, `arm64-v8a` only, 16 KB aligned, `DEFAULT_AIRLABS_API_KEY = ""`)
 - **Google Play AAB:** `app\build\outputs\bundle\playRelease\app-play-release.aab`
 - **Optional Release Signing Keystore:** Add a gitignored `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) in the project root (and optional gitignored `skypulse.lineage` for GitHub v3 proof-of-rotation signing).
 

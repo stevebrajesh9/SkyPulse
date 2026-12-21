@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.skypulse.flighttracker.model.ThemeMode
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
+import com.skypulse.flighttracker.ui.theme.SkyPulseMotionSpec
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -38,9 +39,9 @@ import kotlin.math.atan2
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private const val TOTAL_DURATION_MS = 1_020
-private const val HANDOFF_END_FRACTION = 120f / TOTAL_DURATION_MS   // ~0.118 (0–120 ms)
-private const val CLIMB_END_FRACTION = 720f / TOTAL_DURATION_MS     // ~0.706 (120–720 ms)
+private const val TOTAL_DURATION_MS = SkyPulseMotionSpec.COLD_START_TOTAL_MS
+private const val HANDOFF_END_FRACTION = 100f / TOTAL_DURATION_MS   // ~0.109 (0–100 ms)
+private const val CLIMB_END_FRACTION = 650f / TOTAL_DURATION_MS     // ~0.706 (100–650 ms)
 private const val INITIAL_SPLASH_ROTATION_DEG = -28f
 
 private val ContrailCyan = Color(0xFF38BDF8)
@@ -78,8 +79,8 @@ fun ColdStartLaunchOverlay(
     if (previewProgress == null) {
         LaunchedEffect(Unit) {
             launch {
-                delay(160L)
-                wordmarkSpring.animateTo(1f, SkyPulseMotion.gentleSpring())
+                delay(120L)
+                wordmarkSpring.animateTo(1f, SkyPulseMotion.spatialSpring())
             }
             timeline.animateTo(
                 targetValue = 1f,

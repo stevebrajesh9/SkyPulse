@@ -14,6 +14,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -56,6 +57,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.AirplanemodeActive
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.FlightLand
@@ -119,11 +121,14 @@ import com.skypulse.flighttracker.ui.components.AdaptiveFrostedCard
 import com.skypulse.flighttracker.ui.components.LiquidGlassCircleButton
 import com.skypulse.flighttracker.ui.components.LocalDisplayCornerRadii
 import com.skypulse.flighttracker.ui.components.TopStatusBarFade
+import com.skypulse.flighttracker.ui.theme.LocalReducedMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
+import com.skypulse.flighttracker.ui.theme.SkyPulseMotionSpec
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
 import com.skypulse.flighttracker.ui.theme.pullToMapOffset
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.PI
@@ -152,6 +157,7 @@ fun FlightsScreen(
     onSyncRadar: () -> Unit
 ) {
     val colors = SkyPulseTheme.colors
+    val reducedMotion = LocalReducedMotion.current
     val cornerRadii = LocalDisplayCornerRadii.current
     val deviceLabel = Build.MODEL.ifBlank { "ANDROID" }.uppercase(Locale.ROOT)
     val isSamsung = remember { LiveFlightNotificationManager.isSamsungDevice() }
@@ -203,7 +209,7 @@ fun FlightsScreen(
         }
     }
 
-    fun settlePull(allowTrigger: Boolean) {
+    fun settlePull(allowTrigger: Boolean, initialVelocityPxPerSec: Float = 0f) {
         if (rawPullPx <= 0f || isSettling) return
         val shouldOpenMap = allowTrigger && mapThresholdReached
         val startPx = rawPullPx
@@ -216,7 +222,15 @@ fun FlightsScreen(
         scope.launch {
             try {
                 settleAnim.snapTo(startPx)
-                settleAnim.animateTo(0f, animationSpec = SkyPulseMotion.spatialSpring())
+                if (reducedMotion) {
+                    settleAnim.snapTo(0f)
+                } else {
+                    settleAnim.animateTo(
+                        targetValue = 0f,
+                        animationSpec = SkyPulseMotion.rubberBandSpring(),
+                        initialVelocity = initialVelocityPxPerSec.coerceIn(-4000f, 4000f)
+                    )
+                }
             } finally {
                 isSettling = false
             }
@@ -248,7 +262,7 @@ fun FlightsScreen(
 
             override suspend fun onPreFling(available: Velocity): Velocity {
                 if (rawPullPx > 0f) {
-                    settlePull(allowTrigger = true)
+                    settlePull(allowTrigger = true, initialVelocityPxPerSec = available.y)
                     return Velocity(0f, available.y)
                 }
                 return Velocity.Zero
@@ -379,12 +393,16 @@ fun FlightsScreen(
             AnimatedContent(
                 targetState = selectedFlight?.id,
                 transitionSpec = {
-                    (slideInVertically(SkyPulseMotion.spatialSpring()) { it / 14 } +
-                        scaleIn(initialScale = 0.965f, animationSpec = SkyPulseMotion.spatialSpring()) +
-                        fadeIn(SkyPulseMotion.effectSpring())) togetherWith
-                        (slideOutVertically(SkyPulseMotion.gentleSpring()) { -it / 16 } +
-                            scaleOut(targetScale = 0.97f, animationSpec = SkyPulseMotion.gentleSpring()) +
-                            fadeOut(SkyPulseMotion.effectSpring()))
+                    if (reducedMotion) {
+                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                    } else {
+                        (slideInVertically(SkyPulseMotion.utilitySpring()) { it / 18 } +
+                            scaleIn(initialScale = 0.975f, animationSpec = SkyPulseMotion.utilitySpring()) +
+                            fadeIn(SkyPulseMotion.utilityFadeTween())) togetherWith
+                            (slideOutVertically(SkyPulseMotion.utilitySpring()) { -it / 22 } +
+                                scaleOut(targetScale = 0.98f, animationSpec = SkyPulseMotion.utilitySpring()) +
+                                fadeOut(SkyPulseMotion.tabExitTween()))
+                    }
                 },
                 label = "selected_flight_card_transition"
             ) { targetId ->
@@ -641,16 +659,21 @@ private fun EmptyFlightsGuidanceBanner(
     modifier: Modifier = Modifier
 ) {
     val colors = SkyPulseTheme.colors
-    val swayTransition = rememberInfiniteTransition(label = "arrow_sway")
-    val swayY = swayTransition.animateFloat(
-        initialValue = -3f,
-        targetValue = 5f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "arrow_sway_y"
-    )
+    val reducedMotion = LocalReducedMotion.current
+    val swayY = if (reducedMotion) {
+        remember { mutableFloatStateOf(0f) }
+    } else {
+        val swayTransition = rememberInfiniteTransition(label = "arrow_sway")
+        swayTransition.animateFloat(
+            initialValue = -3f,
+            targetValue = 5f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(2200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "arrow_sway_y"
+        )
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -857,12 +880,23 @@ private fun ActiveFlightBoardingCard(
     modifier: Modifier = Modifier
 ) {
     val colors = SkyPulseTheme.colors
+    val reducedMotion = LocalReducedMotion.current
     val cornerRadii = LocalDisplayCornerRadii.current
     val animatedProgress by animateFloatAsState(
         targetValue = (flight.progressPercent.coerceIn(0, 100)) / 100f,
-        animationSpec = SkyPulseMotion.gentleSpring(),
+        animationSpec = if (reducedMotion) snap() else SkyPulseMotion.gentleSpring(),
         label = "card_progress_bar"
     )
+    var wasSyncingRadar by remember { mutableStateOf(isSyncingRadar) }
+    var showSyncedBeat by remember { mutableStateOf(false) }
+    LaunchedEffect(isSyncingRadar) {
+        if (SkyPulseMotionSpec.shouldTriggerSyncCompleteBeat(wasSyncingRadar, isSyncingRadar)) {
+            showSyncedBeat = true
+            delay(SkyPulseMotionSpec.RADAR_SYNCED_BEAT_MS)
+            showSyncedBeat = false
+        }
+        wasSyncingRadar = isSyncingRadar
+    }
     val tnum = remember { TextStyle(fontFeatureSettings = "tnum") }
 
     Surface(
@@ -1252,26 +1286,58 @@ private fun ActiveFlightBoardingCard(
                     }
 
                     val radarInteraction = remember { MutableInteractionSource() }
+                    val radarTint by animateColorAsState(
+                        targetValue = if (showSyncedBeat) colors.emerald else colors.textPrimary,
+                        animationSpec = if (reducedMotion) snap() else SkyPulseMotion.effectSpring(),
+                        label = "radar_sync_tint"
+                    )
                     Surface(
-                        onClick = onSyncRadar,
+                        onClick = {
+                            showSyncedBeat = false
+                            onSyncRadar()
+                        },
                         enabled = !isSyncingRadar,
                         interactionSource = radarInteraction,
                         color = colors.cardElevated,
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, colors.cardBorder),
+                        border = BorderStroke(1.dp, if (showSyncedBeat) colors.emerald.copy(alpha = 0.55f) else colors.cardBorder),
                         modifier = Modifier.bouncyPress(radarInteraction, pressedScale = 0.94f)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (isSyncingRadar) {
-                                CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp, color = colors.textPrimary)
-                            } else {
-                                Icon(Icons.Rounded.Radar, contentDescription = "Refresh radar", tint = colors.textPrimary, modifier = Modifier.size(15.dp))
+                            AnimatedContent(
+                                targetState = when {
+                                    isSyncingRadar -> 1
+                                    showSyncedBeat -> 2
+                                    else -> 0
+                                },
+                                transitionSpec = {
+                                    if (reducedMotion) {
+                                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                    } else {
+                                        (fadeIn(SkyPulseMotion.utilityFadeTween()) +
+                                            scaleIn(initialScale = 0.72f, animationSpec = SkyPulseMotion.snappySpring())) togetherWith
+                                            (fadeOut(SkyPulseMotion.tabExitTween()) +
+                                                scaleOut(targetScale = 0.72f, animationSpec = SkyPulseMotion.tabExitTween()))
+                                    }
+                                },
+                                label = "radar_sync_icon"
+                            ) { state ->
+                                when (state) {
+                                    1 -> CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp, color = colors.textPrimary)
+                                    2 -> Icon(Icons.Rounded.CheckCircle, contentDescription = "Synced", tint = colors.emerald, modifier = Modifier.size(15.dp))
+                                    else -> Icon(Icons.Rounded.Radar, contentDescription = "Refresh radar", tint = colors.textPrimary, modifier = Modifier.size(15.dp))
+                                }
                             }
                             Spacer(Modifier.width(5.dp))
-                            Text("Refresh", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                            Text(
+                                text = if (showSyncedBeat) "Synced" else "Refresh",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = radarTint
+                            )
                         }
                     }
                 }
@@ -1286,16 +1352,21 @@ private fun EmptyFlightArcBeacon(
     beaconColor: Color,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "empty_arc_beacon")
-    val progress = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "empty_arc_beacon_t"
-    )
+    val reducedMotion = LocalReducedMotion.current
+    val progress = if (reducedMotion) {
+        remember { mutableFloatStateOf(0.5f) }
+    } else {
+        val transition = rememberInfiniteTransition(label = "empty_arc_beacon")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "empty_arc_beacon_t"
+        )
+    }
     val arcPath = remember { Path() }
 
     Canvas(modifier = modifier) {
@@ -1347,16 +1418,21 @@ private fun InFlightRadarPingIndicator(
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "in_flight_radar_ping")
-    val pulse = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "in_flight_radar_pulse"
-    )
+    val reducedMotion = LocalReducedMotion.current
+    val pulse = if (reducedMotion) {
+        remember { mutableFloatStateOf(0.35f) }
+    } else {
+        val transition = rememberInfiniteTransition(label = "in_flight_radar_ping")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "in_flight_radar_pulse"
+        )
+    }
 
     Canvas(modifier = modifier) {
         val center = Offset(size.width * 0.5f, size.height * 0.5f)

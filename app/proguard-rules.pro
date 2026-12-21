@@ -45,15 +45,45 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 
-# WorkManager & Room (pulled in transitively by Jetpack Glance AppWidget; v4.1.2 fix)
+# WorkManager, Room, DataStore & Jetpack Glance AppWidget (v4.1.2 + v4.3.1 fix)
 -keep class androidx.work.impl.WorkDatabase { *; }
 -keep class androidx.work.impl.WorkDatabase_Impl { *; }
 -keep class * extends androidx.room.RoomDatabase {
     public <init>();
 }
+-keep class androidx.work.OverwritingInputMerger {
+    public <init>();
+}
+-keep class androidx.work.ArrayCreatingInputMerger {
+    public <init>();
+}
+-keep class * extends androidx.work.InputMerger {
+    public <init>();
+}
+-keep class androidx.work.impl.workers.** { *; }
+-keep class androidx.work.impl.background.systemjob.SystemJobService { *; }
+-keep class androidx.work.impl.background.systemalarm.SystemAlarmService { *; }
+-keep class androidx.work.impl.foreground.SystemForegroundService { *; }
+-keep class androidx.work.impl.diagnostics.DiagnosticsReceiver { *; }
 -keep class * extends androidx.work.ListenableWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
+-keep class androidx.glance.session.SessionWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class androidx.glance.** { *; }
+-keep class androidx.startup.** { *; }
+-keep class * extends androidx.glance.appwidget.GlanceAppWidget {
+    public <init>();
+}
+-keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver {
+    public <init>();
+}
+-keep class * implements androidx.glance.appwidget.action.ActionCallback {
+    public <init>();
+}
+-keep class androidx.datastore.** { *; }
+-keep class com.skypulse.flighttracker.ui.widget.** { *; }
 
 # OkHttp / Okio optional platform classes
 -dontwarn okhttp3.internal.platform.**

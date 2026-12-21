@@ -427,25 +427,25 @@ private fun WidgetLivePreviewCard(
         WidgetFormFactor.SIZE_2X1 -> {
             Surface(
                 color = bg,
-                shape = RoundedCornerShape(corner),
+                shape = RoundedCornerShape(percent = 50),
                 border = BorderStroke(1.dp, border),
                 modifier = Modifier
-                    .width(214.dp)
-                    .height(74.dp)
+                    .width(168.dp)
+                    .height(76.dp)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.Center
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(snapshot.flightNumber, color = secondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(snapshot.flightNumber, color = secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.weight(1f))
-                        Text(snapshot.shortStatus, color = statusColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(snapshot.shortStatus, color = statusColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.height(4.dp))
                     Row(

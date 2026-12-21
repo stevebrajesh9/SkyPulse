@@ -2342,7 +2342,19 @@ class SkyPulseUnitTests {
             departureLocal = LocalTime.of(4, 30),
             arrivalLocal = LocalTime.of(7, 5),
             terminal = "2",
-            gate = "B14"
+            gate = "B14",
+            seat = "14A",
+            bookingRef = "ABC123"
+        )
+        val depMs = base.departureEpochMs
+        val midMs = (base.departureEpochMs + base.arrivalEpochMs) / 2
+        val wx = AirportWeather(
+            iata = "DXB",
+            icao = "OMDB",
+            tempCelsius = 26.0,
+            windSpeedKnots = 8,
+            conditionSummary = "Clear",
+            fetchedAtEpochMs = midMs
         )
 
         // phaseFor mapping
@@ -2355,56 +2367,111 @@ class SkyPulseUnitTests {
         assertEquals(NotificationPhase.LANDED, LiveFlightNotificationManager.phaseFor(FlightStatus.LANDED))
         assertEquals(NotificationPhase.CANCELLED, LiveFlightNotificationManager.phaseFor(FlightStatus.CANCELLED))
 
-        // Pre-departure (BOARDING)
-        val boarding = base.copy(status = FlightStatus.BOARDING, minutesToDeparture = 25)
-        assertEquals("Gate B14", LiveFlightNotificationManager.compactStatusChip(boarding))
-        val preContent = LiveFlightNotificationManager.buildNotificationContent(boarding)
-        assertEquals(NotificationPhase.PRE_DEPARTURE, preContent.phase)
-        assertTrue(preContent.detailText.contains("Departs"))
-        assertTrue(preContent.detailText.contains("Gate B14"))
-        assertEquals("EK 569", preContent.subText)
+        // 1) Pre-departure (SCHEDULED) with T2 Gate B14 + Seat 14A + delay suffix
+        val scheduled = base.copy(status = FlightStatus.SCHEDULED, minutesToDeparture = 135, delayMinutes = 25)
+        assertEquals("G·B14", LiveFlightNotificationManager.compactStatusChip(scheduled))
+        assertEquals("Gate A1", LiveFlightNotificationManager.compactStatusChip(scheduled.copy(gate = "A1")))
+        val schedContent = LiveFlightNotificationManager.buildNotificationContent(scheduled, nowMs = depMs - 135 * 60_000L)
+        assertEquals("EK 569 · BLR → DXB · +25m", schedContent.title)
+        assertTrue(schedContent.detailText.contains("Boards"))
+        assertTrue(schedContent.detailText.contains("Departs"))
+        assertTrue(schedContent.detailText.contains("T2 Gate B14"))
+        assertTrue(schedContent.detailText.contains("Seat 14A"))
+        assertEquals("", schedContent.subText)
 
-        // In-flight with METAR weather
+        // 2) Boarding
+        val boarding = base.copy(status = FlightStatus.BOARDING, minutesToDeparture = 18)
+        assertEquals("G·B14", LiveFlightNotificationManager.compactStatusChip(boarding))
+        val boardingContent = LiveFlightNotificationManager.buildNotificationContent(boarding, nowMs = depMs - 18 * 60_000L)
+        assertEquals(NotificationPhase.PRE_DEPARTURE, boardingContent.phase)
+        assertEquals("BOARDING · EK 569 (BLR → DXB)", boardingContent.title)
+        assertTrue(boardingContent.detailText.contains("T2 Gate B14"))
+        assertTrue(boardingContent.detailText.contains("in 18m"))
+        assertTrue(boardingContent.detailText.contains("Seat 14A"))
+        assertEquals("", boardingContent.subText)
+
+        // 3) Taxi / Departed
+        val taxi = base.copy(status = FlightStatus.DEPARTED, altitudeFeet = 0, progressPercent = 5)
+        assertEquals("TAXI", LiveFlightNotificationManager.compactStatusChip(taxi))
+        val taxiContent = LiveFlightNotificationManager.buildNotificationContent(taxi, nowMs = depMs + 5 * 60_000L)
+        assertTrue(taxiContent.detailText.contains("Taxiing"))
+        assertTrue(taxiContent.detailText.contains("Est. arrival"))
+        assertTrue(taxiContent.detailText.contains("Seat 14A"))
+
+        // 4) In-flight with fresh ADS-B fix & METAR (no dep gate/boarding clutter!)
+        val freshLive = LiveFix(18.0, 66.0, 38000, 490, onGround = false, progressPercent = 52, atEpochMs = midMs - 60_000L)
         val inFlight = base.copy(
             status = FlightStatus.IN_FLIGHT,
             minutesToArrival = 134,
             altitudeFeet = 38000,
             speedKnots = 490,
-            progressPercent = 52
-        )
-        val wx = AirportWeather(
-            iata = "DXB",
-            icao = "OMDB",
-            tempCelsius = 26.0,
-            windSpeedKnots = 8,
-            conditionSummary = "Clear",
-            fetchedAtEpochMs = 1_000L
+            progressPercent = 52,
+            arrivalTerminal = "3",
+            arrivalGate = "A12",
+            live = freshLive
         )
         assertEquals("2h14m", LiveFlightNotificationManager.compactStatusChip(inFlight))
-        val inFlightContent = LiveFlightNotificationManager.buildNotificationContent(inFlight, destWeather = wx, useMetricUnits = true)
+        val inFlightContent = LiveFlightNotificationManager.buildNotificationContent(inFlight, destWeather = wx, useMetricUnits = true, nowMs = midMs)
         assertEquals(NotificationPhase.IN_FLIGHT, inFlightContent.phase)
-        assertTrue(inFlightContent.detailText.contains("38k ft"))
+        assertEquals("EK 569 · BLR → DXB", inFlightContent.title)
+        assertTrue(inFlightContent.detailText.contains("Lands in 2h 14m"))
+        assertTrue(inFlightContent.detailText.contains("T3 Gate A12"))
+        assertTrue(inFlightContent.detailText.contains("38,000 ft"))
         assertTrue(inFlightContent.detailText.contains("490 kt"))
-        assertTrue(inFlightContent.detailText.contains("DXB"))
-        assertTrue(inFlightContent.subText.contains("Arr"))
+        assertTrue(inFlightContent.detailText.contains("DXB 26°C"))
+        assertFalse("Airborne notification must omit departure gate", inFlightContent.detailText.contains("B14"))
+        assertFalse("Airborne notification must omit boarding time", inFlightContent.detailText.contains("Boards"))
+        assertEquals("", inFlightContent.subText)
 
-        // Landed
+        // Stale live fix suppresses altitude/speed telemetry
+        val staleInFlight = inFlight.copy(live = freshLive.copy(atEpochMs = midMs - 4 * 3_600_000L))
+        val staleContent = LiveFlightNotificationManager.buildNotificationContent(staleInFlight, destWeather = wx, nowMs = midMs)
+        assertFalse("Stale fix must suppress altitude", staleContent.detailText.contains("38,000 ft"))
+        assertFalse("Stale fix must suppress speed", staleContent.detailText.contains("490 kt"))
+
+        // 5) Approach
+        val approach = inFlight.copy(status = FlightStatus.APPROACH, minutesToArrival = 15, progressPercent = 94)
+        val approachContent = LiveFlightNotificationManager.buildNotificationContent(approach, destWeather = wx, nowMs = midMs)
+        assertEquals("APPROACH · EK 569", approachContent.title)
+
+        // 6) Landed
         val landed = base.copy(
             status = FlightStatus.LANDED,
             progressPercent = 100,
             arrivalTerminal = "3",
+            arrivalGate = "A12",
             baggageBelt = "7"
         )
         assertEquals("Belt 7", LiveFlightNotificationManager.compactStatusChip(landed))
-        val landedContent = LiveFlightNotificationManager.buildNotificationContent(landed)
+        assertEquals("LANDED", LiveFlightNotificationManager.compactStatusChip(landed.copy(baggageBelt = "")))
+        val landedContent = LiveFlightNotificationManager.buildNotificationContent(landed, destWeather = wx, nowMs = base.arrivalEpochMs + 5 * 60_000L)
         assertEquals(NotificationPhase.LANDED, landedContent.phase)
-        assertTrue(landedContent.detailText.contains("Landed at DXB"))
-        assertTrue(landedContent.detailText.contains("Belt 7"))
+        assertEquals("LANDED · EK 569 at DXB", landedContent.title)
+        assertEquals(100, landedContent.progressPercent)
+        assertTrue(landedContent.detailText.contains("Arrived"))
+        assertTrue(landedContent.detailText.contains("Baggage Belt 7"))
+        assertTrue(landedContent.detailText.contains("DXB 26°C"))
+
+        // 7) Cancelled
+        val cancelled = base.copy(status = FlightStatus.CANCELLED)
+        assertEquals("CANCEL", LiveFlightNotificationManager.compactStatusChip(cancelled))
+        val cancelledContent = LiveFlightNotificationManager.buildNotificationContent(cancelled, nowMs = depMs)
+        assertEquals(NotificationPhase.CANCELLED, cancelledContent.phase)
+        assertEquals("CANCELLED · EK 569 (BLR → DXB)", cancelledContent.title)
+        assertEquals(0, cancelledContent.progressPercent)
+        assertTrue(cancelledContent.detailText.contains("Check airline for rebooking"))
+        assertTrue(cancelledContent.detailText.contains("Ref ABC123"))
+
+        // All compact chips strictly <= 7 chars
+        for (sample in listOf(scheduled, boarding, taxi, inFlight, approach, landed, cancelled)) {
+            val chip = LiveFlightNotificationManager.compactStatusChip(sample)
+            assertTrue("Chip '$chip' exceeded 7 chars", chip.length <= 7)
+        }
 
         // Diff-gate
-        val sig1 = LiveFlightNotificationManager.signature(inFlight)
-        val sig1Same = LiveFlightNotificationManager.signature(inFlight)
-        val sig2 = LiveFlightNotificationManager.signature(inFlight.copy(progressPercent = 53))
+        val sig1 = LiveFlightNotificationManager.signature(inFlight, destWeather = wx, nowMs = midMs)
+        val sig1Same = LiveFlightNotificationManager.signature(inFlight, destWeather = wx, nowMs = midMs)
+        val sig2 = LiveFlightNotificationManager.signature(inFlight.copy(progressPercent = 53), destWeather = wx, nowMs = midMs)
         assertTrue(LiveFlightNotificationManager.shouldNotify(null, sig1))
         assertFalse(LiveFlightNotificationManager.shouldNotify(sig1, sig1Same))
         assertTrue(LiveFlightNotificationManager.shouldNotify(sig1, sig2))
@@ -2498,7 +2565,7 @@ class SkyPulseUnitTests {
     @Test
     fun appConfigUserAgent_isDynamicAndPullToMapOffsetClampsSafely() {
         assertEquals("SkyPulse/${BuildConfig.VERSION_NAME} (Android)", AppConfig.USER_AGENT)
-        assertEquals("4.3.0", BuildConfig.VERSION_NAME)
+        assertEquals("4.3.1", BuildConfig.VERSION_NAME)
 
         val maxPx = AppConfig.PULL_TO_MAP_MAX_OFFSET_DP
         assertEquals(0f, pullToMapOffset(0f, maxPx), 1e-4f)

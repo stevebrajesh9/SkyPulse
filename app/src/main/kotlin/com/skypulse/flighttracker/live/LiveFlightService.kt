@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import com.skypulse.flighttracker.SkyPulseApplication
+import com.skypulse.flighttracker.config.AppConfig
+import com.skypulse.flighttracker.model.AirportWeather
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.FlightClock
 import com.skypulse.flighttracker.model.FlightStatus
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 /** What the Now Bar is currently showing. The flight itself is always read from the repository. */
 data class LiveSession(val flightId: String, val simulating: Boolean, val simProgress: Int?)
@@ -166,10 +169,44 @@ class LiveFlightService : Service() {
                 delay(TICK_MS)
             }
         }
+        val sigLock = Any()
         var lastSignature: String? = initialSignature
         var lastAirLabsSync = 0L
         var lastFreeRadarSync = 0L
+        var lastWeatherSync = 0L
+        var cachedDestWeather: AirportWeather? = null
         var postLandingAirLabsChecked = false
+
+        fun notifyIfChanged(
+            flight: Flight,
+            wx: AirportWeather?,
+            useMetric: Boolean,
+            atMs: Long
+        ) {
+            val sig = LiveFlightNotificationManager.signature(
+                flight = flight,
+                destWeather = wx,
+                useMetricUnits = useMetric,
+                nowMs = atMs
+            )
+            val shouldPost = synchronized(sigLock) {
+                if (LiveFlightNotificationManager.shouldNotify(lastSignature, sig)) {
+                    lastSignature = sig
+                    true
+                } else {
+                    false
+                }
+            }
+            if (shouldPost) {
+                LiveFlightNotificationManager.post(
+                    context = this@LiveFlightService,
+                    flight = flight,
+                    destWeather = wx,
+                    useMetricUnits = useMetric,
+                    nowMs = atMs
+                )
+            }
+        }
 
         combine(repo.flights, ticker) { list, now -> list.firstOrNull { it.id == flightId } to now }
             .collect { (raw, now) ->
@@ -179,11 +216,28 @@ class LiveFlightService : Service() {
                 }
                 val settings = repo.settings.value
                 val resolved = FlightClock.resolve(raw, now)
-                val sig = LiveFlightNotificationManager.signature(resolved, useMetricUnits = settings.useMetricUnits)
-                if (LiveFlightNotificationManager.shouldNotify(lastSignature, sig)) {
-                    lastSignature = sig
-                    LiveFlightNotificationManager.post(this, resolved, useMetricUnits = settings.useMetricUnits)
+
+                // Keyless NOAA/FAA destination METAR cache refresh (25-min TTL, zero AirLabs quota)
+                val needsDestWeather = resolved.status == FlightStatus.IN_FLIGHT ||
+                    resolved.status == FlightStatus.APPROACH ||
+                    resolved.status == FlightStatus.LANDED
+                if (needsDestWeather && now - lastWeatherSync >= AppConfig.WEATHER_CACHE_TTL_MS) {
+                    lastWeatherSync = now
+                    scope.launch {
+                        val wxMap = app.telemetry.fetchAirportWeather(listOf(raw.destination))
+                        val wx = wxMap[raw.destination.iata.uppercase(Locale.ROOT)]
+                        if (wx != null) {
+                            synchronized(sigLock) { cachedDestWeather = wx }
+                            val current = repo.flights.value.firstOrNull { it.id == flightId } ?: return@launch
+                            val curNow = System.currentTimeMillis()
+                            val curResolved = FlightClock.resolve(current, curNow)
+                            notifyIfChanged(curResolved, wx, repo.settings.value.useMetricUnits, curNow)
+                        }
+                    }
                 }
+
+                val activeWx = synchronized(sigLock) { cachedDestWeather }
+                notifyIfChanged(resolved, activeWx, settings.useMetricUnits, now)
 
                 if (resolved.status == FlightStatus.LANDED && now > FlightClock.effectiveArrival(raw) + AUTO_STOP_AFTER_LANDING_MS) {
                     stopTracking()
@@ -267,12 +321,13 @@ class LiveFlightService : Service() {
         while (true) {
             val raw = repo.flights.value.firstOrNull { it.id == flightId } ?: run { stopTracking(); return }
             val useMetric = repo.settings.value.useMetricUnits
+            val simNow = System.currentTimeMillis()
             _session.value = LiveSession(flightId, simulating = true, simProgress = progress)
-            val resolved = FlightClock.resolve(raw, System.currentTimeMillis(), simProgress = progress)
-            val sig = LiveFlightNotificationManager.signature(resolved, useMetricUnits = useMetric)
+            val resolved = FlightClock.resolve(raw, simNow, simProgress = progress)
+            val sig = LiveFlightNotificationManager.signature(resolved, useMetricUnits = useMetric, nowMs = simNow)
             if (LiveFlightNotificationManager.shouldNotify(lastSignature, sig)) {
                 lastSignature = sig
-                LiveFlightNotificationManager.post(this, resolved, useMetricUnits = useMetric)
+                LiveFlightNotificationManager.post(this, resolved, useMetricUnits = useMetric, nowMs = simNow)
             }
             if (progress >= 100) {
                 delay(8_000L)

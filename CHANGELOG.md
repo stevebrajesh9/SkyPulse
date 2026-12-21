@@ -12,6 +12,32 @@ Newest entries are at the top. Format: **what changed** — *why*.
 
 ---
 
+## [4.3.1] – 2026-12-21
+
+### Fix Glance `"Couldn't add widget."` (All 4 Sizes) & Flighty-Style Phase-Aware Live Notifications
+
+#### Fixed — WS1: Home Screen Widget Rendering & R8 Hardening (`2×1`, `2×2`, `4×2`, `4×3`)
+- **Missing `android:initialLayout` (`initialLayout=#0` in `v4.3.0`)** (`res/layout/widget_initial_loading_pill.xml`, `res/layout/widget_initial_loading_squircle.xml`, `res/xml/skypulse_widget*_info.xml`) — *added minimal, strictly `@RemoteView`-safe (`<FrameLayout>` + `<TextView>`) loading layouts and wired `android:initialLayout` across all 4 widget providers so One UI immediately receives a valid initial `RemoteViews` payload (`0` providers with `initialLayout=#0`).*
+- **Non-`@RemoteView` `<View>` tags inside preview layouts** (`res/layout/widget_preview_{2x1,2x2,4x2,4x3}.xml`) — *replaced every disallowed `<View>` spacer/divider/bar with `<FrameLayout>` (zero `<View>`, `?attr/`, `fontFamily`, `clipToOutline`, `elevation`, or `app:` attributes remain).*
+- **R8 full-mode stripping of WorkManager `OverwritingInputMerger` constructor** (`app/proguard-rules.pro`) — *live release logcat caught `java.lang.InstantiationException: Class<androidx.work.OverwritingInputMerger> has no zero argument constructor` aborting Glance's `SessionWorker` before `provideGlance()` could run. Added explicit keep rules for `OverwritingInputMerger`, `ArrayCreatingInputMerger`, `* extends InputMerger`, `* extends ListenableWorker`, `ConstraintTrackingWorker`, `SessionWorker`, `WorkDatabase_Impl`, `SystemJobService`/`SystemAlarmService`/`SystemForegroundService`/`DiagnosticsReceiver`, `androidx.glance.**`, `androidx.startup.**`, `androidx.datastore.**`, and `com.skypulse.flighttracker.ui.widget.**`.*
+- **Unsafe `@Composable` state read & payload hygiene** (`ui/widget/SkyPulseFlightWidget.kt`) — *moved `getAppWidgetState` read safely outside `provideContent` (removing `runCatching` around `@Composable`), wrapped flight loading and plane-drawable rendering safely, added `onCompositionError` logging, and tightened `sizeMode` per receiver (`2×2`/`4×2`: compact breakpoints) to shrink Binder payloads.*
+- **Exact One UI `2×1` pill size & stadium corner alignment** (`res/xml/skypulse_widget_2x1_info.xml`, `res/drawable*/widget_bg_pill_*.xml`, `res/layout/widget_preview_2x1.xml`, `ui/widget/SkyPulseFlightWidget.kt`, `ui/widget/SkyPulseWidgetConfigActivity.kt`) — *updated `skypulse_widget_2x1_info.xml` to standard 1-row `minHeight="40dp"`, `minResizeHeight="40dp"`, `resizeMode="none"`, switched `SkyPulseWidget2x1` to `SizeMode.Exact`, changed all day/night `widget_bg_pill_*.xml` corners from fixed `44dp` to `999dp` stadium semicircle corners, and matched `widget_preview_2x1.xml` + `SkyPulseWidgetConfigActivity` (`168×76dp`, `RoundedCornerShape(percent = 50)`). Verified live pixel-for-pixel match to native One UI `2×1` peers (`588×269 px` / `168.0×76.9 dp`).*
+
+#### Changed — WS2: Flighty-Style Phase-Aware Live Notifications (`LiveFlightNotificationManager.kt`, `LiveFlightService.kt`)
+- **Crisp, clutter-free phase hierarchy** — *removed filler copy, redundant `subText`, and placeholder tokens (`—`, `N/A`, `TBD`, `0 ft`, `0 kt`), omitting any blank/stale field completely, and reduced notification actions to **2** (`Refresh` and `Stop`; body tap opens the flight directly):*
+  - **`SCHEDULED` / `DELAYED`**: `EK 569 · BLR → DXB` (`+25m` if delayed) · `Boards 03:45 · Departs 04:30 · T2 Gate B14 · Seat 14A` · chip `G·B14` (or `Gate A1` when `<= 7` chars) · smooth T−180m progress toward boarding milestone (`75%`).
+  - **`BOARDING`**: `BOARDING · EK 569 (BLR → DXB)` · `T2 Gate B14 · Departs 04:30 (in 18m) · Seat 14A` · chip `G·B14` / `BOARD` · amber boarding segment.
+  - **`DEPARTED` (Taxi)**: `EK 569 · BLR → DXB` · `Taxiing · Est. arrival 07:05 DXB · Seat 14A` · chip `TAXI` (or live countdown).
+  - **`IN_FLIGHT` / `APPROACH`**: `EK 569 · BLR → DXB` (or `APPROACH · EK 569`) · `Lands in 2h 14m (07:05 DXB) · T3 Gate A12 · DXB 26°C · 38,000 ft · 490 kt` (live altitude/speed shown **only** with a fresh ADS-B fix; departure gate & boarding clutter removed once airborne) · chip `2h14m`.
+  - **`LANDED`**: `LANDED · EK 569 at DXB` · `Arrived 07:05 (on time)` / early/late delta + `T3 Gate A12` + `Baggage Belt 7` + `DXB 26°C` · chip `Belt 7` / `LANDED` · `100%` emerald bar.
+  - **`CANCELLED`**: `CANCELLED · EK 569 (BLR → DXB)` · `Check airline for rebooking · Ref ABC123` · chip `CANCEL`.
+- **Keyless destination METAR refresh & thread-safe diff-gating** (`LiveFlightService.kt`) — *strictly `<= 7`-char Now Bar chips, thread-safe `synchronized(sigLock)` `notifyIfChanged(...)` diff-gating, and keyless NOAA/FAA destination METAR refresh (25m TTL, zero AirLabs quota). API 34–35 fallback shares the exact same clean phase-aware title and `BigTextStyle` body.*
+
+#### Versioning & Verification
+- **Unified version bump to `4.3.1` (`versionCode = 19`)** (`app/build.gradle.kts`, `SkyPulseUnitTests.kt`) — *verified **`69/69` unit tests passing** (`testGithubDebugUnitTest`), `compilePlayDebugKotlin` green, **`0` lint errors** (`lintGithubDebug`, `lintVitalGithubRelease`), `SkyPulse-v4.3.1-arm64-v8a.apk` (`40,173,767` bytes / ~`38.31 MB`, 16 KB aligned, v3 proof-of-rotation lineage verified, `DEFAULT_AIRLABS_API_KEY = ""`). Live non-destructive QA on Galaxy S26 Ultra (`SM-S948B`, Android 17) confirmed real non-null `RemoteViews` rendered cleanly on Home Screen widget, `0` `WM-InputMerger` / `WM-WorkerWrapper` / `InflateException` hits, clean WS2 phase-aware Live Notifications, and `0` crashes or clipboard denials.*
+
+---
+
 ## [4.3.0] – 2026-12-21
 
 ### PolyForm Noncommercial 1.0.0 License, Typo-Tolerant Search, Multi-Leg PDF Scanner, Zero-Server Sharing, 4-Size One UI Glance Widget Suite, API 36 ProgressStyle & v3 Key Rotation

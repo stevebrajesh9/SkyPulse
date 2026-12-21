@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.util.Log
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -35,7 +36,6 @@ import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
 import androidx.glance.color.ColorProvider as DayNightColorProvider
-import androidx.glance.currentState
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -329,10 +329,12 @@ abstract class BaseSkyPulseFlightWidget(
     )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val nextFlight = SkyPulseFlightWidget.loadNextFlight(context)
+        val nextFlight = runCatching { SkyPulseFlightWidget.loadNextFlight(context) }.getOrNull()
+        val savedThemeKey = runCatching {
+            getAppWidgetState(context, PreferencesGlanceStateDefinition, id)[SkyPulseWidgetPreferences.THEME_KEY]
+        }.getOrNull()
+        val theme = WidgetThemeResolver.fromStorageKey(savedThemeKey)
         provideContent {
-            val prefs = currentState<Preferences>()
-            val theme = WidgetThemeResolver.fromStorageKey(prefs[SkyPulseWidgetPreferences.THEME_KEY])
             val resolvedFormFactor = resolveActiveFormFactor(defaultFormFactor, LocalSize.current)
             WidgetContent(
                 context = context,
@@ -341,6 +343,15 @@ abstract class BaseSkyPulseFlightWidget(
                 formFactor = resolvedFormFactor
             )
         }
+    }
+
+    override fun onCompositionError(
+        context: Context,
+        glanceId: GlanceId,
+        appWidgetId: Int,
+        throwable: Throwable
+    ) {
+        Log.e("SkyPulseWidget", "Composition error for widget $appWidgetId ($defaultFormFactor)", throwable)
     }
 
     companion object {
@@ -362,14 +373,20 @@ private fun resolveActiveFormFactor(default: WidgetFormFactor, size: DpSize): Wi
         }
     }
 
-/** 2×1 full-pill widget receiver target. */
-class SkyPulseWidget2x1 : BaseSkyPulseFlightWidget(WidgetFormFactor.SIZE_2X1)
+/** 2×1 full-pill widget receiver target (uses SizeMode.Exact for crisp 1:1 One UI pill sizing). */
+class SkyPulseWidget2x1 : BaseSkyPulseFlightWidget(WidgetFormFactor.SIZE_2X1) {
+    override val sizeMode: SizeMode = SizeMode.Exact
+}
 
 /** 2×2 squircle widget receiver target. */
-class SkyPulseWidget2x2 : BaseSkyPulseFlightWidget(WidgetFormFactor.SIZE_2X2)
+class SkyPulseWidget2x2 : BaseSkyPulseFlightWidget(WidgetFormFactor.SIZE_2X2) {
+    override val sizeMode: SizeMode = SizeMode.Responsive(setOf(SIZE_2X2_DP, SIZE_4X2_DP, SIZE_4X3_DP))
+}
 
 /** 4×2 medium squircle widget receiver target. */
-class SkyPulseWidget4x2 : BaseSkyPulseFlightWidget(WidgetFormFactor.SIZE_4X2)
+class SkyPulseWidget4x2 : BaseSkyPulseFlightWidget(WidgetFormFactor.SIZE_4X2) {
+    override val sizeMode: SizeMode = SizeMode.Responsive(setOf(SIZE_2X2_DP, SIZE_4X2_DP, SIZE_4X3_DP))
+}
 
 /** 4×3 expanded banner squircle widget (also hosts shared companion update helpers). */
 class SkyPulseFlightWidget : BaseSkyPulseFlightWidget(WidgetFormFactor.SIZE_4X3) {
@@ -395,15 +412,15 @@ class SkyPulseFlightWidget : BaseSkyPulseFlightWidget(WidgetFormFactor.SIZE_4X3)
             WidgetFormFactor.SIZE_4X3 -> SkyPulseFlightWidget()
         }
 
-        fun loadNextFlight(context: Context): Flight? {
+        fun loadNextFlight(context: Context): Flight? = runCatching {
             val file = File(context.filesDir, "skypulse_flights_v2.json")
-            if (!file.exists()) return null
+            if (!file.exists()) return@runCatching null
             val saved = runCatching { json.decodeFromString<List<Flight>>(file.readText()) }.getOrNull()
-                ?: return null
+                ?: return@runCatching null
             val now = System.currentTimeMillis()
             val resolved = saved.map { FlightClock.resolve(it, now) }
-            return resolved.firstOrNull { !it.isPast } ?: resolved.firstOrNull()
-        }
+            resolved.firstOrNull { !it.isPast } ?: resolved.firstOrNull()
+        }.getOrNull()
 
         /** Updates every placed SkyPulse widget across all 4 receivers (`2x1`, `2x2`, `4x2`, `4x3`). */
         suspend fun updateAllWidgets(context: Context) {
@@ -484,8 +501,8 @@ private fun WidgetContent(
         Configuration.UI_MODE_NIGHT_YES
     val resolvedPalette = WidgetThemeResolver.resolvePalette(theme, systemIsDark)
     val bgRes = widgetBackgroundRes(theme, formFactor)
-    val outerRadius = formFactor.cornerRadiusDp.dp
-    val outerPaddingH: Dp = if (formFactor == WidgetFormFactor.SIZE_2X1) 14.dp else 16.dp
+    val outerRadius = if (formFactor == WidgetFormFactor.SIZE_2X1) 999.dp else formFactor.cornerRadiusDp.dp
+    val outerPaddingH: Dp = 16.dp
     val outerPaddingV: Dp = if (formFactor == WidgetFormFactor.SIZE_2X1) 8.dp else 14.dp
     val innerRadius: Dp = when (formFactor) {
         WidgetFormFactor.SIZE_2X1 -> 8.dp
@@ -646,37 +663,37 @@ private fun Pill2x1FlightBody(
         ) {
             Text(
                 text = flight.flightNumber,
-                style = TextStyle(color = widgetColors.secondaryText, fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(color = widgetColors.secondaryText, fontSize = 11.sp, fontWeight = FontWeight.Bold),
                 maxLines = 1
             )
             Spacer(GlanceModifier.defaultWeight())
             Text(
                 text = shortCompactStatus(flight),
-                style = TextStyle(color = statusColor, fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(color = statusColor, fontSize = 11.sp, fontWeight = FontWeight.Bold),
                 maxLines = 1
             )
         }
-        Spacer(GlanceModifier.height(2.dp))
+        Spacer(GlanceModifier.height(4.dp))
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = flight.origin.iata,
-                style = TextStyle(color = widgetColors.primaryText, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(color = widgetColors.primaryText, fontSize = 16.sp, fontWeight = FontWeight.Bold),
                 maxLines = 1
             )
-            Spacer(GlanceModifier.width(6.dp))
+            Spacer(GlanceModifier.width(8.dp))
             Image(
                 provider = ImageProvider(trackBmp),
                 contentDescription = "Flight progress ${flight.progressPercent}%",
                 contentScale = ContentScale.Fit,
-                modifier = GlanceModifier.defaultWeight().height(12.dp)
+                modifier = GlanceModifier.defaultWeight().height(14.dp)
             )
-            Spacer(GlanceModifier.width(6.dp))
+            Spacer(GlanceModifier.width(8.dp))
             Text(
                 text = flight.destination.iata,
-                style = TextStyle(color = widgetColors.primaryText, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(color = widgetColors.primaryText, fontSize = 16.sp, fontWeight = FontWeight.Bold),
                 maxLines = 1
             )
         }
@@ -1105,15 +1122,17 @@ internal fun renderProgressTrackBitmap(
     canvas.drawCircle(trackRight, cy, dotR, paint)
 
     // Plane tracker glyph (ic_flight_tracker points right along +X)
-    val rawDrawable = ContextCompat.getDrawable(context, R.drawable.ic_flight_tracker)
-    if (rawDrawable != null) {
-        val drawable = DrawableCompat.wrap(rawDrawable.mutate())
-        DrawableCompat.setTint(drawable, activeColorArgb)
-        val iconHalf = (heightPx * 0.42f).toInt().coerceAtLeast(7)
-        val cx = planeX.toInt().coerceIn(iconHalf, widthPx - iconHalf)
-        val cyInt = cy.toInt()
-        drawable.setBounds(cx - iconHalf, cyInt - iconHalf, cx + iconHalf, cyInt + iconHalf)
-        drawable.draw(canvas)
+    runCatching {
+        val rawDrawable = ContextCompat.getDrawable(context, R.drawable.ic_flight_tracker)
+        if (rawDrawable != null) {
+            val drawable = DrawableCompat.wrap(rawDrawable.mutate())
+            DrawableCompat.setTint(drawable, activeColorArgb)
+            val iconHalf = (heightPx * 0.42f).toInt().coerceAtLeast(7)
+            val cx = planeX.toInt().coerceIn(iconHalf, widthPx - iconHalf)
+            val cyInt = cy.toInt()
+            drawable.setBounds(cx - iconHalf, cyInt - iconHalf, cx + iconHalf, cyInt + iconHalf)
+            drawable.draw(canvas)
+        }
     }
     return bmp
 }

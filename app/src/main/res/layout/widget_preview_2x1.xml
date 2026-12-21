@@ -5,7 +5,7 @@
     android:background="@drawable/widget_bg_pill_transparent"
     android:gravity="center_vertical"
     android:orientation="vertical"
-    android:paddingHorizontal="14dp"
+    android:paddingHorizontal="16dp"
     android:paddingVertical="8dp">
 
     <LinearLayout
@@ -20,7 +20,7 @@
             android:layout_weight="1"
             android:maxLines="1"
             android:text="EK 569"
-            android:textColor="#FFECECF1"
+            android:textColor="#D1EBEBF5"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -37,7 +37,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
+        android:layout_marginTop="4dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -47,7 +47,7 @@
             android:maxLines="1"
             android:text="BLR"
             android:textColor="#FFFFFFFF"
-            android:textSize="15sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <LinearLayout
@@ -58,13 +58,13 @@
             android:background="@drawable/widget_progress_track"
             android:orientation="horizontal">
 
-            <View
+            <FrameLayout
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="0.6"
                 android:background="@drawable/widget_progress_fill" />
 
-            <View
+            <FrameLayout
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="0.4" />
@@ -76,7 +76,7 @@
             android:maxLines="1"
             android:text="DXB"
             android:textColor="#FFFFFFFF"
-            android:textSize="15sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

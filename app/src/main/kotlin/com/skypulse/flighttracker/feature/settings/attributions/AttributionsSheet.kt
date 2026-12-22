@@ -41,6 +41,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.model.flight.ThemeMode
 import com.skypulse.flighttracker.ui.design.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.animation.specs.bouncyPress
@@ -183,8 +185,8 @@ internal fun AttributionsSheetContent(
             .navigationBarsPadding()
     ) {
         SheetHeader(
-            title = "Data & Attributions",
-            subtitle = "Maps, live ADS-B radar, weather & open licenses",
+            title = stringResource(R.string.attr_title),
+            subtitle = stringResource(R.string.attr_subtitle),
             onClose = onClose
         )
 
@@ -241,7 +243,7 @@ internal fun AttributionsSheetContent(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Informational only — not intended for aviation navigation or safety-critical use.",
+                            text = stringResource(R.string.attr_disclaimer),
                             fontSize = 11.sp,
                             color = colors.textSecondary,
                             lineHeight = 15.sp

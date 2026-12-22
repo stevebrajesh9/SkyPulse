@@ -116,6 +116,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.config.AppConfig
 import com.skypulse.flighttracker.feature.live.notification.LiveFlightNotificationManager
 import com.skypulse.flighttracker.core.model.flight.Airport
@@ -202,7 +204,7 @@ internal fun TabletLandscapeFlightsScreen(
                     .padding(horizontal = 24.dp, vertical = 12.dp)
             ) {
                 Text(
-                    text = "SkyPulse",
+                    text = stringResource(R.string.app_name),
                     fontSize = 26.sp,
                     fontWeight = FontWeight.Bold,
                     color = colors.textPrimary,
@@ -245,7 +247,7 @@ internal fun TabletLandscapeFlightsScreen(
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = "Tap map for full view",
+                        text = stringResource(R.string.flights_tap_map_full),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.textPrimary
@@ -289,7 +291,7 @@ internal fun TabletLandscapeFlightsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "ACTIVE FLIGHT",
+                        text = stringResource(R.string.flights_active_flight),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.1.sp,
@@ -298,7 +300,7 @@ internal fun TabletLandscapeFlightsScreen(
                     Box {
                         LiquidGlassCircleButton(
                             icon = Icons.Rounded.Settings,
-                            contentDescription = "Settings",
+                            contentDescription = stringResource(R.string.cd_settings),
                             onClick = onOpenSettings,
                             size = 42.dp,
                             iconSize = 20.dp,
@@ -363,7 +365,7 @@ internal fun TabletLandscapeFlightsScreen(
                 // Side-by-side 2-column grid of smaller flight cards
                 if (orderedFlights.isNotEmpty()) {
                     Text(
-                        text = "MY FLIGHTS (${orderedFlights.size})",
+                        text = stringResource(R.string.flights_my_flights_count, orderedFlights.size),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.1.sp,

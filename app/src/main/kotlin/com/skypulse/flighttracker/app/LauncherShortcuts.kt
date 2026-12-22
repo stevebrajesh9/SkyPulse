@@ -6,6 +6,7 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.skypulse.flighttracker.R
+import com.skypulse.flighttracker.core.config.AppLanguageManager
 import com.skypulse.flighttracker.core.model.flight.Flight
 
 /** Pure-Kotlin destination enum for launcher long-press shortcuts. */
@@ -80,7 +81,21 @@ object LauncherShortcuts {
 
     /** Registers and refreshes the 3 dynamic shortcuts cleanly on the owning package. */
     fun register(context: Context) {
-        val shortcuts = shortcutSpecs().map { spec -> buildShortcut(context, spec) }
+        val locCtx = AppLanguageManager.localizedContext(context)
+        val shortcuts = shortcutSpecs().map { spec ->
+            val (shortRes, longRes) = when (spec.destination) {
+                ShortcutDestination.SEARCH -> R.string.shortcut_search_short to R.string.shortcut_search_long
+                ShortcutDestination.SCAN -> R.string.shortcut_scan_short to R.string.shortcut_scan_long
+                ShortcutDestination.MAP -> R.string.shortcut_map_short to R.string.shortcut_map_long
+            }
+            buildShortcut(
+                context = context,
+                spec = spec.copy(
+                    shortLabel = locCtx.getString(shortRes),
+                    longLabel = locCtx.getString(longRes)
+                )
+            )
+        }
         runCatching {
             ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
             // Ensure launchers with cached shortcut icons (e.g. One UI Home) refresh immediately on launch.

@@ -116,6 +116,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.skypulse.flighttracker.R
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -182,7 +183,13 @@ import kotlin.math.roundToInt
 enum class SkyPulseTab(val label: String, val icon: ImageVector) {
     FLIGHTS("Flights", Icons.Rounded.Flight),
     MAP("Map", Icons.Rounded.Map),
-    PASSPORT("Passport", Icons.Rounded.Public)
+    PASSPORT("Passport", Icons.Rounded.Public);
+
+    fun labelRes(): Int = when (this) {
+        FLIGHTS -> R.string.tab_flights
+        MAP -> R.string.tab_map
+        PASSPORT -> R.string.tab_passport
+    }
 }
 
 class MainActivity : ComponentActivity() {

@@ -1,5 +1,7 @@
 package com.skypulse.flighttracker.feature.passport.screen
 
+import androidx.compose.ui.res.stringResource
+import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.model.format.FlightFormatters
 
 import androidx.compose.animation.core.animateFloatAsState
@@ -149,8 +151,8 @@ internal fun PassportFlightCard(
             .combinedClickable(
                 interactionSource = rowInteraction,
                 indication = null,
-                onClickLabel = "Open flight",
-                onLongClickLabel = "Trip actions",
+                onClickLabel = stringResource(R.string.cd_open_flight),
+                onLongClickLabel = stringResource(R.string.cd_trip_actions),
                 onClick = onClick,
                 onLongClick = onLongClick
             )
@@ -226,7 +228,7 @@ internal fun PassportFlightCard(
             IconButton(onClick = onDeleteClick) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = "Delete ${flight.flightNumber}",
+                    contentDescription = stringResource(R.string.cd_delete_flight, flight.flightNumber),
                     tint = colors.textMuted
                 )
             }

@@ -107,6 +107,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -137,6 +138,7 @@ import com.skypulse.flighttracker.ui.animation.launch.ColdStartLaunchOverlay
 import com.skypulse.flighttracker.core.state.SkyPulseViewModel
 import com.skypulse.flighttracker.core.state.StatusBanner
 import com.skypulse.flighttracker.feature.addflight.sheet.AddFlightBottomSheet
+import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.app.LauncherShortcuts
 import com.skypulse.flighttracker.app.ShortcutDestination
 import com.skypulse.flighttracker.feature.addflight.sheet.AddFlightInitialMode
@@ -368,7 +370,7 @@ internal fun AppleLiquidGlassBottomBar(
                             ) {
                                 Icon(
                                     imageVector = tab.icon,
-                                    contentDescription = tab.label,
+                                    contentDescription = stringResource(tab.labelRes()),
                                     tint = tint,
                                     modifier = Modifier
                                         .size(21.dp)
@@ -379,7 +381,7 @@ internal fun AppleLiquidGlassBottomBar(
                                 )
                                 Spacer(Modifier.height(3.dp))
                                 Text(
-                                    text = tab.label,
+                                    text = stringResource(tab.labelRes()),
                                     style = compactLabelStyle,
                                     fontSize = 10.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
@@ -398,7 +400,7 @@ internal fun AppleLiquidGlassBottomBar(
         // Right: Separated Circular Liquid Glass Search Pill (real Haze blur, zero shadow artifacts)
         LiquidGlassCircleButton(
             icon = Icons.Rounded.Search,
-            contentDescription = "Search or add flight",
+            contentDescription = stringResource(R.string.cd_search_or_add),
             size = searchSize,
             iconSize = if (compactRightAligned) 22.dp else 25.dp,
             hazeState = hazeState,
@@ -501,7 +503,7 @@ internal fun FloatingStatusBanner(
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         val actionText = when {
-                            banner?.canUndoDelete == true -> "UNDO"
+                            banner?.canUndoDelete == true -> stringResource(R.string.action_undo)
                             !banner?.actionLabel.isNullOrBlank() -> banner.actionLabel
                             else -> null
                         }

@@ -1,5 +1,7 @@
 package com.skypulse.flighttracker.feature.flights.card
 
+import androidx.compose.ui.res.stringResource
+import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.model.format.FlightFormatters
 
 import android.content.ClipData
@@ -365,7 +367,7 @@ internal fun EmptyFlightsGuidanceBanner(
                     )
                 }
                 Text(
-                    text = "No Upcoming Flights",
+                    text = stringResource(R.string.flights_empty_title),
                     fontSize = if (isCompact) 18.sp else 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = colors.textPrimary,
@@ -373,7 +375,7 @@ internal fun EmptyFlightsGuidanceBanner(
                 )
                 if (!hasApiKey) {
                     Text(
-                        text = "1. Connect your free airlabs.co account in Settings (⚙) for live flight search & gate data.",
+                        text = stringResource(R.string.flights_empty_step1),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         color = colors.cyan.copy(alpha = 0.92f),
@@ -381,7 +383,7 @@ internal fun EmptyFlightsGuidanceBanner(
                         lineHeight = 18.sp
                     )
                     Text(
-                        text = "2. Tap Search (🔍) below to look up a flight or scan a boarding pass PDF.",
+                        text = stringResource(R.string.flights_empty_step2),
                         fontSize = 12.sp,
                         color = colors.textSecondary,
                         textAlign = TextAlign.Center,
@@ -389,14 +391,14 @@ internal fun EmptyFlightsGuidanceBanner(
                     )
                 } else {
                     Text(
-                        text = "To get started, search your flight",
+                        text = stringResource(R.string.flights_empty_cta_title),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
                         color = colors.textPrimary.copy(alpha = 0.88f),
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "Look up by flight number, route & date, or scan a boarding pass PDF. Live tracking activates automatically $autoLiveLeadHours hours before departure.",
+                        text = stringResource(R.string.flights_empty_cta_body, autoLiveLeadHours),
                         fontSize = 12.sp,
                         color = colors.textSecondary,
                         textAlign = TextAlign.Center,

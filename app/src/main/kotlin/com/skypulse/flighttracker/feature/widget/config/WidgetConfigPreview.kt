@@ -59,6 +59,8 @@ import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.lifecycle.lifecycleScope
+import androidx.compose.ui.res.stringResource
+import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.model.flight.Flight
 import com.skypulse.flighttracker.core.model.flight.FlightStatus
 import com.skypulse.flighttracker.ui.design.theme.SkyPulseTheme
@@ -211,13 +213,13 @@ internal fun WidgetConfigScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Widget Appearance",
+                    text = stringResource(R.string.widget_config_title),
                     color = colors.textPrimary,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "${formFactor.label} · Customize how it looks on your home screen",
+                    text = stringResource(R.string.widget_config_subtitle, formFactor.label),
                     color = colors.textSecondary,
                     fontSize = 13.sp
                 )
@@ -225,7 +227,7 @@ internal fun WidgetConfigScreen(
             IconButton(onClick = onCancel) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = "Cancel",
+                    contentDescription = stringResource(R.string.action_cancel),
                     tint = colors.textSecondary
                 )
             }
@@ -277,7 +279,7 @@ internal fun WidgetConfigScreen(
         Spacer(Modifier.height(22.dp))
 
         Text(
-            text = "STYLE",
+            text = stringResource(R.string.widget_config_style),
             color = colors.textMuted,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
@@ -516,11 +518,11 @@ internal fun WidgetLivePreviewCard(
                         Spacer(Modifier.height(8.dp))
                         Row(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("TERMINAL", color = muted, fontSize = 9.sp)
+                                Text(stringResource(R.string.widget_meta_terminal), color = muted, fontSize = 9.sp)
                                 Text(snapshot.terminal, color = primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("GATE", color = muted, fontSize = 9.sp)
+                                Text(stringResource(R.string.widget_meta_gate), color = muted, fontSize = 9.sp)
                                 Text(snapshot.gate, color = primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                             Column(modifier = Modifier.weight(1f)) {

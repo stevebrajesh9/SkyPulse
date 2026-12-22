@@ -52,6 +52,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.directory.airports.AirportDirectory
 import com.skypulse.flighttracker.core.model.flight.Flight
 import com.skypulse.flighttracker.core.model.clock.FlightClock
@@ -136,7 +138,7 @@ fun PassportScreen(
         ) {
             item {
                 Text(
-                    text = "Flight Passport",
+                    text = stringResource(R.string.passport_title),
                     fontSize = 26.sp,
                     fontWeight = FontWeight.Bold,
                     color = colors.textPrimary
@@ -193,7 +195,7 @@ fun PassportScreen(
                 if (visitedAirports.isNotEmpty()) {
                     item {
                         Text(
-                            text = "AIRPORT STAMPS",
+                            text = stringResource(R.string.passport_stamps_header),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.1.sp,
@@ -219,7 +221,7 @@ fun PassportScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "FLIGHT LOGBOOK (${orderedFlights.size})",
+                        text = stringResource(R.string.passport_logbook_count, orderedFlights.size),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.1.sp,
@@ -227,7 +229,7 @@ fun PassportScreen(
                     )
                     if (orderedFlights.isNotEmpty()) {
                         Text(
-                            text = "HOLD TO EDIT OR SHARE",
+                            text = stringResource(R.string.passport_hold_hint),
                             fontSize = 9.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.8.sp,
@@ -363,9 +365,9 @@ fun PassportScreen(
             containerColor = colors.sheetBackground,
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
-            title = { Text("Remove ${target.flightNumber}?") },
+            title = { Text(stringResource(R.string.passport_remove_title, target.flightNumber)) },
             text = {
-                Text("Remove ${target.origin.iata} → ${target.destination.iata} (${target.flightDate}) from your logbook? You can undo right after.")
+                Text(stringResource(R.string.passport_remove_body, target.origin.iata, target.destination.iata, target.flightDate))
             },
             confirmButton = {
                 TextButton(
@@ -374,12 +376,12 @@ fun PassportScreen(
                         onDeleteFlight(target.id)
                     }
                 ) {
-                    Text("Remove", color = colors.rose, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_remove), color = colors.rose, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) {
-                    Text("Cancel", color = colors.textSecondary)
+                    Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
                 }
             }
         )

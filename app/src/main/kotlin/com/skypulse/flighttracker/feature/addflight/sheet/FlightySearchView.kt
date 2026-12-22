@@ -93,6 +93,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.compose.ui.res.stringResource
+import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.directory.airports.AirportDirectory
 import com.skypulse.flighttracker.feature.importexport.calendar.CalendarDetectedFlight
 import com.skypulse.flighttracker.feature.importexport.calendar.CalendarFlightScanner
@@ -172,7 +174,7 @@ internal fun FlightySearchView(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = onQueryChange,
-                placeholder = { Text("SQ 509, BLR, Singapore...", color = colors.textMuted) },
+                placeholder = { Text(stringResource(R.string.search_placeholder), color = colors.textMuted) },
                 leadingIcon = {
                     Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(20.dp))
                 },
@@ -454,7 +456,7 @@ internal fun FlightySearchView(
                 item {
                     QuickActionRow(
                         icon = Icons.Rounded.SwapHoriz,
-                        title = "Return Flight",
+                        title = stringResource(R.string.search_return_flight),
                         subtitle = "${latestUpcomingFlight.destination.iata} → ${latestUpcomingFlight.origin.iata}",
                         accent = colors.emerald,
                         onClick = { onReturnFlightTap(latestUpcomingFlight.destination, latestUpcomingFlight.origin) }
@@ -465,7 +467,7 @@ internal fun FlightySearchView(
             item {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "MORE",
+                    text = stringResource(R.string.search_more),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.1.sp,
@@ -482,8 +484,8 @@ internal fun FlightySearchView(
                     Column {
                         MoreMenuRow(
                             icon = Icons.Rounded.Route,
-                            title = "Find by Route & Date",
-                            subtitle = "Browse real flights between any two airports",
+                            title = stringResource(R.string.search_by_route),
+                            subtitle = stringResource(R.string.search_by_route_sub),
                             onClick = onOpenRouteMode
                         )
                         HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.7f), modifier = Modifier.padding(horizontal = 16.dp))
@@ -496,8 +498,8 @@ internal fun FlightySearchView(
                         HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.7f), modifier = Modifier.padding(horizontal = 16.dp))
                         MoreMenuRow(
                             icon = Icons.Rounded.ConfirmationNumber,
-                            title = "Find by Flight Number",
-                            subtitle = "Type e.g. SQ 509, 6E 1457, BA 117 above",
+                            title = stringResource(R.string.search_by_number),
+                            subtitle = stringResource(R.string.search_by_number_sub),
                             onClick = { onQueryChange("SQ ") }
                         )
                         HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.7f), modifier = Modifier.padding(horizontal = 16.dp))
@@ -511,8 +513,8 @@ internal fun FlightySearchView(
                         HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.7f), modifier = Modifier.padding(horizontal = 16.dp))
                         MoreMenuRow(
                             icon = Icons.Rounded.EditNote,
-                            title = "Manual Entry",
-                            subtitle = "Type custom flight details offline",
+                            title = stringResource(R.string.search_manual_title),
+                            subtitle = stringResource(R.string.search_manual_sub),
                             onClick = onOpenManualMode
                         )
                     }

@@ -1,5 +1,7 @@
 package com.skypulse.flighttracker.feature.flights.screen
 
+import androidx.compose.ui.res.stringResource
+import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.config.PerformancePolicy
 
 import android.content.ClipData
@@ -395,7 +397,7 @@ fun FlightsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "SkyPulse",
+                        text = stringResource(R.string.app_name),
                         fontSize = if (isCompact) 22.sp else 24.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary,
@@ -422,7 +424,7 @@ fun FlightsScreen(
                 Box {
                     LiquidGlassCircleButton(
                         icon = Icons.Rounded.Settings,
-                        contentDescription = "Settings",
+                        contentDescription = stringResource(R.string.cd_settings),
                         onClick = onOpenSettings,
                         size = 42.dp,
                         iconSize = 20.dp,
@@ -503,7 +505,7 @@ fun FlightsScreen(
             // Horizontal Trip Switcher Carousel (upcoming flight first)
             if (orderedFlights.isNotEmpty()) {
                 Text(
-                    text = "MY FLIGHTS (${orderedFlights.size})",
+                    text = stringResource(R.string.flights_my_flights_count, orderedFlights.size),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.1.sp,
@@ -588,7 +590,7 @@ fun FlightsScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "Release for Map",
+                                text = stringResource(R.string.flights_pull_release),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = pillFg
@@ -613,7 +615,7 @@ fun FlightsScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "Pull further for Map",
+                                text = stringResource(R.string.flights_pull_more),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = pillFg

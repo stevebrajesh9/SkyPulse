@@ -94,7 +94,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.res.stringResource
 import com.skypulse.flighttracker.BuildConfig
+import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.config.AppConfig
 import com.skypulse.flighttracker.core.updater.AppUpdateState
 import com.skypulse.flighttracker.core.updater.PlayStoreUpdateState
@@ -351,7 +353,7 @@ internal fun DiagnosticLine(
             )
             Spacer(Modifier.width(5.dp))
             Text(
-                text = if (ok) "Ready" else "Setup",
+                text = if (ok) stringResource(R.string.status_ready) else stringResource(R.string.status_setup),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (ok) colors.emerald else colors.amber
@@ -472,7 +474,7 @@ internal fun RoadmapRow(
         }
         if (onClick != null) {
             Spacer(Modifier.width(6.dp))
-            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Open link", tint = colors.textMuted, modifier = Modifier.size(15.dp))
+            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = stringResource(R.string.action_open_link), tint = colors.textMuted, modifier = Modifier.size(15.dp))
         }
     }
 }

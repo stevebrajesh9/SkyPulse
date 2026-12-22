@@ -69,6 +69,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.model.flight.ThemeMode
 import com.skypulse.flighttracker.ui.animation.specs.LocalReducedBlur
 import com.skypulse.flighttracker.ui.animation.specs.SkyPulseMotion
@@ -179,7 +181,7 @@ fun FlightDateSelector(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.CalendarMonth,
-                        contentDescription = "Pick date",
+                        contentDescription = stringResource(R.string.cd_pick_date),
                         tint = pickFg,
                         modifier = Modifier.size(14.dp)
                     )
@@ -237,7 +239,7 @@ fun FlightDateSelector(
                     }
                 ) {
                     Text(
-                        text = "Select",
+                        text = stringResource(R.string.action_select),
                         color = colors.textPrimary,
                         fontWeight = FontWeight.Bold
                     )
@@ -245,7 +247,7 @@ fun FlightDateSelector(
             },
             dismissButton = {
                 TextButton(onClick = { showPicker = false }) {
-                    Text(text = "Cancel", color = colors.textSecondary)
+                    Text(text = stringResource(R.string.action_cancel), color = colors.textSecondary)
                 }
             },
             colors = pickerColors,

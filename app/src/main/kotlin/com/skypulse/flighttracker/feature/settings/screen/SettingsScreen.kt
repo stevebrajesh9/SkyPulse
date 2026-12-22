@@ -83,6 +83,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -95,7 +96,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.skypulse.flighttracker.BuildConfig
+import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.config.AppConfig
+import com.skypulse.flighttracker.core.config.AppLanguageManager
 import com.skypulse.flighttracker.core.updater.AppUpdateState
 import com.skypulse.flighttracker.core.updater.PlayStoreUpdateState
 import com.skypulse.flighttracker.core.updater.UpdateManifest
@@ -122,6 +125,7 @@ import com.skypulse.flighttracker.feature.settings.sections.AppearanceSettingsSe
 import com.skypulse.flighttracker.feature.settings.sections.CompactSettingsPillButton
 import com.skypulse.flighttracker.feature.settings.sections.DiagnosticLine
 import com.skypulse.flighttracker.feature.settings.sections.ExternalLinkPill
+import com.skypulse.flighttracker.feature.settings.sections.LanguagePickerSheet
 import com.skypulse.flighttracker.feature.settings.sections.RoadmapRow
 import com.skypulse.flighttracker.feature.settings.sections.SettingsCard
 import com.skypulse.flighttracker.feature.settings.sections.SettingsDisclosureRow
@@ -204,6 +208,10 @@ fun SettingsScreen(
     var previewToolsExpanded by remember { mutableStateOf(false) }
     var exportExpanded by remember { mutableStateOf(false) }
     var closedTestingExpanded by remember { mutableStateOf(false) }
+    var showLanguagePicker by remember { mutableStateOf(false) }
+    var selectedLanguageTag by remember {
+        mutableStateOf(AppLanguageManager.getSelectedLanguageTag(context))
+    }
 
     var apiKeyDraft by remember(settings.apiKey) { mutableStateOf(settings.apiKey) }
     var showApiKey by remember { mutableStateOf(false) }
@@ -231,13 +239,14 @@ fun SettingsScreen(
                 exactAlarmAllowed = LiveFlightNotificationManager.canScheduleExactAlarms(context)
                 oneUiAllAppsEnabled = LiveFlightNotificationManager.isOneUiThirdPartyNowBarEnabled(context)
                 batteryUnrestricted = LiveFlightNotificationManager.isIgnoringBatteryOptimizations(context)
+                selectedLanguageTag = AppLanguageManager.getSelectedLanguageTag(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val deviceModel = Build.MODEL.ifBlank { "Android Device" }
+    val deviceModel = Build.MODEL.ifBlank { stringResource(R.string.settings_device_fallback) }
     val oneUiNowBarOk = !isSamsung || !supportsPromoted || (oneUiAllAppsEnabled ?: promotedAllowed)
     val missingNotifications = !notificationsAllowed
     val missingPromoted = supportsPromoted && !promotedAllowed
@@ -255,6 +264,7 @@ fun SettingsScreen(
         if (reducedMotion) fadeOut() else shrinkVertically(SkyPulseMotion.utilitySpring()) + fadeOut(SkyPulseMotion.tabExitTween())
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -263,8 +273,8 @@ fun SettingsScreen(
             .navigationBarsPadding()
     ) {
         SheetHeader(
-            title = "Settings",
-            subtitle = "$deviceModel • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+            title = stringResource(R.string.settings_title),
+            subtitle = stringResource(R.string.settings_device_subtitle, deviceModel, Build.VERSION.RELEASE, Build.VERSION.SDK_INT),
             onClose = onClose
         )
 
@@ -280,18 +290,21 @@ fun SettingsScreen(
 
                 AppearanceSettingsSection(
                     settings = settings,
+                    selectedLanguageTag = selectedLanguageTag,
+                    onOpenLanguagePicker = { showLanguagePicker = true },
                     onUpdateSettings = onUpdateSettings,
                     onSetReducedBlur = onSetReducedBlur,
                     onSetSimplerAnimations = onSetSimplerAnimations,
-                    onSetBatterySaver = onSetBatterySaver                )
+                    onSetBatterySaver = onSetBatterySaver
+                )
 
                 // ── 2. LIVE TRACKING & NOTIFICATIONS ─────────────────────────────
-                SettingsSectionBlock("LIVE TRACKING & NOTIFICATIONS") {
+                SettingsSectionBlock(stringResource(R.string.settings_section_live)) {
                     val leadHours = settings.effectiveAutoLiveLeadHours
                     SettingsCard {
                         SettingsToggleRow(
-                            title = "Auto Live Updates (${leadHours}h Before)",
-                            subtitle = "Automatically pin & sync upcoming flights",
+                            title = stringResource(R.string.settings_auto_live_title, leadHours),
+                            subtitle = stringResource(R.string.settings_auto_live_subtitle),
                             checked = settings.autoSyncLiveNotification,
                             onCheckedChange = { onUpdateSettings(settings.copy(autoSyncLiveNotification = it)) }
                         )
@@ -320,9 +333,9 @@ fun SettingsScreen(
                                 )
                                 Text(
                                     text = if (leadHours > 3) {
-                                        "Quota-safe early checks: every 2h before T−6h, hourly T−6h to T−3h."
+                                        stringResource(R.string.settings_auto_live_hint_long)
                                     } else {
-                                        "Starts 3h before departure for early gate & delay alerts."
+                                        stringResource(R.string.settings_auto_live_hint_short)
                                     },
                                     fontSize = 11.sp,
                                     color = colors.textMuted,
@@ -335,9 +348,9 @@ fun SettingsScreen(
 
                         if (allPermissionsReady) {
                             SettingsDisclosureRow(
-                                title = "Permissions & Setup",
-                                subtitle = "Notifications, live updates & battery ready",
-                                trailingText = "Ready",
+                                title = stringResource(R.string.settings_perm_setup_title),
+                                subtitle = stringResource(R.string.settings_perm_ready_subtitle),
+                                trailingText = stringResource(R.string.status_ready),
                                 trailingColor = colors.emerald,
                                 statusDotColor = colors.emerald,
                                 expanded = permissionsExpanded,
@@ -350,8 +363,8 @@ fun SettingsScreen(
                                 if (!firstMissing) SettingsRowDivider()
                                 firstMissing = false
                                 SettingsToggleRow(
-                                    title = "Notifications",
-                                    subtitle = "Gate changes, delays, and live flight status alerts",
+                                    title = stringResource(R.string.perm_notif_title),
+                                    subtitle = stringResource(R.string.perm_notif_sub),
                                     checked = false,
                                     onCheckedChange = { onRequestNotificationPermission() }
                                 )
@@ -360,8 +373,8 @@ fun SettingsScreen(
                                 if (!firstMissing) SettingsRowDivider()
                                 firstMissing = false
                                 SettingsToggleRow(
-                                    title = "Promoted Live Updates",
-                                    subtitle = "Live flight chip on the lock screen and status bar",
+                                    title = stringResource(R.string.perm_promoted_title),
+                                    subtitle = stringResource(R.string.perm_promoted_sub),
                                     checked = false,
                                     onCheckedChange = { LiveFlightNotificationManager.openLiveNotificationSettings(context) }
                                 )
@@ -370,8 +383,8 @@ fun SettingsScreen(
                                 if (!firstMissing) SettingsRowDivider()
                                 firstMissing = false
                                 SettingsToggleRow(
-                                    title = "Exact Alarms",
-                                    subtitle = "Starts automatic live tracking precisely on time",
+                                    title = stringResource(R.string.perm_exact_title),
+                                    subtitle = stringResource(R.string.perm_exact_sub),
                                     checked = false,
                                     onCheckedChange = { LiveFlightNotificationManager.openExactAlarmSettings(context) }
                                 )
@@ -380,8 +393,8 @@ fun SettingsScreen(
                                 if (!firstMissing) SettingsRowDivider()
                                 firstMissing = false
                                 SettingsToggleRow(
-                                    title = "Samsung One UI Now Bar",
-                                    subtitle = "Shows the live flight pill in Samsung Now Bar",
+                                    title = stringResource(R.string.perm_oneui_title),
+                                    subtitle = stringResource(R.string.perm_oneui_sub),
                                     checked = false,
                                     onCheckedChange = { LiveFlightNotificationManager.openLiveNotificationSettings(context) }
                                 )
@@ -390,15 +403,15 @@ fun SettingsScreen(
                                 if (!firstMissing) SettingsRowDivider()
                                 firstMissing = false
                                 SettingsToggleRow(
-                                    title = "Battery Unrestricted",
-                                    subtitle = "Prevents Doze pauses during background flight sync",
+                                    title = stringResource(R.string.perm_battery_title),
+                                    subtitle = stringResource(R.string.perm_battery_sub),
                                     checked = false,
                                     onCheckedChange = { LiveFlightNotificationManager.openBatterySettings(context) }
                                 )
                             }
                             if (!backgroundStartReady) {
                                 Text(
-                                    text = "Without either, SkyPulse sends a 1-tap \"Start Live Tracking\" alert instead.",
+                                    text = stringResource(R.string.perm_fallback_hint),
                                     fontSize = 11.sp,
                                     color = colors.textMuted,
                                     maxLines = 1,
@@ -410,8 +423,8 @@ fun SettingsScreen(
                             SettingsRowDivider()
 
                             SettingsDisclosureRow(
-                                title = "Permissions & Diagnostics",
-                                trailingText = "Details",
+                                title = stringResource(R.string.settings_perm_diag_title),
+                                trailingText = stringResource(R.string.action_details),
                                 expanded = permissionsExpanded,
                                 onClick = { permissionsExpanded = !permissionsExpanded }
                             )
@@ -430,8 +443,8 @@ fun SettingsScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 DiagnosticLine(
-                                    label = "Notifications",
-                                    subtitle = "Gate changes, delays, and live flight status alerts.",
+                                    label = stringResource(R.string.perm_notif_title),
+                                    subtitle = stringResource(R.string.perm_notif_sub),
                                     ok = notificationsAllowed
                                 ) {
                                     if (!notificationsAllowed) onRequestNotificationPermission()
@@ -439,50 +452,50 @@ fun SettingsScreen(
                                 }
                                 if (supportsPromoted) {
                                     DiagnosticLine(
-                                        label = "Promoted Live Updates",
-                                        subtitle = "Live flight chip on the lock screen and status bar.",
+                                        label = stringResource(R.string.perm_promoted_title),
+                                        subtitle = stringResource(R.string.perm_promoted_sub),
                                         ok = promotedAllowed
                                     ) {
                                         LiveFlightNotificationManager.openLiveNotificationSettings(context)
                                     }
                                 }
                                 DiagnosticLine(
-                                    label = "Exact Alarms",
-                                    subtitle = "Starts automatic live tracking precisely on time.",
+                                    label = stringResource(R.string.perm_exact_title),
+                                    subtitle = stringResource(R.string.perm_exact_sub),
                                     ok = exactAlarmAllowed
                                 ) {
                                     LiveFlightNotificationManager.openExactAlarmSettings(context)
                                 }
                                 DiagnosticLine(
-                                    label = "Battery Unrestricted",
-                                    subtitle = "Prevents Doze pauses during background flight sync.",
+                                    label = stringResource(R.string.perm_battery_title),
+                                    subtitle = stringResource(R.string.perm_battery_sub),
                                     ok = batteryUnrestricted
                                 ) {
                                     LiveFlightNotificationManager.openBatterySettings(context)
                                 }
                                 if (isSamsung) {
                                     DiagnosticLine(
-                                        label = "Samsung One UI Now Bar",
-                                        subtitle = "Shows the live flight pill in Samsung Now Bar.",
+                                        label = stringResource(R.string.perm_oneui_title),
+                                        subtitle = stringResource(R.string.perm_oneui_sub),
                                         ok = if (supportsPromoted) oneUiNowBarOk else notificationsAllowed
                                     ) {
                                         LiveFlightNotificationManager.openLiveNotificationSettings(context)
                                     }
                                     Text(
-                                        text = "One UI tip: enable \"Live notifications for all apps\" in Developer Options and keep Battery Unrestricted.",
+                                        text = stringResource(R.string.perm_oneui_tip),
                                         fontSize = 11.sp,
                                         color = colors.textMuted,
                                         lineHeight = 15.sp
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         CompactSettingsPillButton(
-                                            label = "One UI Live Settings",
+                                            label = stringResource(R.string.perm_oneui_settings_btn),
                                             onClick = { LiveFlightNotificationManager.openLiveNotificationSettings(context) },
                                             modifier = Modifier.weight(1f)
                                         )
                                         if (supportsPromoted) {
                                             CompactSettingsPillButton(
-                                                label = "Developer Options",
+                                                label = stringResource(R.string.perm_dev_options_btn),
                                                 onClick = { LiveFlightNotificationManager.openDeveloperOptions(context) },
                                                 modifier = Modifier.weight(1f)
                                             )
@@ -495,7 +508,7 @@ fun SettingsScreen(
                 }
 
                 // ── 3. AIRLABS LIVE FEED ─────────────────────────────────────────
-                SettingsSectionBlock("AIRLABS LIVE FEED") {
+                SettingsSectionBlock(stringResource(R.string.settings_section_airlabs)) {
                     val hasKey = settings.apiKey.isNotBlank()
                     val currentMonth = remember {
                         YearMonth.from(Instant.now().atZone(ZoneOffset.UTC)).toString()
@@ -509,9 +522,9 @@ fun SettingsScreen(
                     SettingsCard {
                         if (hasKey) {
                             SettingsDisclosureRow(
-                                title = "AirLabs Live Feed",
-                                subtitle = "Encrypted in Android Keystore • OpenSky fallback active",
-                                trailingText = "Connected · $remaining left",
+                                title = stringResource(R.string.airlabs_title),
+                                subtitle = stringResource(R.string.airlabs_connected_sub),
+                                trailingText = stringResource(R.string.airlabs_connected_trailing, remaining),
                                 trailingColor = if (usageFraction > 0.85f) colors.amber else colors.emerald,
                                 statusDotColor = if (usageFraction > 0.85f) colors.amber else colors.emerald,
                                 expanded = airLabsExpanded,
@@ -530,7 +543,7 @@ fun SettingsScreen(
                                         } else {
                                             Icon(
                                                 imageVector = Icons.Rounded.Refresh,
-                                                contentDescription = "Refresh AirLabs quota",
+                                                contentDescription = stringResource(R.string.cd_refresh_quota),
                                                 tint = colors.textSecondary,
                                                 modifier = Modifier.size(16.dp)
                                             )
@@ -541,9 +554,9 @@ fun SettingsScreen(
                             )
                         } else {
                             SettingsDisclosureRow(
-                                title = "Connect Free AirLabs Key",
-                                subtitle = "1,000 req/mo for search, gates & delays (\$0)",
-                                trailingText = "Set up",
+                                title = stringResource(R.string.airlabs_connect_title),
+                                subtitle = stringResource(R.string.airlabs_connect_sub),
+                                trailingText = stringResource(R.string.status_setup_short),
                                 trailingColor = colors.cyan,
                                 onClick = onOpenAirLabsAuth
                             )
@@ -551,8 +564,8 @@ fun SettingsScreen(
                             SettingsRowDivider()
 
                             SettingsDisclosureRow(
-                                title = "Enter API Key Manually",
-                                subtitle = "Already have an AirLabs UUID key?",
+                                title = stringResource(R.string.airlabs_manual_title),
+                                subtitle = stringResource(R.string.airlabs_manual_sub),
                                 expanded = airLabsExpanded,
                                 onClick = { airLabsExpanded = !airLabsExpanded }
                             )
@@ -585,7 +598,7 @@ fun SettingsScreen(
                                     Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = if (hasKey) "Login / Register (Switch Account)" else "Login / Register",
+                                        text = if (hasKey) stringResource(R.string.airlabs_login_switch) else stringResource(R.string.airlabs_login),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -594,7 +607,7 @@ fun SettingsScreen(
                                 OutlinedTextField(
                                     value = apiKeyDraft,
                                     onValueChange = { apiKeyDraft = it },
-                                    placeholder = { Text("Paste AirLabs free API key", fontSize = 12.sp, color = colors.textMuted) },
+                                    placeholder = { Text(stringResource(R.string.airlabs_key_placeholder), fontSize = 12.sp, color = colors.textMuted) },
                                     singleLine = true,
                                     textStyle = TextStyle(fontSize = 13.sp, color = colors.textPrimary),
                                     keyboardOptions = KeyboardOptions(
@@ -606,7 +619,7 @@ fun SettingsScreen(
                                         IconButton(onClick = { showApiKey = !showApiKey }) {
                                             Icon(
                                                 imageVector = if (showApiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                                contentDescription = if (showApiKey) "Hide key" else "Show key",
+                                                contentDescription = if (showApiKey) stringResource(R.string.cd_hide_key) else stringResource(R.string.cd_show_key),
                                                 tint = colors.textSecondary,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -638,7 +651,7 @@ fun SettingsScreen(
                                         colors = ButtonDefaults.buttonColors(containerColor = colors.emerald, contentColor = Color.White),
                                         modifier = Modifier.height(34.dp)
                                     ) {
-                                        Text("Save Key", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                        Text(stringResource(R.string.airlabs_save_key), fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                                     }
 
                                     if (hasKey) {
@@ -657,7 +670,7 @@ fun SettingsScreen(
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                             modifier = Modifier.height(34.dp)
                                         ) {
-                                            Text("Clear", fontSize = 11.sp, color = colors.textSecondary, maxLines = 1, softWrap = false)
+                                            Text(stringResource(R.string.action_clear), fontSize = 11.sp, color = colors.textSecondary, maxLines = 1, softWrap = false)
                                         }
                                     }
 
@@ -668,7 +681,7 @@ fun SettingsScreen(
                                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                         modifier = Modifier.height(32.dp)
                                     ) {
-                                        Text("airlabs.co", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.cyan, maxLines = 1, softWrap = false)
+                                        Text(stringResource(R.string.brand_airlabs_url), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.cyan, maxLines = 1, softWrap = false)
                                         Spacer(Modifier.width(3.dp))
                                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = colors.cyan, modifier = Modifier.size(13.dp))
                                     }
@@ -686,13 +699,13 @@ fun SettingsScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = "Monthly Quota ($currentMonth)",
+                                            text = stringResource(R.string.airlabs_quota_month, currentMonth),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = colors.textPrimary
                                         )
                                         Text(
-                                            text = "$usedThisMonth / $limit • $remaining left",
+                                            text = stringResource(R.string.airlabs_quota_usage, usedThisMonth, limit, remaining),
                                             style = TextStyle(fontFeatureSettings = "tnum"),
                                             fontSize = 11.sp,
                                             color = if (usageFraction > 0.85f) colors.amber else colors.textSecondary
@@ -714,16 +727,20 @@ fun SettingsScreen(
                 }
 
                 // ── 4. DATA, BACKUP & SYNC ───────────────────────────────────────
-                SettingsSectionBlock("DATA, BACKUP & SYNC") {
+                SettingsSectionBlock(stringResource(R.string.settings_section_data)) {
                     SettingsCard {
                         SettingsDisclosureRow(
-                            title = "Export Flights (.CSV)",
+                            title = stringResource(R.string.settings_export_csv_title),
                             subtitle = if (flightCount > 0) {
-                                "RFC-4180 backup compatible with Flighty & myFlightradar24"
+                                stringResource(R.string.settings_export_csv_sub_ready)
                             } else {
-                                "Add a flight first to export a portable CSV backup"
+                                stringResource(R.string.settings_export_csv_sub_empty)
                             },
-                            trailingText = if (flightCount > 0) "$flightCount ${if (flightCount == 1) "flight" else "flights"}" else "Empty",
+                            trailingText = when (flightCount) {
+                                0 -> stringResource(R.string.status_empty)
+                                1 -> stringResource(R.string.settings_flight_count_one, flightCount)
+                                else -> stringResource(R.string.settings_flight_count_many, flightCount)
+                            },
                             expanded = exportExpanded,
                             onClick = { if (flightCount > 0) exportExpanded = !exportExpanded }
                         )
@@ -755,7 +772,7 @@ fun SettingsScreen(
                                 ) {
                                     Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(Modifier.width(5.dp))
-                                    Text("Save .CSV", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    Text(stringResource(R.string.action_save_csv), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                 }
 
                                 OutlinedButton(
@@ -767,7 +784,7 @@ fun SettingsScreen(
                                 ) {
                                     Icon(Icons.Rounded.Share, contentDescription = null, tint = colors.textPrimary, modifier = Modifier.size(15.dp))
                                     Spacer(Modifier.width(5.dp))
-                                    Text("Share .CSV", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, maxLines = 1)
+                                    Text(stringResource(R.string.action_share_csv), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, maxLines = 1)
                                 }
                             }
                         }
@@ -775,23 +792,23 @@ fun SettingsScreen(
                         SettingsRowDivider()
 
                         SettingsDisclosureRow(
-                            title = "Import & Sync",
-                            subtitle = "Calendar scan, booking email, share link & CSV import",
+                            title = stringResource(R.string.settings_import_sync_title),
+                            subtitle = stringResource(R.string.settings_import_sync_sub),
                             onClick = onOpenImportSync
                         )
                     }
                 }
 
                 // ── 5. PREVIEW & DEMO TOOLS (COLLAPSED BY DEFAULT) ───────────────
-                SettingsSectionBlock("PREVIEW & DEMO TOOLS") {
+                SettingsSectionBlock(stringResource(R.string.settings_section_preview)) {
                     val isLive = activeLiveFlight != null
                     SettingsCard {
                         SettingsDisclosureRow(
-                            title = "Preview & Demo Tools",
-                            subtitle = "Test Now Bar, simulate a live flight, or load sample trips",
+                            title = stringResource(R.string.settings_preview_title),
+                            subtitle = stringResource(R.string.settings_preview_sub),
                             trailingText = when {
-                                isSimulating -> "Simulating"
-                                isLive -> "Live"
+                                isSimulating -> stringResource(R.string.status_simulating)
+                                isLive -> stringResource(R.string.status_live)
                                 else -> null
                             },
                             trailingColor = colors.emerald,
@@ -843,9 +860,9 @@ fun SettingsScreen(
                                         Spacer(Modifier.width(5.dp))
                                         Text(
                                             text = when {
-                                                isLive && !isSimulating -> "End Live"
-                                                isSamsung && supportsPromoted -> "Now Bar"
-                                                else -> "Live Test"
+                                                isLive && !isSimulating -> stringResource(R.string.btn_end_live)
+                                                isSamsung && supportsPromoted -> stringResource(R.string.btn_now_bar)
+                                                else -> stringResource(R.string.btn_live_test)
                                             },
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
@@ -885,7 +902,7 @@ fun SettingsScreen(
                                         )
                                         Spacer(Modifier.width(5.dp))
                                         Text(
-                                            text = if (isSimulating) "Stop Sim" else "Sim Live",
+                                            text = if (isSimulating) stringResource(R.string.btn_stop_sim) else stringResource(R.string.btn_sim_live),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = if (isSimulating) colors.inverseOnSurface else colors.textPrimary,
@@ -920,7 +937,7 @@ fun SettingsScreen(
                                         )
                                         Spacer(Modifier.width(4.dp))
                                         Text(
-                                            text = "Samples",
+                                            text = stringResource(R.string.btn_samples),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = colors.textPrimary,
@@ -935,28 +952,28 @@ fun SettingsScreen(
                 }
 
                 // ── 6. ABOUT, LICENSE & FUTURE PROJECTS (INCLUDES APP UPDATES) ───
-                SettingsSectionBlock("ABOUT, LICENSE & FUTURE PROJECTS") {
+                SettingsSectionBlock(stringResource(R.string.settings_section_about)) {
                     SettingsCard {
                         // Unified Check for Updates row (GitHub OTA on github flavor; Play In-App Updates on play flavor)
                         val updateStatusText = if (updaterEnabled) {
                             when (val st = updateState) {
                                 AppUpdateState.Idle -> "v${BuildConfig.VERSION_NAME}"
-                                AppUpdateState.Checking -> "Checking…"
-                                is AppUpdateState.UpToDate -> "Up to date"
-                                is AppUpdateState.Available -> "v${st.manifest.versionName} ready"
+                                AppUpdateState.Checking -> stringResource(R.string.update_checking)
+                                is AppUpdateState.UpToDate -> stringResource(R.string.update_up_to_date)
+                                is AppUpdateState.Available -> stringResource(R.string.update_ready_ver, st.manifest.versionName)
                                 is AppUpdateState.Downloading -> "${st.progressPercent}%"
-                                is AppUpdateState.ReadyToInstall -> "Install ready"
-                                is AppUpdateState.Error -> "Retry"
+                                is AppUpdateState.ReadyToInstall -> stringResource(R.string.update_install_ready)
+                                is AppUpdateState.Error -> stringResource(R.string.update_retry)
                             }
                         } else {
                             when (val pst = playUpdateState) {
                                 PlayStoreUpdateState.Idle -> "v${BuildConfig.VERSION_NAME}"
-                                PlayStoreUpdateState.Checking -> "Checking…"
-                                PlayStoreUpdateState.UpToDate -> "Up to date"
-                                PlayStoreUpdateState.Available -> "Update ready"
+                                PlayStoreUpdateState.Checking -> stringResource(R.string.update_checking)
+                                PlayStoreUpdateState.UpToDate -> stringResource(R.string.update_up_to_date)
+                                PlayStoreUpdateState.Available -> stringResource(R.string.update_ready)
                                 is PlayStoreUpdateState.Downloading -> "${pst.progressPercent}%"
-                                PlayStoreUpdateState.ReadyToRestart -> "Restart"
-                                is PlayStoreUpdateState.Unavailable -> "Retry"
+                                PlayStoreUpdateState.ReadyToRestart -> stringResource(R.string.update_restart)
+                                is PlayStoreUpdateState.Unavailable -> stringResource(R.string.update_retry)
                             }
                         }
                         val updateHighlight = if (updaterEnabled) {
@@ -965,13 +982,13 @@ fun SettingsScreen(
                             playUpdateState is PlayStoreUpdateState.Available || playUpdateState is PlayStoreUpdateState.ReadyToRestart || playUpdateState is PlayStoreUpdateState.UpToDate
                         }
                         val updateSubtitle = if (updaterEnabled) {
-                            "Build ${BuildConfig.VERSION_CODE} • GitHub Releases OTA"
+                            stringResource(R.string.update_build_github, BuildConfig.VERSION_CODE)
                         } else {
-                            "Build ${BuildConfig.VERSION_CODE} • Google Play In-App Updates"
+                            stringResource(R.string.update_build_play, BuildConfig.VERSION_CODE)
                         }
 
                         SettingsDisclosureRow(
-                            title = "Check for Updates",
+                            title = stringResource(R.string.settings_check_updates),
                             subtitle = updateSubtitle,
                             trailingText = updateStatusText,
                             trailingColor = if (updateHighlight) colors.emerald else colors.textSecondary,
@@ -1019,7 +1036,7 @@ fun SettingsScreen(
                                 if (updaterEnabled) {
                                     when (val st = updateState) {
                                         AppUpdateState.Checking -> {
-                                            Text("Checking GitHub Releases…", fontSize = 11.sp, color = colors.textSecondary)
+                                            Text(stringResource(R.string.update_checking_github), fontSize = 11.sp, color = colors.textSecondary)
                                             LinearProgressIndicator(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 color = colors.cyan,
@@ -1028,7 +1045,7 @@ fun SettingsScreen(
                                         }
                                         is AppUpdateState.Available -> {
                                             Text(
-                                                text = "v${st.manifest.versionName} available" +
+                                                text = stringResource(R.string.update_ver_available, st.manifest.versionName) +
                                                     if (st.manifest.notes.isNotBlank()) " — ${st.manifest.notes}" else "",
                                                 fontSize = 11.sp,
                                                 color = colors.emerald,
@@ -1041,11 +1058,11 @@ fun SettingsScreen(
                                                 colors = ButtonDefaults.buttonColors(containerColor = colors.inverseSurface, contentColor = colors.inverseOnSurface),
                                                 modifier = Modifier.fillMaxWidth().height(36.dp)
                                             ) {
-                                                Text("Download & Install v${st.manifest.versionName}", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                Text(stringResource(R.string.update_download_install, st.manifest.versionName), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                             }
                                         }
                                         is AppUpdateState.Downloading -> {
-                                            Text("Downloading v${st.manifest.versionName}… ${st.progressPercent}%", fontSize = 11.sp, color = colors.textPrimary)
+                                            Text(stringResource(R.string.update_downloading_ver, st.manifest.versionName, st.progressPercent), fontSize = 11.sp, color = colors.textPrimary)
                                             LinearProgressIndicator(
                                                 progress = { st.progressPercent / 100f },
                                                 modifier = Modifier.fillMaxWidth(),
@@ -1055,7 +1072,7 @@ fun SettingsScreen(
                                         }
                                         is AppUpdateState.ReadyToInstall -> {
                                             Text(
-                                                "v${st.manifest.versionName} SHA-256 verified and ready to install.",
+                                                stringResource(R.string.update_sha_verified, st.manifest.versionName),
                                                 fontSize = 11.sp,
                                                 color = colors.emerald,
                                                 fontWeight = FontWeight.Medium
@@ -1066,7 +1083,7 @@ fun SettingsScreen(
                                                 colors = ButtonDefaults.buttonColors(containerColor = colors.inverseSurface, contentColor = colors.inverseOnSurface),
                                                 modifier = Modifier.fillMaxWidth().height(36.dp)
                                             ) {
-                                                Text("Install Update", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                Text(stringResource(R.string.update_install_btn), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                             }
                                         }
                                         is AppUpdateState.Error -> {
@@ -1077,7 +1094,7 @@ fun SettingsScreen(
                                 } else {
                                     when (val pst = playUpdateState) {
                                         PlayStoreUpdateState.Checking -> {
-                                            Text("Checking Google Play…", fontSize = 11.sp, color = colors.textSecondary)
+                                            Text(stringResource(R.string.update_checking_play), fontSize = 11.sp, color = colors.textSecondary)
                                             LinearProgressIndicator(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 color = colors.cyan,
@@ -1085,18 +1102,18 @@ fun SettingsScreen(
                                             )
                                         }
                                         PlayStoreUpdateState.Available -> {
-                                            Text("A newer version is ready on Google Play.", fontSize = 11.sp, color = colors.emerald, fontWeight = FontWeight.Medium)
+                                            Text(stringResource(R.string.update_play_available), fontSize = 11.sp, color = colors.emerald, fontWeight = FontWeight.Medium)
                                             Button(
                                                 onClick = onStartPlayUpdate,
                                                 shape = RoundedCornerShape(10.dp),
                                                 colors = ButtonDefaults.buttonColors(containerColor = colors.inverseSurface, contentColor = colors.inverseOnSurface),
                                                 modifier = Modifier.fillMaxWidth().height(36.dp)
                                             ) {
-                                                Text("Download Update", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                Text(stringResource(R.string.update_download_btn), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                             }
                                         }
                                         is PlayStoreUpdateState.Downloading -> {
-                                            Text("Downloading from Google Play… ${pst.progressPercent}%", fontSize = 11.sp, color = colors.textPrimary)
+                                            Text(stringResource(R.string.update_downloading_play, pst.progressPercent), fontSize = 11.sp, color = colors.textPrimary)
                                             LinearProgressIndicator(
                                                 progress = { pst.progressPercent / 100f },
                                                 modifier = Modifier.fillMaxWidth(),
@@ -1105,21 +1122,21 @@ fun SettingsScreen(
                                             )
                                         }
                                         PlayStoreUpdateState.ReadyToRestart -> {
-                                            Text("Update downloaded and ready to install.", fontSize = 11.sp, color = colors.emerald, fontWeight = FontWeight.Medium)
+                                            Text(stringResource(R.string.update_play_ready), fontSize = 11.sp, color = colors.emerald, fontWeight = FontWeight.Medium)
                                             Button(
                                                 onClick = onCompletePlayUpdate,
                                                 shape = RoundedCornerShape(10.dp),
                                                 colors = ButtonDefaults.buttonColors(containerColor = colors.inverseSurface, contentColor = colors.inverseOnSurface),
                                                 modifier = Modifier.fillMaxWidth().height(36.dp)
                                             ) {
-                                                Text("Restart to Install", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                Text(stringResource(R.string.update_restart_install), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                             }
                                         }
                                         is PlayStoreUpdateState.Unavailable -> {
                                             Text(pst.message, fontSize = 11.sp, color = colors.amber, lineHeight = 15.sp)
                                             ExternalLinkPill(
                                                 icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                                                label = "Open on Play Store",
+                                                label = stringResource(R.string.update_open_play),
                                                 onClick = { openExternalUrl(AppConfig.PLAY_STORE_LISTING_URL) },
                                                 modifier = Modifier.fillMaxWidth()
                                             )
@@ -1133,8 +1150,8 @@ fun SettingsScreen(
                         SettingsRowDivider()
 
                         SettingsDisclosureRow(
-                            title = "Google Play Closed Testing",
-                            subtitle = "Join the tester group & opt in for Play updates",
+                            title = stringResource(R.string.settings_play_testing_title),
+                            subtitle = stringResource(R.string.settings_play_testing_sub),
                             expanded = closedTestingExpanded,
                             onClick = { closedTestingExpanded = !closedTestingExpanded }
                         )
@@ -1153,13 +1170,13 @@ fun SettingsScreen(
                             ) {
                                 ExternalLinkPill(
                                     icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                                    label = "Google Group",
+                                    label = stringResource(R.string.link_google_group),
                                     onClick = { openExternalUrl(AppConfig.PLAY_CLOSED_TEST_GROUP_URL) },
                                     modifier = Modifier.weight(1f)
                                 )
                                 ExternalLinkPill(
                                     icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                                    label = "Opt In / Play",
+                                    label = stringResource(R.string.link_opt_in_play),
                                     onClick = { openExternalUrl(AppConfig.PLAY_CLOSED_TEST_OPT_IN_URL) },
                                     modifier = Modifier.weight(1f)
                                 )
@@ -1169,7 +1186,7 @@ fun SettingsScreen(
                         SettingsRowDivider()
 
                         SettingsDisclosureRow(
-                            title = "Data Sources & Map Attributions",
+                            title = stringResource(R.string.settings_attr_title),
                             subtitle = "OSM, CARTO, ADSB.lol, adsb.fi, OpenSky, NOAA METAR",
                             onClick = onOpenAttributions
                         )
@@ -1186,8 +1203,8 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("SkyPulse v${BuildConfig.VERSION_NAME}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                                    Text("Source-Available • ${AppConfig.LICENSE_NAME}", fontSize = 11.sp, color = colors.textSecondary)
+                                    Text("${stringResource(R.string.app_name)} v${BuildConfig.VERSION_NAME}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                                    Text(stringResource(R.string.settings_source_available, AppConfig.LICENSE_NAME), fontSize = 11.sp, color = colors.textSecondary)
                                 }
                                 Surface(
                                     color = colors.cardElevated,
@@ -1195,7 +1212,7 @@ fun SettingsScreen(
                                     border = BorderStroke(1.dp, colors.cardBorder)
                                 ) {
                                     Text(
-                                        text = "PolyForm NC 1.0.0",
+                                        text = stringResource(R.string.brand_polyform),
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = colors.textPrimary,
@@ -1210,13 +1227,13 @@ fun SettingsScreen(
                             ) {
                                 ExternalLinkPill(
                                     icon = Icons.Rounded.Code,
-                                    label = "GitHub Profile",
+                                    label = stringResource(R.string.link_github_profile),
                                     onClick = { openExternalUrl(AppConfig.APP_GITHUB_PROFILE_URL) },
                                     modifier = Modifier.weight(1f)
                                 )
                                 ExternalLinkPill(
                                     icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                                    label = "SkyPulse Repo",
+                                    label = stringResource(R.string.link_github_repo),
                                     onClick = { openExternalUrl(AppConfig.APP_REPO_URL) },
                                     modifier = Modifier.weight(1f)
                                 )
@@ -1228,13 +1245,13 @@ fun SettingsScreen(
                             ) {
                                 ExternalLinkPill(
                                     icon = Icons.Rounded.PrivacyTip,
-                                    label = "Privacy Policy",
+                                    label = stringResource(R.string.link_privacy),
                                     onClick = { openExternalUrl(AppConfig.PRIVACY_POLICY_URL) },
                                     modifier = Modifier.weight(1f)
                                 )
                                 ExternalLinkPill(
                                     icon = Icons.Rounded.Info,
-                                    label = "License",
+                                    label = stringResource(R.string.link_license),
                                     onClick = { openExternalUrl(AppConfig.LICENSE_URL) },
                                     modifier = Modifier.weight(1f)
                                 )
@@ -1251,7 +1268,7 @@ fun SettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "FUTURE RELEASES & PROJECTS",
+                                text = stringResource(R.string.settings_future_projects),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.sp,
@@ -1260,9 +1277,9 @@ fun SettingsScreen(
 
                             RoadmapRow(
                                 icon = Icons.Rounded.Watch,
-                                title = "Wear OS Companion App",
-                                subtitle = "\$0/month offline watch boarding pass, Tile & Complication",
-                                badge = "PLANNED",
+                                title = stringResource(R.string.roadmap_wear_title),
+                                subtitle = stringResource(R.string.roadmap_wear_sub),
+                                badge = stringResource(R.string.badge_planned),
                                 onClick = null
                             )
 
@@ -1270,9 +1287,9 @@ fun SettingsScreen(
 
                             RoadmapRow(
                                 icon = Icons.Rounded.Speed,
-                                title = "Clean Speedtest Alternative",
-                                subtitle = "Minimal, ad-free, \"it just works\" alternative to speedtest.com with clean design",
-                                badge = "GITHUB",
+                                title = stringResource(R.string.roadmap_speedtest_title),
+                                subtitle = stringResource(R.string.roadmap_speedtest_sub),
+                                badge = stringResource(R.string.badge_github),
                                 onClick = { openExternalUrl(AppConfig.APP_GITHUB_PROFILE_URL) }
                             )
                         }
@@ -1304,5 +1321,16 @@ fun SettingsScreen(
                     )
             )
         }
+    }
+
+    LanguagePickerSheet(
+        visible = showLanguagePicker,
+        selectedTag = selectedLanguageTag,
+        onDismiss = { showLanguagePicker = false },
+        onSelectLanguage = { tag ->
+            selectedLanguageTag = tag
+            AppLanguageManager.setAppLanguage(context, tag)
+        }
+    )
     }
 }

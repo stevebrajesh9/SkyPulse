@@ -69,6 +69,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.model.flight.ThemeMode
 import com.skypulse.flighttracker.ui.animation.specs.LocalReducedBlur
 import com.skypulse.flighttracker.ui.animation.specs.SkyPulseMotion
@@ -114,7 +116,7 @@ fun SheetHeader(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.cd_back),
                             tint = colors.textPrimary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -159,7 +161,7 @@ fun SheetHeader(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close",
+                        contentDescription = stringResource(R.string.cd_close),
                         tint = colors.textPrimary,
                         modifier = Modifier.size(17.dp)
                     )

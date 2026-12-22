@@ -1,5 +1,7 @@
 package com.skypulse.flighttracker.feature.map.hud
 
+import androidx.compose.ui.res.stringResource
+import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.model.format.FlightFormatters
 
 import androidx.compose.animation.animateColorAsState
@@ -120,7 +122,7 @@ fun MapScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Global Flight Map",
+                            text = stringResource(R.string.map_title),
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             color = colors.textPrimary
@@ -197,7 +199,7 @@ fun MapScreen(
         // Recenter / Fit-to-Routes floating Liquid Glass pill (stacked above bottom-right pill on tablet landscape)
         LiquidGlassCircleButton(
             icon = Icons.Rounded.CenterFocusStrong,
-            contentDescription = "Fit routes to screen",
+            contentDescription = stringResource(R.string.cd_fit_routes),
             onClick = onRecenter,
             size = 44.dp,
             iconSize = 20.dp,

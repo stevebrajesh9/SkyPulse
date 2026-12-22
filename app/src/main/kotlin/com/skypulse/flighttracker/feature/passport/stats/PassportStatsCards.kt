@@ -1,5 +1,7 @@
 package com.skypulse.flighttracker.feature.passport.stats
 
+import androidx.compose.ui.res.stringResource
+import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.model.format.FlightFormatters
 
 import androidx.compose.animation.core.animateFloatAsState
@@ -104,7 +106,7 @@ internal fun PassportHeroCard(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "SKYPULSE PASSPORT",
+                            text = stringResource(R.string.passport_card_header),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 1.6.sp,
@@ -157,7 +159,7 @@ internal fun PassportHeroCard(
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("LONGEST ROUTE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.textMuted)
+                        Text(stringResource(R.string.passport_longest_route), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.textMuted)
                         Text(stats.longestRouteLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.violet)
                     }
                 }
@@ -191,7 +193,7 @@ internal fun PassportSideSummaryCard(
             if (nextUpcomingFlight != null) {
                 val interaction = remember { MutableInteractionSource() }
                 Text(
-                    text = "NEXT UPCOMING FLIGHT",
+                    text = stringResource(R.string.passport_next_upcoming),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.1.sp,
@@ -245,7 +247,7 @@ internal fun PassportSideSummaryCard(
             }
 
             Text(
-                text = "AIRPORT STAMPS (${visitedAirports.size})",
+                text = stringResource(R.string.passport_stamps_count, visitedAirports.size),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.1.sp,
@@ -262,7 +264,7 @@ internal fun PassportSideSummaryCard(
                 }
             } else {
                 Text(
-                    text = "Stamps unlock automatically once your flights land.",
+                    text = stringResource(R.string.passport_stamps_empty),
                     fontSize = 12.sp,
                     color = colors.textMuted
                 )

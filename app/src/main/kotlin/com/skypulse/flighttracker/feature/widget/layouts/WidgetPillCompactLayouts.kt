@@ -23,6 +23,7 @@ import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
@@ -56,6 +57,7 @@ import androidx.glance.unit.ColorProvider
 import androidx.glance.unit.ColorProvider as FixedColorProvider
 import com.skypulse.flighttracker.app.MainActivity
 import com.skypulse.flighttracker.R
+import com.skypulse.flighttracker.core.config.AppLanguageManager
 import com.skypulse.flighttracker.core.model.flight.AppSettings
 import com.skypulse.flighttracker.core.model.flight.Flight
 import com.skypulse.flighttracker.core.model.clock.FlightClock
@@ -191,6 +193,7 @@ internal fun EmptyWidgetBody(
     formFactor: WidgetFormFactor,
     innerRadius: Dp
 ) {
+    val locCtx = AppLanguageManager.localizedContext(LocalContext.current)
     when (formFactor) {
         WidgetFormFactor.SIZE_2X1 -> {
             Row(
@@ -199,12 +202,12 @@ internal fun EmptyWidgetBody(
             ) {
                 Column(modifier = GlanceModifier.defaultWeight()) {
                     Text(
-                        text = "SKYPULSE",
+                        text = locCtx.getString(R.string.brand_skypulse_upper),
                         style = TextStyle(color = widgetColors.emerald, fontSize = 9.sp, fontWeight = FontWeight.Bold),
                         maxLines = 1
                     )
                     Text(
-                        text = "No flights · Tap to add",
+                        text = locCtx.getString(R.string.widget_empty_pill),
                         style = TextStyle(color = widgetColors.primaryText, fontSize = 11.sp, fontWeight = FontWeight.Bold),
                         maxLines = 1
                     )
@@ -217,13 +220,17 @@ internal fun EmptyWidgetBody(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "SKYPULSE",
+                    text = locCtx.getString(R.string.brand_skypulse_upper),
                     style = TextStyle(color = widgetColors.emerald, fontSize = 10.sp, fontWeight = FontWeight.Bold),
                     maxLines = 1
                 )
                 Spacer(GlanceModifier.height(4.dp))
                 Text(
-                    text = if (formFactor == WidgetFormFactor.SIZE_2X2) "No flights" else "No upcoming flights",
+                    text = if (formFactor == WidgetFormFactor.SIZE_2X2) {
+                        locCtx.getString(R.string.widget_empty_short)
+                    } else {
+                        locCtx.getString(R.string.widget_empty_long)
+                    },
                     style = TextStyle(
                         color = widgetColors.primaryText,
                         fontSize = if (formFactor == WidgetFormFactor.SIZE_2X2) 14.sp else 16.sp,
@@ -233,15 +240,18 @@ internal fun EmptyWidgetBody(
                 )
                 Spacer(GlanceModifier.height(3.dp))
                 Text(
-                    text = if (formFactor == WidgetFormFactor.SIZE_2X2) "Tap to add"
-                    else "Tap to search or scan a boarding pass",
+                    text = if (formFactor == WidgetFormFactor.SIZE_2X2) {
+                        locCtx.getString(R.string.widget_tap_add)
+                    } else {
+                        locCtx.getString(R.string.widget_tap_scan)
+                    },
                     style = TextStyle(color = widgetColors.secondaryText, fontSize = 11.sp),
                     maxLines = 2
                 )
                 if (formFactor == WidgetFormFactor.SIZE_4X2 || formFactor == WidgetFormFactor.SIZE_4X3) {
                     Spacer(GlanceModifier.height(10.dp))
                     Text(
-                        text = "Add Flight →",
+                        text = locCtx.getString(R.string.widget_add_flight_cta),
                         style = TextStyle(color = widgetColors.pillText, fontSize = 11.sp, fontWeight = FontWeight.Bold),
                         modifier = GlanceModifier
                             .background(widgetColors.pillBg)

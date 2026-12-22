@@ -1,6 +1,7 @@
 package com.skypulse.flighttracker.core.model.flight
 
 import androidx.compose.runtime.Immutable
+import com.skypulse.flighttracker.R
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import java.time.Instant
@@ -37,7 +38,18 @@ enum class FlightStatus(val label: String) {
     APPROACH("APPROACH"),
     LANDED("LANDED"),
     DELAYED("DELAYED"),
-    CANCELLED("CANCELLED")
+    CANCELLED("CANCELLED");
+
+    fun labelRes(): Int = when (this) {
+        SCHEDULED -> R.string.status_scheduled
+        BOARDING -> R.string.status_boarding
+        DEPARTED -> R.string.status_departed
+        IN_FLIGHT -> R.string.status_in_flight
+        APPROACH -> R.string.status_approach
+        LANDED -> R.string.status_landed
+        DELAYED -> R.string.status_delayed
+        CANCELLED -> R.string.status_cancelled
+    }
 }
 
 /** Free data sources only. No paid provider is supported. */
@@ -52,7 +64,13 @@ enum class DataProviderMode(val displayName: String) {
 enum class ThemeMode(val label: String) {
     SYSTEM("System"),
     LIGHT("Light"),
-    DARK("Dark")
+    DARK("Dark");
+
+    fun labelRes(): Int = when (this) {
+        SYSTEM -> R.string.theme_system
+        LIGHT -> R.string.theme_light
+        DARK -> R.string.theme_dark
+    }
 }
 
 /** Last known real-world position/telemetry for a flight, from Layer 1 ADS-B or AirLabs. */

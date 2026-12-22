@@ -231,9 +231,10 @@ android {
     }
   }
 
-  // Keep only English resources from libraries (the app UI is English only).
+  // Keep resources strictly for the 9 supported app languages and auto-generate locales_config.xml.
   androidResources {
-    localeFilters += "en"
+    localeFilters += listOf("en", "es", "fr", "de", "pt-rBR", "hi", "ml", "ja", "b+zh+Hans")
+    generateLocaleConfig = true
   }
 
   signingConfigs {

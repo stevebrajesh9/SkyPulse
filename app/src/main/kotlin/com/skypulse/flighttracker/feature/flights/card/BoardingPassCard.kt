@@ -116,6 +116,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.config.AppConfig
 import com.skypulse.flighttracker.feature.live.notification.LiveFlightNotificationManager
 import com.skypulse.flighttracker.core.model.flight.Airport
@@ -273,7 +275,7 @@ internal fun ActiveFlightBoardingCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Rounded.FlightTakeoff,
-                            contentDescription = "Departure time",
+                            contentDescription = stringResource(R.string.cd_departure_time),
                             tint = colors.emerald,
                             modifier = Modifier.size(14.dp)
                         )
@@ -328,7 +330,7 @@ internal fun ActiveFlightBoardingCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Rounded.FlightLand,
-                            contentDescription = "Arrival time",
+                            contentDescription = stringResource(R.string.cd_arrival_time),
                             tint = colors.cyan,
                             modifier = Modifier.size(14.dp)
                         )
@@ -404,7 +406,7 @@ internal fun ActiveFlightBoardingCard(
                     val formattedBoarding = flight.formatBoardingTime(use24HourClock)
                     val boardingLabel = if (flight.hasExplicitBoardingTime) formattedBoarding else "~$formattedBoarding"
                     InfoSlot(
-                        label = "BOARDING",
+                        label = stringResource(R.string.card_boarding),
                         value = boardingLabel,
                         valueColor = if (flight.status == FlightStatus.BOARDING) colors.amber else colors.textPrimary,
                         useTabularNums = true,
@@ -418,7 +420,7 @@ internal fun ActiveFlightBoardingCard(
                     InfoSlot(arrSlotLabel, arrSlotValue, modifier = Modifier.weight(1f))
                     InfoSlot("DURATION", flight.formattedDuration, useTabularNums = true, modifier = Modifier.weight(1f))
                     InfoSlot(
-                        label = "AIRCRAFT",
+                        label = stringResource(R.string.card_aircraft),
                         value = flight.aircraftType.ifBlank { flight.displayRegistration.ifBlank { "—" } },
                         enableMarquee = true,
                         modifier = Modifier.weight(1f)
@@ -435,7 +437,7 @@ internal fun ActiveFlightBoardingCard(
                 ) {
                     Text(
                         text = if (flight.altitudeFeet > 0) {
-                            "${"%,d".format(flight.altitudeFeet)} ft • ${flight.speedKnots} kts"
+                            "${"%,d".format(java.util.Locale.US, flight.altitudeFeet)} ft • ${flight.speedKnots} kts"
                         } else {
                             flight.flightDate
                         },
@@ -532,7 +534,7 @@ internal fun ActiveFlightBoardingCard(
                                 )
                                 Icon(
                                     imageVector = Icons.Rounded.ContentCopy,
-                                    contentDescription = "Copy booking ref",
+                                    contentDescription = stringResource(R.string.cd_copy_pnr),
                                     tint = colors.textSecondary,
                                     modifier = Modifier.size(11.dp)
                                 )
@@ -598,7 +600,7 @@ internal fun ActiveFlightBoardingCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.EventAvailable,
-                                contentDescription = "Add to Calendar",
+                                contentDescription = stringResource(R.string.cd_add_calendar),
                                 tint = colors.textPrimary,
                                 modifier = Modifier.size(15.dp)
                             )
@@ -647,8 +649,8 @@ internal fun ActiveFlightBoardingCard(
                             ) { state ->
                                 when (state) {
                                     1 -> CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp, color = colors.textPrimary)
-                                    2 -> Icon(Icons.Rounded.CheckCircle, contentDescription = "Synced", tint = colors.emerald, modifier = Modifier.size(15.dp))
-                                    else -> Icon(Icons.Rounded.Radar, contentDescription = "Refresh radar", tint = colors.textPrimary, modifier = Modifier.size(15.dp))
+                                    2 -> Icon(Icons.Rounded.CheckCircle, contentDescription = stringResource(R.string.cd_synced), tint = colors.emerald, modifier = Modifier.size(15.dp))
+                                    else -> Icon(Icons.Rounded.Radar, contentDescription = stringResource(R.string.cd_refresh_radar), tint = colors.textPrimary, modifier = Modifier.size(15.dp))
                                 }
                             }
                             Spacer(Modifier.width(5.dp))

@@ -1,5 +1,7 @@
 package com.skypulse.flighttracker.feature.passport.actions
 
+import androidx.compose.ui.res.stringResource
+import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.model.format.FlightFormatters
 
 import android.Manifest
@@ -259,8 +261,8 @@ internal fun PassportTripActionsSheet(
         SheetHeader(
             title = when (mode) {
                 TripActionSheetMode.MENU -> "Trip Actions"
-                TripActionSheetMode.EDIT -> "Edit Flight"
-                TripActionSheetMode.SHARE -> "Share Flight"
+                TripActionSheetMode.EDIT -> stringResource(R.string.passport_action_edit)
+                TripActionSheetMode.SHARE -> stringResource(R.string.passport_action_share)
             },
             subtitle = target?.let { "${it.flightNumber} • ${it.origin.iata} → ${it.destination.iata}" },
             onBack = if (mode != TripActionSheetMode.MENU) {
@@ -321,8 +323,8 @@ internal fun PassportTripActionsSheet(
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 TripActionRow(
                                     icon = Icons.Rounded.Edit,
-                                    title = "Edit Flight",
-                                    subtitle = "Update times, terminal, gate, belt, seat, PNR or aircraft",
+                                    title = stringResource(R.string.passport_action_edit),
+                                    subtitle = stringResource(R.string.passport_action_edit_sub),
                                     tint = colors.textPrimary,
                                     onClick = { mode = TripActionSheetMode.EDIT }
                                 )
@@ -332,8 +334,8 @@ internal fun PassportTripActionsSheet(
                                 )
                                 TripActionRow(
                                     icon = Icons.Rounded.Share,
-                                    title = "Share Flight",
-                                    subtitle = "Offline skypulse://import link or single-flight .CSV",
+                                    title = stringResource(R.string.passport_action_share),
+                                    subtitle = stringResource(R.string.passport_action_share_sub),
                                     tint = colors.textPrimary,
                                     onClick = { mode = TripActionSheetMode.SHARE }
                                 )
@@ -343,8 +345,8 @@ internal fun PassportTripActionsSheet(
                                 )
                                 TripActionRow(
                                     icon = Icons.Rounded.DeleteOutline,
-                                    title = "Delete Flight",
-                                    subtitle = "Remove from logbook (with Undo)",
+                                    title = stringResource(R.string.passport_action_delete),
+                                    subtitle = stringResource(R.string.passport_action_delete_sub),
                                     tint = colors.rose,
                                     onClick = { confirmDelete = true }
                                 )
@@ -520,7 +522,7 @@ internal fun PassportTripActionsSheet(
                             ),
                             modifier = Modifier.fillMaxWidth().height(50.dp)
                         ) {
-                            Text("Save Changes", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.action_save_changes), fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -543,13 +545,13 @@ internal fun PassportTripActionsSheet(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Include seat & booking ref",
+                                    text = stringResource(R.string.share_include_private),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = colors.textPrimary
                                 )
                                 Text(
-                                    text = "Off by default to keep private booking details hidden",
+                                    text = stringResource(R.string.share_include_private_sub),
                                     fontSize = 11.sp,
                                     color = colors.textSecondary
                                 )
@@ -572,7 +574,7 @@ internal fun PassportTripActionsSheet(
                         ) {
                             Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Share Flight (Link + Summary)", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.share_link_cta), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         }
 
                         OutlinedButton(
@@ -583,7 +585,7 @@ internal fun PassportTripActionsSheet(
                         ) {
                             Icon(Icons.Rounded.TableChart, contentDescription = null, tint = colors.textPrimary, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Share as .CSV", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                            Text(stringResource(R.string.share_csv_cta), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                         }
                     }
                 }
@@ -597,9 +599,9 @@ internal fun PassportTripActionsSheet(
             containerColor = colors.sheetBackground,
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
-            title = { Text("Remove ${target.flightNumber}?") },
+            title = { Text(stringResource(R.string.passport_remove_title, target.flightNumber)) },
             text = {
-                Text("Remove ${target.origin.iata} → ${target.destination.iata} (${target.flightDate}) from your logbook? You can undo right after.")
+                Text(stringResource(R.string.passport_remove_body, target.origin.iata, target.destination.iata, target.flightDate))
             },
             confirmButton = {
                 TextButton(
@@ -608,12 +610,12 @@ internal fun PassportTripActionsSheet(
                         onDeleteFlight(target.id)
                     }
                 ) {
-                    Text("Remove", color = colors.rose, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_remove), color = colors.rose, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDelete = false }) {
-                    Text("Cancel", color = colors.textSecondary)
+                    Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
                 }
             }
         )

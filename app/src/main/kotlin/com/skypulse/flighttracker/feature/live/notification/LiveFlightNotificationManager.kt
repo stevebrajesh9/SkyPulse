@@ -21,6 +21,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.skypulse.flighttracker.app.MainActivity
 import com.skypulse.flighttracker.R
+import com.skypulse.flighttracker.core.config.AppLanguageManager
 import com.skypulse.flighttracker.core.model.flight.AirportWeather
 import com.skypulse.flighttracker.core.model.flight.AppSettings
 import com.skypulse.flighttracker.core.model.flight.Flight
@@ -103,9 +104,14 @@ object LiveFlightNotificationManager {
 
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val locCtx = AppLanguageManager.localizedContext(context)
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return
-        val channel = NotificationChannel(CHANNEL_ID, "Live Flight Status", NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = "Real-time flight progress in Live Updates and Lock Screen"
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            locCtx.getString(R.string.notif_channel_live_name),
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = locCtx.getString(R.string.notif_channel_live_desc)
             setSound(null, null)
             enableVibration(false)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
@@ -115,13 +121,14 @@ object LiveFlightNotificationManager {
 
     private fun ensurePromptChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val locCtx = AppLanguageManager.localizedContext(context)
         if (manager.getNotificationChannel(PROMPT_CHANNEL_ID) != null) return
         val channel = NotificationChannel(
             PROMPT_CHANNEL_ID,
-            "Live Tracking Start Alerts",
+            locCtx.getString(R.string.notif_channel_prompt_name),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "1-tap alert to start Live Tracking when Android blocks an automatic background start"
+            description = locCtx.getString(R.string.notif_channel_prompt_desc)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         manager.createNotificationChannel(channel)
@@ -160,7 +167,16 @@ object LiveFlightNotificationManager {
         use24HourClock: Boolean = true
     ) {
         ensurePromptChannel(context)
-        val (title, body) = buildTapToStartPromptContent(flight, nowMs, use24HourClock)
+        val locCtx = AppLanguageManager.localizedContext(context)
+        val title = "${flight.flightNumber.trim()} · ${flight.origin.iata} → ${flight.destination.iata}"
+        val depMs = FlightClock.effectiveDeparture(flight)
+        val minsOut = ((depMs - nowMs) / MINUTE_MS).toInt()
+        val depTime = flight.formatDepartureTime(use24HourClock)
+        val body = if (minsOut > 0) {
+            locCtx.getString(R.string.notif_prompt_departs_in, Flight.formatDuration(minsOut), depTime)
+        } else {
+            locCtx.getString(R.string.notif_prompt_departs_at, depTime)
+        }
         val startIntent = Intent(context, LiveFlightService::class.java).apply {
             action = LiveFlightService.ACTION_START_PINNED
             putExtra(LiveFlightService.EXTRA_FLIGHT_ID, flight.id)
@@ -181,7 +197,7 @@ object LiveFlightNotificationManager {
             .setColor(COLOR_EMERALD)
             .setAutoCancel(true)
             .setContentIntent(startPendingIntent)
-            .addAction(Notification.Action.Builder(null, "Start Live Update", startPendingIntent).build())
+            .addAction(Notification.Action.Builder(null, locCtx.getString(R.string.notif_action_start_live), startPendingIntent).build())
             .build()
         context.getSystemService(NotificationManager::class.java)?.notify(PROMPT_NOTIFICATION_ID, notification)
     }
@@ -323,10 +339,11 @@ object LiveFlightNotificationManager {
 
     fun buildPlaceholder(context: Context): Notification {
         ensureChannel(context)
+        val locCtx = AppLanguageManager.localizedContext(context)
         return Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_flight_small)
-            .setContentTitle("SkyPulse")
-            .setContentText("Syncing flight status…")
+            .setContentTitle(locCtx.getString(R.string.app_name))
+            .setContentText(locCtx.getString(R.string.notif_syncing))
             .setOngoing(true)
             .build()
     }
@@ -621,8 +638,16 @@ object LiveFlightNotificationManager {
         leadHours: Int = AppSettings.DEFAULT_AUTO_LIVE_LEAD_HOURS
     ): Notification {
         ensureChannel(context)
-
-        val content = buildNotificationContent(flight, destWeather, useMetricUnits, nowMs, use24HourClock, leadHours)
+        val locCtx = AppLanguageManager.localizedContext(context)
+        val content = buildLocalizedNotificationContent(
+            context = locCtx,
+            flight = flight,
+            destWeather = destWeather,
+            useMetricUnits = useMetricUnits,
+            nowMs = nowMs,
+            use24HourClock = use24HourClock,
+            leadHours = leadHours
+        )
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -660,8 +685,8 @@ object LiveFlightNotificationManager {
             .setCategory(Notification.CATEGORY_TRANSPORT)
             .setContentIntent(contentPendingIntent)
             // Max 2 crisp action buttons; tapping the notification body opens the flight directly.
-            .addAction(Notification.Action.Builder(null, "Refresh", refreshPendingIntent).build())
-            .addAction(Notification.Action.Builder(null, "Stop", stopPendingIntent).build())
+            .addAction(Notification.Action.Builder(null, locCtx.getString(R.string.notif_action_refresh), refreshPendingIntent).build())
+            .addAction(Notification.Action.Builder(null, locCtx.getString(R.string.notif_action_stop), stopPendingIntent).build())
 
         if (content.subText.isNotBlank()) {
             builder.setSubText(content.subText)
@@ -745,6 +770,145 @@ object LiveFlightNotificationManager {
             .setShortCriticalText(content.chipText)
             .addExtras(Bundle().apply { putBoolean("android.requestPromotedOngoing", true) })
             .setStyle(progressStyle)
+    }
+
+    // ---- Localized notification builder (uses <=7-char chips in every language) ----
+
+    private fun buildLocalizedNotificationContent(
+        context: Context,
+        flight: Flight,
+        destWeather: AirportWeather?,
+        useMetricUnits: Boolean,
+        nowMs: Long,
+        use24HourClock: Boolean,
+        leadHours: Int
+    ): LiveNotificationContent {
+        val base = buildNotificationContent(flight, destWeather, useMetricUnits, nowMs, use24HourClock, leadHours)
+        val delaySuffix = if (flight.delayMinutes > 0 && flight.status != FlightStatus.CANCELLED) {
+            " · +${flight.delayMinutes}m"
+        } else ""
+        val org = flight.origin.iata
+        val dst = flight.destination.iata
+        val fn = flight.flightNumber.trim()
+        val depTermGate = FlightFormatters.terminalGate(cleanTerminal(flight.terminal), cleanGate(flight.gate))
+        val arrTermGate = FlightFormatters.terminalGate(cleanTerminal(flight.arrivalTerminal), cleanGate(flight.arrivalGate))
+        val seatLabel = cleanSeat(flight.seat)?.let { context.getString(R.string.notif_seat, it) }
+        val beltLabel = cleanBelt(flight.baggageBelt)?.let { context.getString(R.string.notif_belt, it) }
+        val pnrLabel = cleanText(flight.bookingRef)?.uppercase(Locale.ROOT)?.let { context.getString(R.string.notif_ref, it) }
+        val metarShort = formatDestMetar(flight, destWeather, useMetricUnits)
+        val effectiveArrMs = flight.liveEtaEpochMs ?: FlightClock.effectiveArrival(flight)
+        val localArrTime = FlightClock.formatArrivalTimeWithDayOffset(flight, use24HourClock, effectiveArrMs)
+
+        val localizedChip = localizedStatusChip(context, flight, base.chipText)
+        val title: String
+        val bodyLines: List<String>
+
+        when (flight.status) {
+            FlightStatus.SCHEDULED, FlightStatus.DELAYED -> {
+                title = "$fn · $org → $dst$delaySuffix"
+                val boardingTime = cleanText(flight.formatBoardingTime(use24HourClock))
+                val depTime = cleanText(flight.formatDepartureTime(use24HourClock))
+                val primary = buildList {
+                    if (boardingTime != null) add(context.getString(R.string.notif_boards, boardingTime))
+                    if (depTime != null) add(context.getString(R.string.notif_departs, depTime))
+                    if (depTermGate != null) add(depTermGate)
+                    if (seatLabel != null) add(seatLabel)
+                }.joinToString(" · ")
+                bodyLines = listOf(primary).filter { it.isNotBlank() }
+            }
+            FlightStatus.BOARDING -> {
+                title = context.getString(R.string.notif_title_boarding, fn, org, dst, delaySuffix)
+                val depTime = cleanText(flight.formatDepartureTime(use24HourClock))
+                val depLine = when {
+                    depTime != null && flight.minutesToDeparture > 0 ->
+                        context.getString(R.string.notif_departs_in, depTime, Flight.formatDuration(flight.minutesToDeparture))
+                    depTime != null -> context.getString(R.string.notif_departs, depTime)
+                    else -> null
+                }
+                val primary = buildList {
+                    if (depTermGate != null) add(depTermGate)
+                    if (depLine != null) add(depLine)
+                    if (seatLabel != null) add(seatLabel)
+                }.joinToString(" · ")
+                bodyLines = listOf(primary).filter { it.isNotBlank() }
+            }
+            FlightStatus.DEPARTED -> {
+                title = "$fn · $org → $dst$delaySuffix"
+                val primary = buildList {
+                    add(context.getString(R.string.notif_taxiing))
+                    add(context.getString(R.string.notif_est_arrival, localArrTime, dst))
+                    if (seatLabel != null) add(seatLabel)
+                }.joinToString(" · ")
+                bodyLines = listOf(primary)
+            }
+            FlightStatus.IN_FLIGHT, FlightStatus.APPROACH -> {
+                title = if (flight.status == FlightStatus.APPROACH) {
+                    context.getString(R.string.notif_title_approach, fn, delaySuffix)
+                } else {
+                    "$fn · $org → $dst$delaySuffix"
+                }
+                val remLabel = Flight.formatDuration(flight.remainingMinutes.coerceAtLeast(1))
+                val primary = buildList {
+                    add(context.getString(R.string.notif_lands_in, remLabel, localArrTime, dst))
+                    if (arrTermGate != null) add(arrTermGate)
+                    if (metarShort != null) add(metarShort)
+                }.joinToString(" · ")
+                val hasFreshLive = flight.live == null || FlightClock.freshLive(flight, nowMs) != null
+                val telemetry = if (hasFreshLive) {
+                    buildList {
+                        if (flight.altitudeFeet > 0) add("%,d ft".format(Locale.US, flight.altitudeFeet))
+                        if (flight.speedKnots > 0) add("${flight.speedKnots} kt")
+                    }.joinToString(" · ")
+                } else ""
+                bodyLines = listOf(primary, telemetry).filter { it.isNotBlank() }
+            }
+            FlightStatus.LANDED -> {
+                title = context.getString(R.string.notif_title_landed, fn, dst)
+                val delta = formatArrivalDelta(flight, effectiveArrMs)
+                val arrived = context.getString(R.string.notif_arrived, localArrTime)
+                val primary = buildList {
+                    add(if (delta != null) "$arrived $delta" else arrived)
+                    if (arrTermGate != null) add(arrTermGate)
+                    if (beltLabel != null) add(beltLabel)
+                    if (metarShort != null) add(metarShort)
+                }.joinToString(" · ")
+                bodyLines = listOf(primary)
+            }
+            FlightStatus.CANCELLED -> {
+                title = context.getString(R.string.notif_title_cancelled, fn, org, dst)
+                val primary = buildList {
+                    add(context.getString(R.string.notif_check_rebooking))
+                    if (pnrLabel != null) add(pnrLabel)
+                }.joinToString(" · ")
+                bodyLines = listOf(primary)
+            }
+        }
+
+        return base.copy(
+            title = title,
+            detailText = bodyLines.joinToString(" · "),
+            expandedText = bodyLines.joinToString("\n"),
+            chipText = localizedChip
+        )
+    }
+
+    private fun localizedStatusChip(context: Context, flight: Flight, fallback: String): String {
+        val depGate = cleanGate(flight.gate)
+        val belt = cleanBelt(flight.baggageBelt)
+        val raw = when (flight.status) {
+            FlightStatus.BOARDING -> if (depGate == null && flight.minutesToDeparture <= 0) {
+                context.getString(R.string.notif_chip_board)
+            } else fallback
+            FlightStatus.DEPARTED -> if (flight.altitudeFeet <= 0 || flight.progressPercent <= 18) {
+                context.getString(R.string.notif_chip_taxi)
+            } else fallback
+            FlightStatus.LANDED -> if (belt == null || belt.none(Char::isLetterOrDigit)) {
+                context.getString(R.string.notif_chip_landed)
+            } else fallback
+            FlightStatus.CANCELLED -> context.getString(R.string.notif_chip_cancel)
+            else -> fallback
+        }
+        return raw.take(MAX_CHIP_LEN)
     }
 
     // ---- Field sanitation helpers (never render placeholder tokens) ----

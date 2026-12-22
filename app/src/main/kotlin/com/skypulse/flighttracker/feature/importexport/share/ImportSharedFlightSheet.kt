@@ -121,6 +121,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
+import androidx.compose.ui.res.stringResource
+import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.config.AppConfig
 import com.skypulse.flighttracker.feature.settings.airlabs.logic.AirLabsOnboardingLogic
 import com.skypulse.flighttracker.core.updater.AppUpdateState
@@ -202,8 +204,8 @@ internal fun ImportSharedFlightSheet(
         heightFraction = 0.56f
     ) { requestClose ->
         SheetHeader(
-            title = "Import Shared Flight",
-            subtitle = "Zero-server offline link preview",
+            title = stringResource(R.string.import_shared_title),
+            subtitle = stringResource(R.string.import_shared_sub),
             onClose = requestClose
         )
         if (target != null) {
@@ -320,7 +322,7 @@ internal fun ImportSharedFlightSheet(
                         border = BorderStroke(1.dp, colors.cardBorder),
                         modifier = Modifier.weight(0.9f).height(48.dp)
                     ) {
-                        Text("Cancel", fontSize = 14.sp, color = colors.textSecondary)
+                        Text(stringResource(R.string.action_cancel), fontSize = 14.sp, color = colors.textSecondary)
                     }
                     Button(
                         onClick = { onConfirmAdd(target) },

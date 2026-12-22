@@ -23,6 +23,7 @@ import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
@@ -56,6 +57,7 @@ import androidx.glance.unit.ColorProvider
 import androidx.glance.unit.ColorProvider as FixedColorProvider
 import com.skypulse.flighttracker.app.MainActivity
 import com.skypulse.flighttracker.R
+import com.skypulse.flighttracker.core.config.AppLanguageManager
 import com.skypulse.flighttracker.core.model.flight.AppSettings
 import com.skypulse.flighttracker.core.model.flight.Flight
 import com.skypulse.flighttracker.core.model.clock.FlightClock
@@ -153,24 +155,29 @@ internal fun Expanded4x3FlightBody(
                 .background(widgetColors.border)
         ) {}
         Spacer(GlanceModifier.height(8.dp))
+        val locCtx = AppLanguageManager.localizedContext(LocalContext.current)
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ExpandedMetaCell(
-                label = "TERMINAL",
+                label = locCtx.getString(R.string.widget_meta_terminal),
                 value = flight.shortTerminal,
                 widgetColors = widgetColors,
                 modifier = GlanceModifier.defaultWeight()
             )
             ExpandedMetaCell(
-                label = "GATE",
+                label = locCtx.getString(R.string.widget_meta_gate),
                 value = flight.gate.ifBlank { "—" },
                 widgetColors = widgetColors,
                 modifier = GlanceModifier.defaultWeight()
             )
             ExpandedMetaCell(
-                label = if (flight.baggageBelt.isNotBlank()) "BELT" else "SEAT",
+                label = if (flight.baggageBelt.isNotBlank()) {
+                    locCtx.getString(R.string.widget_meta_belt)
+                } else {
+                    locCtx.getString(R.string.widget_meta_seat)
+                },
                 value = flight.baggageBelt.ifBlank { flight.seat.ifBlank { "—" } },
                 widgetColors = widgetColors,
                 modifier = GlanceModifier.defaultWeight()
@@ -209,13 +216,14 @@ internal fun WidgetHeaderRow(
     statusColor: ColorProvider,
     innerRadius: Dp
 ) {
+    val locCtx = AppLanguageManager.localizedContext(LocalContext.current)
     val badgeText = when {
-        flight.status == FlightStatus.CANCELLED -> "CANCELLED"
-        !flight.isOnTime && flight.delayMinutes > 0 -> "+${flight.delayMinutes}M DELAY"
-        flight.status == FlightStatus.BOARDING -> "BOARDING"
-        flight.status == FlightStatus.LANDED -> "LANDED"
-        flight.status == FlightStatus.IN_FLIGHT || flight.status == FlightStatus.APPROACH -> "IN FLIGHT"
-        else -> "ON TIME"
+        flight.status == FlightStatus.CANCELLED -> locCtx.getString(R.string.widget_badge_cancelled)
+        !flight.isOnTime && flight.delayMinutes > 0 -> locCtx.getString(R.string.widget_badge_delay, flight.delayMinutes)
+        flight.status == FlightStatus.BOARDING -> locCtx.getString(R.string.widget_badge_boarding)
+        flight.status == FlightStatus.LANDED -> locCtx.getString(R.string.widget_badge_landed)
+        flight.status == FlightStatus.IN_FLIGHT || flight.status == FlightStatus.APPROACH -> locCtx.getString(R.string.widget_badge_in_flight)
+        else -> locCtx.getString(R.string.widget_badge_on_time)
     }
 
     Row(

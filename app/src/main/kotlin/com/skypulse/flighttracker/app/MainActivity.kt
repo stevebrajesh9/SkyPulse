@@ -83,7 +83,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -156,6 +156,7 @@ import com.skypulse.flighttracker.feature.passport.screen.PassportScreen
 import com.skypulse.flighttracker.feature.settings.screen.SettingsScreen
 import com.skypulse.flighttracker.ui.animation.specs.LocalReducedMotion
 import com.skypulse.flighttracker.ui.animation.specs.ProvideReducedBlur
+import com.skypulse.flighttracker.ui.animation.specs.ProvideBatterySaver
 import com.skypulse.flighttracker.ui.animation.specs.ProvideReducedMotion
 import com.skypulse.flighttracker.ui.animation.specs.SkyPulseMotion
 import com.skypulse.flighttracker.ui.design.theme.SkyPulseTheme
@@ -205,14 +206,15 @@ class MainActivity : ComponentActivity() {
         enableSkyPulseEdgeToEdge(this)
         handleIncomingIntent(intent)
         setContent {
-            val settings by vm.settings.collectAsState()
+            val settings by vm.settings.collectAsStateWithLifecycle()
             SkyPulseTheme(themeMode = settings.themeMode) {
                 val isDark = SkyPulseTheme.colors.isDark
                 SideEffect {
                     applySkyPulseSystemBarAppearance(this@MainActivity, isDark)
                 }
                 ProvideDisplayCornerRadii {
-                    ProvideReducedMotion {
+                    ProvideReducedMotion(simplerAnimations = settings.simplerAnimations) {
+                        ProvideBatterySaver(batterySaver = settings.batterySaver) {
                         ProvideReducedBlur(reducedBlur = settings.reducedBlur) {
                             SkyPulseApp(
                                 vm = vm,
@@ -224,6 +226,7 @@ class MainActivity : ComponentActivity() {
                                 shortcutDestination = pendingShortcutDestination.value,
                                 onConsumeShortcutDestination = { pendingShortcutDestination.value = null }
                             )
+                        }
                         }
                     }
                 }

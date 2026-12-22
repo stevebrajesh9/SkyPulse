@@ -85,7 +85,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -201,34 +201,34 @@ fun SkyPulseApp(
     val reducedMotion = LocalReducedMotion.current
     val context = LocalContext.current
     val mapHazeState = rememberHazeState()
-    val appReady by vm.appReady.collectAsState()
-    val flights by vm.flights.collectAsState()
-    val selectedFlight by vm.selectedFlight.collectAsState()
-    val activeLiveFlight by vm.activeLiveFlight.collectAsState()
-    val isSimulating by vm.isSimulatingLive.collectAsState()
-    val isSyncingRadar by vm.isSyncingRadar.collectAsState()
-    val isRefreshingQuota by vm.isRefreshingQuota.collectAsState()
-    val settings by vm.settings.collectAsState()
-    val passportStats by vm.passportStats.collectAsState()
-    val statusBanner by vm.statusBanner.collectAsState()
-    val updateState by vm.updateState.collectAsState()
-    val playUpdateState = playUpdateController?.state?.collectAsState()?.value ?: PlayStoreUpdateState.Idle
+    val appReady by vm.appReady.collectAsStateWithLifecycle()
+    val flights by vm.flights.collectAsStateWithLifecycle()
+    val selectedFlight by vm.selectedFlight.collectAsStateWithLifecycle()
+    val activeLiveFlight by vm.activeLiveFlight.collectAsStateWithLifecycle()
+    val isSimulating by vm.isSimulatingLive.collectAsStateWithLifecycle()
+    val isSyncingRadar by vm.isSyncingRadar.collectAsStateWithLifecycle()
+    val isRefreshingQuota by vm.isRefreshingQuota.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val passportStats by vm.passportStats.collectAsStateWithLifecycle()
+    val statusBanner by vm.statusBanner.collectAsStateWithLifecycle()
+    val updateState by vm.updateState.collectAsStateWithLifecycle()
+    val playUpdateState = playUpdateController?.state?.collectAsStateWithLifecycle()?.value ?: PlayStoreUpdateState.Idle
 
-    val isScanningTicket by vm.isScanningTicket.collectAsState()
-    val parsedTicket by vm.parsedTicket.collectAsState()
-    val parsedMultiTicket by vm.parsedMultiTicket.collectAsState()
-    val pendingSharedFlight by vm.pendingSharedFlight.collectAsState()
-    val ticketError by vm.ticketError.collectAsState()
+    val isScanningTicket by vm.isScanningTicket.collectAsStateWithLifecycle()
+    val parsedTicket by vm.parsedTicket.collectAsStateWithLifecycle()
+    val parsedMultiTicket by vm.parsedMultiTicket.collectAsStateWithLifecycle()
+    val pendingSharedFlight by vm.pendingSharedFlight.collectAsStateWithLifecycle()
+    val ticketError by vm.ticketError.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var shareTargetFlight by remember { mutableStateOf<Flight?>(null) }
-    val isSearchingFlights by vm.isSearchingFlights.collectAsState()
-    val searchResults by vm.searchResults.collectAsState()
-    val searchError by vm.searchError.collectAsState()
-    val airportWeather by vm.airportWeather.collectAsState()
-    val clockNowMs by vm.clockNowMs.collectAsState()
-    val isLookingUpRoute by vm.isLookingUpRoute.collectAsState()
-    val keylessRouteResult by vm.keylessRouteResult.collectAsState()
-    val keylessRouteError by vm.keylessRouteError.collectAsState()
+    val isSearchingFlights by vm.isSearchingFlights.collectAsStateWithLifecycle()
+    val searchResults by vm.searchResults.collectAsStateWithLifecycle()
+    val searchError by vm.searchError.collectAsStateWithLifecycle()
+    val airportWeather by vm.airportWeather.collectAsStateWithLifecycle()
+    val clockNowMs by vm.clockNowMs.collectAsStateWithLifecycle()
+    val isLookingUpRoute by vm.isLookingUpRoute.collectAsStateWithLifecycle()
+    val keylessRouteResult by vm.keylessRouteResult.collectAsStateWithLifecycle()
+    val keylessRouteError by vm.keylessRouteError.collectAsStateWithLifecycle()
 
     var currentTabName by rememberSaveable { mutableStateOf(SkyPulseTab.FLIGHTS.name) }
     val currentTab = runCatching { SkyPulseTab.valueOf(currentTabName) }.getOrDefault(SkyPulseTab.FLIGHTS)
@@ -244,6 +244,7 @@ fun SkyPulseApp(
     var mapShowAllRoutes by rememberSaveable { mutableStateOf(true) }
     var activeMapTileSource by remember { mutableStateOf(MapTileSource.CARTO) }
     var mapCameraResetKey by remember { mutableIntStateOf(0) }
+    var pullToMapOffsetDp by remember { mutableFloatStateOf(0f) }
     var pendingLiveAction by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
     var notifPromptTriggeredFromSettings by remember { mutableStateOf(false) }
 
@@ -260,6 +261,14 @@ fun SkyPulseApp(
         mutableStateOf(ColdStartAnimationGuard.consumeShouldPlay(animatorScale))
     }
     var coldStartFinished by remember { mutableStateOf(!showColdStartOverlay) }
+
+    // "Simpler Animations" is loaded asynchronously with settings: skip the launch animation as soon as it is known.
+    LaunchedEffect(appReady, settings.simplerAnimations) {
+        if (appReady && settings.simplerAnimations && showColdStartOverlay) {
+            showColdStartOverlay = false
+            coldStartFinished = true
+        }
+    }
 
     LaunchedEffect(coldStartFinished, appReady, settings.apiKey, settings.onboardingDismissed) {
         if (coldStartFinished && appReady && !onboardingAutoChecked) {
@@ -422,6 +431,8 @@ fun SkyPulseApp(
                 focusedFlight = selectedFlight,
                 showAllRoutes = currentTab == SkyPulseTab.MAP && mapShowAllRoutes,
                 interactive = currentTab == SkyPulseTab.MAP,
+                isMapTabActive = currentTab == SkyPulseTab.MAP || isTabLandFlights,
+                pullToMapOffsetDp = pullToMapOffsetDp,
                 isDarkTheme = colors.isDark,
                 topPadding = when {
                     isTabLandFlights -> 96.dp
@@ -475,7 +486,8 @@ fun SkyPulseApp(
                     onExpandMap = { currentTabName = SkyPulseTab.MAP.name },
                     onOpenSettings = { showSettingsSheet = true },
                     onSyncRadar = vm::syncSelectedFlightRadar,
-                    onBookingRefCopied = vm::notifyBookingRefCopied
+                    onBookingRefCopied = vm::notifyBookingRefCopied,
+                    onPullToMapOffsetChange = { pullToMapOffsetDp = it }
                 )
             }
 
@@ -684,6 +696,8 @@ fun SkyPulseApp(
                 onCompletePlayUpdate = { playUpdateController?.completeUpdate() },
                 onUpdateSettings = vm::updateSettings,
                 onSetReducedBlur = vm::setReducedBlur,
+                onSetSimplerAnimations = vm::setSimplerAnimations,
+                onSetBatterySaver = vm::setBatterySaver,
                 onExportCsvToUri = vm::exportAllFlightsToUri,
                 onShareCsvBackup = {
                     scope.launch {

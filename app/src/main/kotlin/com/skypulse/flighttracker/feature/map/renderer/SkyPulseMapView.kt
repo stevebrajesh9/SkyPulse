@@ -35,6 +35,8 @@ import com.skypulse.flighttracker.feature.map.geometry.CurvedRouteArc
 import com.skypulse.flighttracker.feature.map.geometry.FlightArcGeometry
 import com.skypulse.flighttracker.core.model.flight.Flight
 import com.skypulse.flighttracker.ui.animation.specs.LocalReducedBlur
+import com.skypulse.flighttracker.core.config.PerformancePolicy
+import com.skypulse.flighttracker.ui.animation.specs.LocalBatterySaver
 import com.skypulse.flighttracker.ui.animation.specs.LocalReducedMotion
 import com.skypulse.flighttracker.ui.animation.specs.SkyPulseMotion
 import com.skypulse.flighttracker.ui.animation.specs.SkyPulseMotionSpec
@@ -101,6 +103,8 @@ fun SkyPulseMapView(
     focusedFlight: Flight?,
     showAllRoutes: Boolean,
     interactive: Boolean,
+    isMapTabActive: Boolean = true,
+    pullToMapOffsetDp: Float = 0f,
     isDarkTheme: Boolean = SkyPulseTheme.colors.isDark,
     topPadding: Dp = 96.dp,
     bottomPadding: Dp = 360.dp,
@@ -127,6 +131,8 @@ fun SkyPulseMapView(
     val density = LocalDensity.current
     val reducedBlur = LocalReducedBlur.current
     val reducedMotion = LocalReducedMotion.current
+    val batterySaver = LocalBatterySaver.current
+    val mapLive = PerformancePolicy.isMapLive(isMapTabActive, pullToMapOffsetDp)
     val latestOnMapTap by rememberUpdatedState(onMapTap)
     val latestOnTileSourceChanged by rememberUpdatedState(onActiveTileSourceChanged)
 
@@ -146,6 +152,12 @@ fun SkyPulseMapView(
     var styleReady by remember { mutableStateOf(false) }
     var styleVersion by remember { mutableIntStateOf(0) }
     val renderedAircraft = remember { mutableMapOf<String, RenderedAircraftState>() }
+    val updateGate = remember { MapUpdateGate() }
+
+    // Render-on-demand stays on; this only caps the ceiling (120 normal / 60 reduced blur / 30 battery saver).
+    LaunchedEffect(mapView, batterySaver, reducedBlur) {
+        mapView.setMaximumFps(PerformancePolicy.mapMaxFps(batterySaver, reducedBlur))
+    }
 
     DisposableEffect(lifecycleOwner, mapView) {
         val observer = LifecycleEventObserver { _, event ->
@@ -225,13 +237,28 @@ fun SkyPulseMapView(
         }
     }
 
-    // Push updated GeoJSON flight arcs, airport pills & aircraft positions to GPU layers with smooth A -> B glide
-    LaunchedEffect(mapRef, styleReady, styleVersion, isDarkTheme, visibleFlights, focusedFlight, showAllRoutes, reducedBlur, reducedMotion) {
+    // Push GeoJSON flight arcs, airport pills & aircraft positions to GPU layers.
+    // Map live (Map tab or Pull-to-Map drag): smooth A -> B glide. Otherwise: zero glide and zero position
+    // redraws; only structural changes (routes, selection, theme) are pushed. Identical frames are skipped.
+    LaunchedEffect(mapRef, styleReady, styleVersion, isDarkTheme, visibleFlights, focusedFlight, showAllRoutes, reducedBlur, reducedMotion, mapLive, batterySaver) {
         val map = mapRef ?: return@LaunchedEffect
         if (!styleReady) return@LaunchedEffect
         val style = map.style ?: return@LaunchedEffect
         val focusedArg = if (showAllRoutes) null else focusedFlight
         val targetArcs = visibleFlights.associate { it.id to FlightArcGeometry.buildRouteArc(it) }
+        val structure = mapStructureSignature(visibleFlights, focusedArg?.id, showAllRoutes, isDarkTheme, styleVersion)
+        val position = mapPositionSignature(visibleFlights, targetArcs)
+
+        if (!mapLive) {
+            if (updateGate.structure != structure) {
+                updateFlightLayers(style, context, visibleFlights, focusedArg, targetArcs, isDarkTheme)
+                syncRenderedAircraft(renderedAircraft, visibleFlights, targetArcs)
+                updateGate.record(structure, position)
+            } else if (updateGate.position != position) {
+                updateGate.skippedWhileHidden = true
+            }
+            return@LaunchedEffect
+        }
 
         val fromStates = mutableMapOf<String, RenderedAircraftState>()
         var maxJumpDeg = 0.0
@@ -253,9 +280,21 @@ fun SkyPulseMapView(
             }
         }
 
-        if (fromStates.isEmpty() || reducedMotion) {
-            updateFlightLayers(style, context, visibleFlights, focusedArg, targetArcs, isDarkTheme)
-            syncRenderedAircraft(renderedAircraft, visibleFlights, targetArcs)
+        // Waking after a hidden stretch: snap to the live position on frame 0 instead of a long catch-up glide.
+        if (updateGate.skippedWhileHidden) fromStates.clear()
+
+        val shouldGlide = PerformancePolicy.shouldRunMapGlide(
+            isMapTabActive = isMapTabActive,
+            pullToMapOffsetDp = pullToMapOffsetDp,
+            hasMovingAirborneFlights = fromStates.isNotEmpty(),
+            reducedMotion = reducedMotion
+        )
+        if (!shouldGlide) {
+            if (!updateGate.isUnchanged(structure, position)) {
+                updateFlightLayers(style, context, visibleFlights, focusedArg, targetArcs, isDarkTheme)
+                syncRenderedAircraft(renderedAircraft, visibleFlights, targetArcs)
+                updateGate.record(structure, position)
+            }
             return@LaunchedEffect
         }
 
@@ -264,7 +303,7 @@ fun SkyPulseMapView(
             maxJumpDeg < 1.5 -> 1150
             else -> 1500
         }
-        val minFrameIntervalNs = SkyPulseMotionSpec.mapFrameIntervalNs(reducedBlur)
+        val minFrameIntervalNs = PerformancePolicy.mapFrameIntervalNs(batterySaver, reducedBlur)
         val anim = Animatable(0f)
         var lastFrameNs = 0L
         anim.animateTo(
@@ -300,6 +339,7 @@ fun SkyPulseMapView(
 
         updateFlightLayers(style, context, visibleFlights, focusedArg, targetArcs, isDarkTheme)
         syncRenderedAircraft(renderedAircraft, visibleFlights, targetArcs)
+        updateGate.record(structure, position)
     }
 
     // Smooth camera fly-to whenever focused flight, tab mode (padding), or Recenter changes

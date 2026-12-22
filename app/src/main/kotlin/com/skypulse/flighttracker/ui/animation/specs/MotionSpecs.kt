@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.core.content.ContextCompat
 import com.skypulse.flighttracker.core.config.AppConfig
+import com.skypulse.flighttracker.core.config.PerformancePolicy
 import kotlin.math.abs
 import kotlin.math.sign
 
@@ -92,10 +93,6 @@ object SkyPulseMotionSpec {
     // Cold-start launch timing
     const val COLD_START_TOTAL_MS = 920
 
-    // Map frame pacing (nanoseconds)
-    const val MAP_FRAME_INTERVAL_120HZ_NS = 8_000_000L
-    const val MAP_FRAME_INTERVAL_60HZ_NS = 16_000_000L
-
     /** Returns true when system animator scale effectively disables animations. */
     fun shouldReduceMotion(animatorDurationScale: Float): Boolean =
         !animatorDurationScale.isFinite() || animatorDurationScale <= 0f
@@ -106,7 +103,7 @@ object SkyPulseMotionSpec {
 
     /** Selects 120 Hz frame pacing normally, stepping down to 60 Hz when reduced blur / power saver is active. */
     fun mapFrameIntervalNs(reducedBlur: Boolean): Long =
-        if (reducedBlur) MAP_FRAME_INTERVAL_60HZ_NS else MAP_FRAME_INTERVAL_120HZ_NS
+        PerformancePolicy.mapFrameIntervalNs(batterySaver = false, reducedBlur = reducedBlur)
 
     /** Non-blocking completion cue triggers strictly on a `syncing: true -> false` edge. */
     fun shouldTriggerSyncCompleteBeat(wasSyncing: Boolean, isSyncing: Boolean): Boolean =
@@ -341,28 +338,26 @@ fun rememberReducedMotion(): Boolean {
 }
 
 /**
- * Evaluates system reduced-motion once at the app/screen root and provides [LocalReducedMotion].
+ * Evaluates reduced motion once at the app/screen root and provides [LocalReducedMotion].
+ * Active when the system animation scale is off OR the user enabled "Simpler Animations".
  */
 @Composable
 fun ProvideReducedMotion(
+    simplerAnimations: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val active = rememberReducedMotion()
+    val active = rememberReducedMotion() || simplerAnimations
     CompositionLocalProvider(LocalReducedMotion provides active, content = content)
 }
 
-/**
- * Reactive Compose helper combining user [reducedBlur] preference, `ActivityManager.isLowRamDevice`,
- * and live `PowerManager.ACTION_POWER_SAVE_MODE_CHANGED` updates.
- */
+/** True when the Battery Saver toggle or Android power-save mode is active (see [PerformancePolicy]). */
+val LocalBatterySaver = staticCompositionLocalOf { false }
+
+/** Live Android power-save state, updated from `ACTION_POWER_SAVE_MODE_CHANGED`. */
 @Composable
-fun rememberShouldUseReducedBlur(reducedBlur: Boolean = false): Boolean {
-    if (LocalInspectionMode.current) return reducedBlur
+fun rememberSystemPowerSave(): Boolean {
+    if (LocalInspectionMode.current) return false
     val context = LocalContext.current
-    val isLowRam = remember(context) {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        am?.isLowRamDevice == true
-    }
     var isPowerSave by remember(context) {
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         mutableStateOf(pm?.isPowerSaveMode == true)
@@ -387,15 +382,39 @@ fun rememberShouldUseReducedBlur(reducedBlur: Boolean = false): Boolean {
             @Suppress("DEPRECATION")
             context.registerReceiver(receiver, filter)
         }
-        // Sync immediately in case battery saver changed before receiver registration
+        // Sync immediately in case power-save changed before receiver registration
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         isPowerSave = pm?.isPowerSaveMode == true
         onDispose {
             runCatching { context.unregisterReceiver(receiver) }
         }
     }
+    return isPowerSave
+}
 
-    return reducedBlur || isLowRam || isPowerSave
+/** Provides [LocalBatterySaver] from the user toggle OR Android power-save mode. */
+@Composable
+fun ProvideBatterySaver(
+    batterySaver: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    val active = PerformancePolicy.isBatterySaverActive(batterySaver, rememberSystemPowerSave())
+    CompositionLocalProvider(LocalBatterySaver provides active, content = content)
+}
+
+/**
+ * Reactive Compose helper combining user [reducedBlur] preference, `ActivityManager.isLowRamDevice`,
+ * and live power-save mode.
+ */
+@Composable
+fun rememberShouldUseReducedBlur(reducedBlur: Boolean = false): Boolean {
+    if (LocalInspectionMode.current) return reducedBlur
+    val context = LocalContext.current
+    val isLowRam = remember(context) {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        am?.isLowRamDevice == true
+    }
+    return reducedBlur || isLowRam || rememberSystemPowerSave()
 }
 
 /**

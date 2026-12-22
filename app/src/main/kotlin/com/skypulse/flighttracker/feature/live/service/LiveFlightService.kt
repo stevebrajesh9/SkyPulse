@@ -1,5 +1,7 @@
 package com.skypulse.flighttracker.feature.live.service
 
+import com.skypulse.flighttracker.core.config.PerformancePolicy
+
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -309,7 +311,14 @@ class LiveFlightService : Service() {
                     when {
                         // Airborne tracking uses Layer 1 keyless ADS-B exclusively to preserve AirLabs quota
                         isAirborne -> {
-                            val radarInterval = cadence.freeRadarIntervalMs ?: 10 * 60_000L
+                            val batterySaver = PerformancePolicy.isBatterySaverActive(
+                                userSetting = settings.batterySaver,
+                                systemPowerSave = (getSystemService(POWER_SERVICE) as? android.os.PowerManager)?.isPowerSaveMode == true
+                            )
+                            val radarInterval = PerformancePolicy.airborneRefreshIntervalMs(
+                                baseIntervalMs = cadence.freeRadarIntervalMs ?: 10 * 60_000L,
+                                batterySaver = batterySaver
+                            )
                             if (now - lastFreeRadarSync >= radarInterval) {
                                 lastFreeRadarSync = now
                                 scope.launch {

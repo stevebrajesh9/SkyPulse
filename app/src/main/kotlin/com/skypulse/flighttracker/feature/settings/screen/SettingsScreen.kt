@@ -131,7 +131,7 @@ import com.skypulse.flighttracker.feature.settings.sections.SettingsToggleRow
 
 /**
  * Calm, unified Settings sheet organized around a single Toggle + Disclosure row grammar:
- * 1. Appearance (Theme, Metric Units, 24-Hour Clock, Reduced Blur)
+ * 1. Appearance & Performance (Theme, Metric Units, 24-Hour Clock, Reduce Glass Blur, Simpler Animations, Battery Saver)
  * 2. Live Tracking & Notifications (Auto Live Updates, missing actionable permission toggles or collapsed Ready diagnostics)
  * 3. AirLabs Live Feed (Compact connected disclosure row with 1-tap quota refresh, or Connect CTA)
  * 4. Data, Backup & Sync (Export .CSV — exclusive to Settings, Import & Sync, local data summary)
@@ -156,6 +156,8 @@ fun SettingsScreen(
     onCompletePlayUpdate: () -> Unit = {},
     onUpdateSettings: (AppSettings) -> Unit,
     onSetReducedBlur: (Boolean) -> Unit = { enabled -> onUpdateSettings(settings.copy(reducedBlur = enabled)) },
+    onSetSimplerAnimations: (Boolean) -> Unit = { enabled -> onUpdateSettings(settings.copy(simplerAnimations = enabled)) },
+    onSetBatterySaver: (Boolean) -> Unit = { enabled -> onUpdateSettings(settings.copy(batterySaver = enabled)) },
     onExportCsvToUri: (Uri) -> Unit = {},
     onShareCsvBackup: () -> Unit = {},
     onOpenImportSync: () -> Unit = {},
@@ -279,8 +281,9 @@ fun SettingsScreen(
                 AppearanceSettingsSection(
                     settings = settings,
                     onUpdateSettings = onUpdateSettings,
-                    onSetReducedBlur = onSetReducedBlur
-                )
+                    onSetReducedBlur = onSetReducedBlur,
+                    onSetSimplerAnimations = onSetSimplerAnimations,
+                    onSetBatterySaver = onSetBatterySaver                )
 
                 // ── 2. LIVE TRACKING & NOTIFICATIONS ─────────────────────────────
                 SettingsSectionBlock("LIVE TRACKING & NOTIFICATIONS") {

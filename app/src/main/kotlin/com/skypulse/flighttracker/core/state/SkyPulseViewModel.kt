@@ -1,6 +1,9 @@
 package com.skypulse.flighttracker.core.state
 
 import android.app.Application
+import android.content.Context
+import android.os.PowerManager
+import com.skypulse.flighttracker.core.config.PerformancePolicy
 import android.net.Uri
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
@@ -164,7 +167,7 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
                 flow {
                     while (true) {
                         emit(System.currentTimeMillis())
-                        delay(15_000L)
+                        delay(PerformancePolicy.clockTickIntervalMs(isBatterySaverActive()))
                     }
                 }
             } else {
@@ -172,7 +175,16 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
-    /** Shared 15-second live clock driving airport local times without spawning extra timers. */
+    /** User Battery Saver toggle OR Android's own power-save mode, re-read on every tick. */
+    private fun isBatterySaverActive(): Boolean {
+        val powerManager = app.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return PerformancePolicy.isBatterySaverActive(
+            userSetting = settings.value.batterySaver,
+            systemPowerSave = powerManager?.isPowerSaveMode == true
+        )
+    }
+
+    /** Shared live clock (15s, or 60s under Battery Saver) driving airport local times without extra timers. */
     val clockNowMs: StateFlow<Long> = clockTicker
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), System.currentTimeMillis())
 
@@ -781,12 +793,18 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun setReducedBlur(enabled: Boolean) {
+    fun setReducedBlur(enabled: Boolean) = updatePerformanceSetting { it.copy(reducedBlur = enabled) }
+
+    fun setSimplerAnimations(enabled: Boolean) = updatePerformanceSetting { it.copy(simplerAnimations = enabled) }
+
+    fun setBatterySaver(enabled: Boolean) = updatePerformanceSetting { it.copy(batterySaver = enabled) }
+
+    /** Quiet (no banner) persistence for the Appearance & Performance toggles; skips no-op writes. */
+    private fun updatePerformanceSetting(change: (AppSettings) -> AppSettings) {
         val current = settings.value
-        if (current.reducedBlur == enabled) return
-        viewModelScope.launch {
-            repository.updateSettings(current.copy(reducedBlur = enabled))
-        }
+        val updated = change(current)
+        if (updated == current) return
+        viewModelScope.launch { repository.updateSettings(updated) }
     }
 
     /** Manually syncs the AirLabs monthly quota via `/api/v9/ping` without losing track of key validity. */

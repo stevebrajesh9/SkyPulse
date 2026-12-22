@@ -403,6 +403,10 @@ data class AppSettings(
     val demoFlightsOptIn: Boolean = false,
     /** Swaps heavy backdrop blur for lightweight translucent frosted scrims to save battery/GPU. */
     val reducedBlur: Boolean = false,
+    /** Skips the launch animation and snaps transitions (ORed with the system animation scale). Defaults off for old JSON. */
+    val simplerAnimations: Boolean = false,
+    /** Slows live map motion and foreground refreshes to save battery (ORed with Android power-save mode). Defaults off for old JSON. */
+    val batterySaver: Boolean = false,
     /** Airline-standard 24-hour clock by default; switch off for 12-hour AM/PM display. */
     val use24HourClock: Boolean = true,
     /** Hours before departure when Auto Live Updates & telemetry tracking begin (`3`, `6`, `12`, or `24`). */

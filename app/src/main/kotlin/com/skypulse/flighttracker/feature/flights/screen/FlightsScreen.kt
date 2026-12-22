@@ -1,5 +1,7 @@
 package com.skypulse.flighttracker.feature.flights.screen
 
+import com.skypulse.flighttracker.core.config.PerformancePolicy
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -173,7 +175,8 @@ fun FlightsScreen(
     onExpandMap: () -> Unit,
     onOpenSettings: () -> Unit,
     onSyncRadar: () -> Unit,
-    onBookingRefCopied: (String) -> Unit = {}
+    onBookingRefCopied: (String) -> Unit = {},
+    onPullToMapOffsetChange: (Float) -> Unit = {}
 ) {
     val colors = SkyPulseTheme.colors
     val reducedMotion = LocalReducedMotion.current
@@ -247,6 +250,16 @@ fun FlightsScreen(
     }
     val pullProgress by remember {
         derivedStateOf { (dampedPullDp / pullThresholdDp).coerceIn(0f, 1f) }
+    }
+
+    val latestOnPullOffsetChange by rememberUpdatedState(onPullToMapOffsetChange)
+    // Wakes the map the very first frame of a Pull-to-Map drag; sleeps again when released or tab leaves.
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { PerformancePolicy.isPullToMapActive(dampedPullDp) }
+            .collect { active -> latestOnPullOffsetChange(if (active) dampedPullDp else 0f) }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { latestOnPullOffsetChange(0f) }
     }
 
     LaunchedEffect(mapThresholdReached, isSettling) {

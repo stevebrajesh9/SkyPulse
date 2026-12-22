@@ -1,7 +1,7 @@
 # SkyPulse Privacy Policy
 
 **Effective Date:** December 22, 2026  
-**Application:** SkyPulse (`com.skypulse.flighttracker`) — v4.3.4 (`versionCode 24`)  
+**Application:** SkyPulse (`com.skypulse.flighttracker`) — v4.3.5 (`versionCode 25`)  
 **License:** Source-Available ([PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0))  
 **Source Repository:** [https://github.com/stevebrajesh9/SkyPulse](https://github.com/stevebrajesh9/SkyPulse)  
 **Canonical Policy URL:** [https://github.com/stevebrajesh9/SkyPulse/blob/main/PRIVACY_POLICY.md](https://github.com/stevebrajesh9/SkyPulse/blob/main/PRIVACY_POLICY.md)

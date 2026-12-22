@@ -1,15 +1,15 @@
-# Google Play Console Release Checklist — SkyPulse v4.3.4
+# Google Play Console Release Checklist — SkyPulse v4.3.5
 
 Use this copy-paste guide when creating and submitting **SkyPulse** (`com.skypulse.flighttracker`) on Google Play Console.
 
-> **Flavor Parity Note:** Only the **`play`** flavor (`app/src/play/AndroidManifest.xml`) removes `REQUEST_INSTALL_PACKAGES`, `SCHEDULE_EXACT_ALARM`, `ACCESS_COARSE_LOCATION`, and `ACCESS_FINE_LOCATION` and sets `ENABLE_IN_APP_UPDATER = false`. The **`github`** flavor (GitHub Releases / Obtainium) **retains both the in-app OTA updater and `SCHEDULE_EXACT_ALARM`**.
+> **Flavor Parity Note:** **`REQUEST_INSTALL_PACKAGES`** is declared **exclusively** in `app/src/github/AndroidManifest.xml` (never in `play` or `beta`). **`ACCESS_COARSE_LOCATION` and `ACCESS_FINE_LOCATION`** (transitive from MapLibre) are stripped across **all three** flavors in `app/src/main/AndroidManifest.xml`. All three flavors (`github`, `play`, `beta`) declare **`SCHEDULE_EXACT_ALARM` strictly as an optional opt-in** (denied by default on Android 14+ Play installs; zero Play Console alarm-clock declaration required, with automatic inexact + `WorkManager` + 1-tap *"Start Live Tracking"* notification fallback when denied). **`USE_EXACT_ALARM` is never declared in any flavor.** The **`github`** flavor retains the in-app OTA updater and v3.1 key-rotation lineage; the **`beta`** flavor uses `applicationId = "com.skypulse.flighttracker.beta"` (`SkyPulse Beta`) for side-by-side testing.
 
 ---
 
 ## 1. Upload Bundle & Signing
 
 - **Artifact to upload:** `app/build/outputs/bundle/playRelease/app-play-release.aab`
-- **Version:** `versionName = "4.3.4"`, `versionCode = 24`
+- **Version:** `versionName = "4.3.5"`, `versionCode = 25`
 - **License:** **Source-Available (PolyForm Noncommercial 1.0.0)** (`https://polyformproject.org/licenses/noncommercial/1.0.0`)
 - **Target SDK:** `36` (Android 16) · **Min SDK:** `34` (Android 14) · **ABI:** `arm64-v8a` only · **16 KB page-size aligned:** Yes
 - **Upload Keystore:** `skypulse-upload.jks` (gitignored, alias: `skypulse-upload`, RSA-4096 PKCS12, valid 10,000 days)
@@ -85,6 +85,12 @@ All generated locally and verified:
   - If a user opts in to connect their own AirLabs API key, requests go directly from the device to `airlabs.co` using their key (encrypted at rest in Android Keystore).
 - **Is data encrypted in transit?** Yes (HTTPS-only enforced via `network_security_config.xml`).
 - **Do you provide a way for users to request data deletion?** Users can delete all flights/settings anytime in-app or by clearing app storage / uninstalling; no developer server stores any copy.
+
+### Exact Alarms (`SCHEDULE_EXACT_ALARM`) — Optional Opt-In Only
+- **`USE_EXACT_ALARM`:** **NOT declared** in any flavor (`github`, `play`, `beta`).
+- **`SCHEDULE_EXACT_ALARM`:** Declared as a **strictly optional user opt-in** (denied by default on Android 14+ Play installs; **no Play Console alarm-clock / calendar declaration required**).
+  - When granted: schedules exact `setExactAndAllowWhileIdle(...)` wake with OS background FGS exemption.
+  - When denied: falls back cleanly to 10-minute lead-buffered inexact alarm + `WorkManager` backup + foreground catch-up, and posts a high-priority 1-tap **`Start Live Tracking`** alert (`PendingIntent.getForegroundService`) whenever Android blocks a background FGS start.
 
 ### Foreground Service Declaration (`FOREGROUND_SERVICE_SPECIAL_USE`)
 - **Permission:** `FOREGROUND_SERVICE_SPECIAL_USE`

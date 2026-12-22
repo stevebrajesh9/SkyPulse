@@ -14,7 +14,7 @@ Live keyless ADS-B tracking · Aircraft & route metadata · NOAA airport weather
 
 <p>
   <a href="https://github.com/stevebrajesh9/SkyPulse/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v4.3.4-0A84FF?style=for-the-badge&logo=github" alt="Release v4.3.4" />
+    <img src="https://img.shields.io/badge/Release-v4.3.5-0A84FF?style=for-the-badge&logo=github" alt="Release v4.3.5" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-64748B?style=for-the-badge" alt="PolyForm Noncommercial 1.0.0 License" />
@@ -50,7 +50,7 @@ Live keyless ADS-B tracking · Aircraft & route metadata · NOAA airport weather
 <br />
 
 <div align="center">
-  <img src="docs/screenshots/hero-showcase.png" alt="SkyPulse v4.3.4 Dark and Light Mode Showcase" width="100%" />
+  <img src="docs/screenshots/hero-showcase.png" alt="SkyPulse v4.3.5 Dark and Light Mode Showcase" width="100%" />
 </div>
 
 <br />
@@ -96,10 +96,10 @@ Install directly and track every GitHub release automatically with **Obtainium**
 
 ### 2. Direct APK *(GitHub Releases)*
 
-Download **`SkyPulse-v4.3.4-arm64-v8a.apk`** from [**GitHub Releases**](https://github.com/stevebrajesh9/SkyPulse/releases/latest) — includes a built-in **SHA-256 & signing-certificate verified OTA updater** inside Settings with seamless **Android v3 signing-key rotation** (`minSdk = 34`, `--set-installed-data true --set-permission true`, preserving data when upgrading from older debug-signed GitHub builds).
+Download **`SkyPulse-v4.3.5-arm64-v8a.apk`** from [**GitHub Releases**](https://github.com/stevebrajesh9/SkyPulse/releases/latest) — includes a built-in **SHA-256 & signing-certificate verified OTA updater** inside Settings with seamless **Android v3 signing-key rotation** (`minSdk = 34`, `--set-installed-data true --set-permission true`, preserving data when upgrading from older debug-signed GitHub builds).
 
 ```powershell
-adb install -r SkyPulse-v4.3.4-arm64-v8a.apk
+adb install -r SkyPulse-v4.3.5-arm64-v8a.apk
 ```
 
 ### 3. Google Play Store *(Closed Testing Open)*
@@ -193,7 +193,7 @@ SkyPulse is built for **all Android 14+ (`arm64-v8a`) phones** and requires no S
 
 ### Run Unit Tests, Lint & Build Both Distribution Flavors
 ```powershell
-# Unit tests across both flavors (69/69 unit tests passed, 0 lint errors)
+# Unit tests across both flavors (85/85 unit tests passed, 0 lint errors)
 .\gradlew.bat testGithubDebugUnitTest testPlayDebugUnitTest --console=plain
 
 # Lint checks

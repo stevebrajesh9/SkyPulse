@@ -20,6 +20,94 @@ object FlightClock {
     const val MIN_VALID_GROUND_SPEED_KTS = 60
     const val MAX_VALID_GROUND_SPEED_KTS = 750
     const val LANDING_PROXIMITY_KM = 35.0
+    const val IMMINENT_SWITCH_WINDOW_MS = 3L * 3_600_000L
+
+    /** Passport badge tag for a resolved [Flight]. */
+    enum class PassportTagKind {
+        UPCOMING,
+        LIVE,
+        LANDED,
+        CANCELLED
+    }
+
+    data class PassportTag(
+        val label: String,
+        val kind: PassportTagKind
+    )
+
+    /**
+     * Picks the default flight to display: the soonest upcoming or currently active non-cancelled
+     * flight (by effective departure ascending). Falls back to the most recent past/landed flight.
+     */
+    fun pickDefaultUpcomingFlight(flights: List<Flight>, nowMs: Long): Flight? {
+        if (flights.isEmpty()) return null
+        val upcoming = flights
+            .filter { !it.cancelled && !isLandedBeforeNow(it, nowMs) }
+            .minByOrNull { effectiveDeparture(it) }
+        if (upcoming != null) return upcoming
+        return flights
+            .filter { !it.cancelled }
+            .maxByOrNull { effectiveArrival(it) }
+            ?: flights.maxByOrNull { effectiveArrival(it) }
+    }
+
+    /**
+     * Returns true when a flight is already before the current date & time (or confirmed landed
+     * by live ADS-B telemetry).
+     */
+    fun isLandedBeforeNow(flight: Flight, nowMs: Long): Boolean {
+        val live = freshLive(flight, nowMs)
+        val airborneByLive = live != null && !live.onGround && live.altitudeFeet > 0
+        if (airborneByLive) return false
+        val landedByLive = live != null && live.onGround && isNearDestination(flight, live.lat, live.lon)
+        return landedByLive || flight.status == FlightStatus.LANDED || effectiveArrival(flight) <= nowMs
+    }
+
+    /**
+     * Returns true when a non-cancelled, non-landed flight is about to start (inside T-3h) or is
+     * actively boarding/departed/in-flight/approaching.
+     */
+    fun isImminentOrActive(flight: Flight, nowMs: Long): Boolean {
+        if (flight.cancelled || isLandedBeforeNow(flight, nowMs)) return false
+        return when (flight.status) {
+            FlightStatus.BOARDING,
+            FlightStatus.DEPARTED,
+            FlightStatus.IN_FLIGHT,
+            FlightStatus.APPROACH -> true
+            FlightStatus.LANDED,
+            FlightStatus.CANCELLED -> false
+            else -> nowMs >= effectiveDeparture(flight) - IMMINENT_SWITCH_WINDOW_MS
+        }
+    }
+
+    /**
+     * Orders flights for Passport and MY FLIGHTS:
+     *  1. Active / upcoming flights first (soonest departure ascending).
+     *  2. Past / landed (and cancelled past) flights after (most recent arrival descending).
+     */
+    fun sortForPassport(flights: List<Flight>, nowMs: Long): List<Flight> {
+        val (upcoming, past) = flights.partition { !it.cancelled && !isLandedBeforeNow(it, nowMs) }
+        val sortedUpcoming = upcoming.sortedBy { effectiveDeparture(it) }
+        val sortedPast = past.sortedByDescending { effectiveArrival(it) }
+        return sortedUpcoming + sortedPast
+    }
+
+    /**
+     * Computes the Passport badge tag:
+     *  - `CANCELLED` if cancelled.
+     *  - `LANDED` as long as the flight is before the current date & time (or confirmed landed).
+     *  - Live phase (`BOARDING`, `TAXI`, `IN FLIGHT`, `APPROACH`) when currently active today.
+     *  - `UPCOMING` for future dates or flights departing today before boarding.
+     */
+    fun passportTagFor(flight: Flight, nowMs: Long): PassportTag = when {
+        flight.cancelled -> PassportTag("CANCELLED", PassportTagKind.CANCELLED)
+        isLandedBeforeNow(flight, nowMs) -> PassportTag("LANDED", PassportTagKind.LANDED)
+        flight.status == FlightStatus.BOARDING -> PassportTag("BOARDING", PassportTagKind.LIVE)
+        flight.status == FlightStatus.DEPARTED -> PassportTag("TAXI", PassportTagKind.LIVE)
+        flight.status == FlightStatus.IN_FLIGHT -> PassportTag("IN FLIGHT", PassportTagKind.LIVE)
+        flight.status == FlightStatus.APPROACH -> PassportTag("APPROACH", PassportTagKind.LIVE)
+        else -> PassportTag("UPCOMING", PassportTagKind.UPCOMING)
+    }
 
     /** Effective (delay-adjusted) departure. */
     fun effectiveDeparture(f: Flight): Long = f.departureEpochMs + f.delayMinutes * MINUTE

@@ -12,6 +12,25 @@ Newest entries are at the top. Format: **what changed** — *why*.
 
 ---
 
+## [4.3.4] – 2026-12-22
+
+### Tablet Landscape Split-Pane, Upcoming-First Passport Logic, Play-Safe Auto Live Updates & Play In-App Updates API
+- **Adaptive tablet landscape UI (portrait layout unchanged)** (`ui/theme/AdaptiveLayout.kt`, `MainActivity.kt`, `ui/screens/FlightsScreen.kt`, `ui/screens/MapScreen.kt`, `ui/screens/PassportScreen.kt`, `ui/components/AppleSheet.kt`, `ui/components/SkyPulseMapView.kt`) — *reviewed live on Galaxy Tab S9 FE (`SM-X510`, Android 16 / API 36, `1316 × 823 dp` landscape):*
+  - *Compact right-aligned Liquid Glass pill:* shrinks to `292 dp` + `56 dp` Search button anchored `BottomEnd` in tablet landscape for easy thumb reach while keeping the full-width bar in portrait.
+  - *Flights split-pane view:* leaves the live MapLibre route map completely open on the left (`endPadding` centers the full route arc without clipping) and places the compact boarding card + a 2-column side-by-side `MY FLIGHTS` grid on the right.
+  - *Map & Passport tablet ergonomics:* constrains the floating Map header (`460 dp`, `TopStart`) and route pills (`BottomStart`) clear of the bottom-right pill; pairs the Passport hero card side-by-side with Next Upcoming Flight / Airport Stamps and switches the logbook to a 2-column (or 3-column at `>= 1100 dp`) grid of compact cards.
+  - *Centered page sheets:* caps `AppleSheetOverlay` at `680 dp` centered in tablet landscape so Settings, Add Flight, Share, Import, Attributions, and AirLabs sheets no longer stretch edge-to-edge.
+- **Upcoming-first default flight, auto-switch-back & Passport status tags** (`model/FlightClock.kt`, `ui/SkyPulseViewModel.kt`, `ui/screens/PassportScreen.kt`, `ui/screens/FlightsScreen.kt`) — *added pure helpers `pickDefaultUpcomingFlight`, `sortForPassport`, `isLandedBeforeNow`, `isImminentOrActive`, and `passportTagFor`:*
+  - *Default & cold-start selection:* picks the soonest upcoming/active flight instead of raw insertion order, and automatically switches back once when a flight enters its T−3h pre-departure or live window while letting users freely pick other cards afterward.
+  - *Passport tags:* explicitly renders **`LANDED`** (emerald) whenever before current date & time (or confirmed landed by live ADS-B), keeps live phase tags (**`BOARDING`**, **`TAXI`**, **`IN FLIGHT`**, **`APPROACH`**) when currently active today, **`UPCOMING`** (cyan) for future/today pre-boarding flights, and **`CANCELLED`** (rose) when cancelled.
+- **Play-safe dual-layer Auto Live Updates & Google Play In-App Updates API** (`live/FlightLiveScheduler.kt`, `AndroidManifest.xml`, `data/PlayStoreUpdateBridge.kt`, `src/*/kotlin/.../PlayStoreUpdateControllerFactory.kt`, `ui/screens/SettingsScreen.kt`, `gradle/libs.versions.toml`) — *closes the reliability gap when `playRelease` strips `SCHEDULE_EXACT_ALARM` and `REQUEST_INSTALL_PACKAGES`:*
+  - *Dual-layer wake scheduler:* pairs a 10-minute lead-buffered inexact `AlarmManager` wake (`T − 3h 10m`) with a `WorkManager` `OneTimeWorkRequest` backup (`LiveFlightWakeWorker`), `MY_PACKAGE_REPLACED` / `TIME_SET` / `TIMEZONE_CHANGED` re-arming, and foreground catch-up in `MainActivity.onStart()`.
+  - *Play In-App Updates API (`play` flavor only):* adds `com.google.android.play:app-update-ktx:2.1.0` (`playImplementation` only, zero extra permissions) for flexible background updates directly inside Settings while keeping GitHub Releases OTA intact for `github` builds.
+  - *Closed Testing join links in Settings:* adds direct **Google Group** and **Opt In / Play** link pills right beside `Check for Updates` across both flavors.
+- **Unified version bump to `4.3.4` (`versionCode = 24`)** (`app/build.gradle.kts`, `PRIVACY_POLICY.md`, `docs/playstore/PLAY_CONSOLE_CHECKLIST.md`, `README.md`) — *aligns `versionCode` across both `github` and `play` flavors (advancing cleanly past Play Closed Testing `versionCode = 23`), adds tablet/Passport/scheduler unit tests, and exports the signed `.aab` bundle.*
+
+---
+
 ## [4.3.3] – 2026-12-21
 
 ### 120 Hz Motion Engineering Playbook Upgrade (Tartarotti & Kowalski Principles)

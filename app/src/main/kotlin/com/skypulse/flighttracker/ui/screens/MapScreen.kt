@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -52,6 +53,7 @@ import com.skypulse.flighttracker.ui.components.TopStatusBarFade
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
+import com.skypulse.flighttracker.ui.theme.rememberSkyPulseLayoutMetrics
 import dev.chrisbanes.haze.HazeState
 
 /**
@@ -73,18 +75,27 @@ fun MapScreen(
 ) {
     val colors = SkyPulseTheme.colors
     val cornerRadii = LocalDisplayCornerRadii.current
+    val layout = rememberSkyPulseLayoutMetrics()
+    val isTabLand = layout.isTabletLandscape
     val bottomControlsExtraH = cornerRadii.bottomBarExtraHorizontalPadding
     val bottomControlsExtraB = cornerRadii.bottomBarExtraBottomPadding
-    val floatingRowBottomPad = (if (flights.isEmpty()) 96.dp else 166.dp) + bottomControlsExtraB
+    val floatingRowBottomPad = if (isTabLand) {
+        (if (flights.isEmpty()) 24.dp else 94.dp) + bottomControlsExtraB
+    } else {
+        (if (flights.isEmpty()) 96.dp else 166.dp) + bottomControlsExtraB
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Shared permanent top status-bar fade gradient
         TopStatusBarFade(modifier = Modifier.align(Alignment.TopCenter))
 
-        // Floating Liquid Glass Header (real Haze blur, zero Light Mode shadow artifacts)
+        // Floating Liquid Glass Header (compact top-left on tablet landscape, full-width on portrait)
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .align(Alignment.TopStart)
+                .then(
+                    if (isTabLand) Modifier.widthIn(max = 460.dp) else Modifier.fillMaxWidth()
+                )
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
@@ -175,7 +186,7 @@ fun MapScreen(
             )
         }
 
-        // Recenter / Fit-to-Routes floating Liquid Glass pill (real Haze blur, zero shadow artifacts)
+        // Recenter / Fit-to-Routes floating Liquid Glass pill (stacked above bottom-right pill on tablet landscape)
         LiquidGlassCircleButton(
             icon = Icons.Rounded.CenterFocusStrong,
             contentDescription = "Fit routes to screen",
@@ -186,17 +197,26 @@ fun MapScreen(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 18.dp + bottomControlsExtraH, bottom = floatingRowBottomPad)
+                .padding(
+                    end = 18.dp + bottomControlsExtraH,
+                    bottom = if (isTabLand) 88.dp + bottomControlsExtraB else floatingRowBottomPad
+                )
         )
 
-        // Bottom flight route pills cleanly above the floating Liquid Glass nav bar
+        // Bottom flight route pills (anchored BottomStart clear of compact nav pill on tablet landscape)
         if (flights.isNotEmpty()) {
             LazyRow(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
+                    .align(if (isTabLand) Alignment.BottomStart else Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 96.dp + bottomControlsExtraB),
-                contentPadding = PaddingValues(horizontal = 16.dp + bottomControlsExtraH),
+                    .padding(
+                        end = if (isTabLand) 402.dp + bottomControlsExtraH else 0.dp,
+                        bottom = if (isTabLand) 20.dp + bottomControlsExtraB else 96.dp + bottomControlsExtraB
+                    ),
+                contentPadding = PaddingValues(
+                    start = 16.dp + bottomControlsExtraH,
+                    end = 16.dp + if (isTabLand) 0.dp else bottomControlsExtraH
+                ),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(flights, key = { it.id }) { item ->

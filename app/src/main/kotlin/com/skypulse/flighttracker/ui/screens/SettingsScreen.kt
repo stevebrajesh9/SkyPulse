@@ -95,6 +95,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.skypulse.flighttracker.BuildConfig
 import com.skypulse.flighttracker.config.AppConfig
 import com.skypulse.flighttracker.data.AppUpdateState
+import com.skypulse.flighttracker.data.PlayStoreUpdateState
 import com.skypulse.flighttracker.data.UpdateManifest
 import com.skypulse.flighttracker.live.LiveFlightNotificationManager
 import com.skypulse.flighttracker.model.AppSettings
@@ -133,10 +134,14 @@ fun SettingsScreen(
     activeLiveFlight: Flight? = null,
     isSimulating: Boolean = false,
     updateState: AppUpdateState = AppUpdateState.Idle,
+    playUpdateState: PlayStoreUpdateState = PlayStoreUpdateState.Idle,
     updaterEnabled: Boolean = BuildConfig.ENABLE_IN_APP_UPDATER,
     onCheckForUpdates: () -> Unit = {},
     onDownloadUpdate: (UpdateManifest) -> Unit = {},
     onInstallApk: (File) -> Unit = {},
+    onCheckPlayUpdates: () -> Unit = {},
+    onStartPlayUpdate: () -> Unit = {},
+    onCompletePlayUpdate: () -> Unit = {},
     onUpdateSettings: (AppSettings) -> Unit,
     onSetReducedBlur: (Boolean) -> Unit = { enabled -> onUpdateSettings(settings.copy(reducedBlur = enabled)) },
     onExportCsvToUri: (Uri) -> Unit = {},
@@ -324,6 +329,14 @@ fun SettingsScreen(
                     }
                     if (exactAlarmDeclared) {
                         StatusCheckRow("Exact Alarm (T−3h Wake)", exactAlarmAllowed)
+                    } else {
+                        StatusCheckRow("Scheduled Wake (Play-Safe)", notificationsAllowed)
+                        Text(
+                            text = "Play builds pair a buffered inexact alarm with WorkManager backup. Keep Battery set to Unrestricted for punctual T−3h starts.",
+                            fontSize = 10.sp,
+                            color = colors.textSecondary,
+                            lineHeight = 14.sp
+                        )
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -739,33 +752,37 @@ fun SettingsScreen(
                     }
                 }
 
-                // ── 5. APP UPDATES (github flavor only) ──────────────────────────
-                if (updaterEnabled) {
-                    SectionHeader("APP UPDATES")
+                // ── 5. APP UPDATES & CLOSED TESTING ──────────────────────────────
+                SectionHeader("APP UPDATES")
 
-                    SettingsCard {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SystemUpdate,
-                                contentDescription = null,
-                                tint = colors.textPrimary,
-                                modifier = Modifier.size(18.dp)
+                SettingsCard {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("App Updates", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                            Text(
+                                text = if (updaterEnabled) {
+                                    "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) • GitHub Releases"
+                                } else {
+                                    "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) • Google Play Store"
+                                },
+                                fontSize = 11.sp,
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("App Updates", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                                Text(
-                                    text = "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) • GitHub Releases",
-                                    fontSize = 11.sp,
-                                    color = colors.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                         }
+                    }
 
+                    if (updaterEnabled) {
                         when (val st = updateState) {
                             AppUpdateState.Idle -> Unit
                             AppUpdateState.Checking -> {
@@ -843,6 +860,122 @@ fun SettingsScreen(
                                 Text("Check for Updates", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                             }
                         }
+                    } else {
+                        // Google Play In-App Updates API (flexible background downloads)
+                        when (val pst = playUpdateState) {
+                            PlayStoreUpdateState.Idle -> {
+                                Text(
+                                    "Automatic updates are delivered by Google Play. You can also check manually below.",
+                                    fontSize = 11.sp,
+                                    color = colors.textSecondary,
+                                    lineHeight = 15.sp
+                                )
+                            }
+                            PlayStoreUpdateState.Checking -> {
+                                Text("Checking Google Play…", fontSize = 11.sp, color = colors.textSecondary)
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = colors.cyan,
+                                    trackColor = colors.cardElevated
+                                )
+                            }
+                            PlayStoreUpdateState.UpToDate -> {
+                                Text(
+                                    "Up to date on Google Play (v${BuildConfig.VERSION_NAME}).",
+                                    fontSize = 11.sp,
+                                    color = colors.emerald,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            PlayStoreUpdateState.Available -> {
+                                Text(
+                                    "A newer version is ready on Google Play.",
+                                    fontSize = 11.sp,
+                                    color = colors.emerald,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Button(
+                                    onClick = onStartPlayUpdate,
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = colors.inverseSurface, contentColor = colors.inverseOnSurface),
+                                    modifier = Modifier.fillMaxWidth().height(36.dp)
+                                ) {
+                                    Text("Download Update", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+                            is PlayStoreUpdateState.Downloading -> {
+                                Text("Downloading from Google Play… ${pst.progressPercent}%", fontSize = 11.sp, color = colors.textPrimary)
+                                LinearProgressIndicator(
+                                    progress = { pst.progressPercent / 100f },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = colors.emerald,
+                                    trackColor = colors.cardElevated
+                                )
+                            }
+                            PlayStoreUpdateState.ReadyToRestart -> {
+                                Text(
+                                    "Update downloaded and ready to install.",
+                                    fontSize = 11.sp,
+                                    color = colors.emerald,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Button(
+                                    onClick = onCompletePlayUpdate,
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = colors.inverseSurface, contentColor = colors.inverseOnSurface),
+                                    modifier = Modifier.fillMaxWidth().height(36.dp)
+                                ) {
+                                    Text("Restart to Install", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+                            is PlayStoreUpdateState.Unavailable -> {
+                                Text(pst.message, fontSize = 11.sp, color = colors.amber, lineHeight = 15.sp)
+                            }
+                        }
+
+                        if (playUpdateState !is PlayStoreUpdateState.Checking && playUpdateState !is PlayStoreUpdateState.Downloading) {
+                            OutlinedButton(
+                                onClick = onCheckPlayUpdates,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, colors.cardBorder),
+                                contentPadding = PaddingValues(vertical = 6.dp),
+                                modifier = Modifier.fillMaxWidth().height(34.dp)
+                            ) {
+                                Text("Check for Play Updates", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.7f))
+
+                    Text(
+                        text = "Join Google Play Closed Testing",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = "Join the tester group first, then opt in to get automatic Play Store updates.",
+                        fontSize = 11.sp,
+                        color = colors.textSecondary,
+                        lineHeight = 15.sp
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ExternalLinkPill(
+                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                            label = "Google Group",
+                            onClick = { openExternalUrl(AppConfig.PLAY_CLOSED_TEST_GROUP_URL) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ExternalLinkPill(
+                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                            label = "Opt In / Play",
+                            onClick = { openExternalUrl(AppConfig.PLAY_CLOSED_TEST_OPT_IN_URL) },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
 

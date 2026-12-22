@@ -52,6 +52,7 @@ import com.skypulse.flighttracker.ui.components.DisplayCornerRadii
 import com.skypulse.flighttracker.ui.components.computeAdaptiveDisplayCornerRadii
 import com.skypulse.flighttracker.ui.components.purgeAirLabsWebViewSession
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotionSpec
+import com.skypulse.flighttracker.ui.theme.computeSkyPulseLayoutMetrics
 import com.skypulse.flighttracker.ui.theme.pullToMapOffset
 import com.skypulse.flighttracker.ui.widget.WidgetFormFactor
 import com.skypulse.flighttracker.ui.widget.WidgetTheme
@@ -2599,7 +2600,8 @@ class SkyPulseUnitTests {
     @Test
     fun appConfigUserAgent_isDynamicAndPullToMapOffsetClampsSafely() {
         assertEquals("SkyPulse/${BuildConfig.VERSION_NAME} (Android)", AppConfig.USER_AGENT)
-        assertEquals("4.3.3", BuildConfig.VERSION_NAME)
+        assertEquals("4.3.4", BuildConfig.VERSION_NAME)
+        assertEquals(24, BuildConfig.VERSION_CODE)
 
         val maxPx = AppConfig.PULL_TO_MAP_MAX_OFFSET_DP
         assertEquals(0f, pullToMapOffset(0f, maxPx), 1e-4f)
@@ -2681,5 +2683,132 @@ class SkyPulseUnitTests {
         assertFalse("Reduced-motion cold launch must skip takeoff", ColdStartAnimationGuard.consumeShouldPlay(0f))
         assertFalse("Guard remains consumed after reduced-motion skip", ColdStartAnimationGuard.consumeShouldPlay(1.0f))
         ColdStartAnimationGuard.resetForTest()
+    }
+
+    // ------------------------------------------------------------------ v4.3.4 Tablet Layout, Passport Logic & Play-Safe Scheduler
+
+    @Test
+    fun layoutMetrics_classifiesPhoneTabletPortraitAndLandscape() {
+        val phone = computeSkyPulseLayoutMetrics(412, 915)
+        assertFalse(phone.isTabletLandscape)
+        assertFalse(phone.isTabletPortrait)
+        assertFalse(phone.isWideTablet)
+        assertEquals(1, phone.passportColumns)
+
+        val tabPortrait = computeSkyPulseLayoutMetrics(823, 1316) // SM-X510 portrait
+        assertFalse(tabPortrait.isTabletLandscape)
+        assertTrue(tabPortrait.isTabletPortrait)
+        assertEquals(1, tabPortrait.passportColumns)
+
+        val tabLandscape = computeSkyPulseLayoutMetrics(1316, 823) // SM-X510 landscape
+        assertTrue(tabLandscape.isTabletLandscape)
+        assertFalse(tabLandscape.isTabletPortrait)
+        assertTrue(tabLandscape.isWideTablet)
+        assertEquals(3, tabLandscape.passportColumns)
+
+        val smallTabLandscape = computeSkyPulseLayoutMetrics(960, 600)
+        assertTrue(smallTabLandscape.isTabletLandscape)
+        assertFalse(smallTabLandscape.isWideTablet)
+        assertEquals(2, smallTabLandscape.passportColumns)
+    }
+
+    @Test
+    fun passportOrdering_putsUpcomingFirstAndPastMostRecentDescending() {
+        val now = 1_766_380_000_000L
+        val h = 3_600_000L
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val dxb = AirportDirectory.findByIata("DXB")!!
+        val mel = AirportDirectory.findByIata("MEL")!!
+
+        val pastOld = FlightClock.resolve(
+            com.skypulse.flighttracker.model.Flight("old", "EK 1", "Emirates", "EK", blr, dxb, now - 72 * h, now - 68 * h),
+            now
+        )
+        val pastRecent = FlightClock.resolve(
+            com.skypulse.flighttracker.model.Flight("rec", "EK 2", "Emirates", "EK", dxb, blr, now - 24 * h, now - 20 * h),
+            now
+        )
+        val futureLater = FlightClock.resolve(
+            com.skypulse.flighttracker.model.Flight("lat", "EK 406", "Emirates", "EK", dxb, mel, now + 48 * h, now + 62 * h),
+            now
+        )
+        val futureSoon = FlightClock.resolve(
+            com.skypulse.flighttracker.model.Flight("soon", "EK 569", "Emirates", "EK", blr, dxb, now + 6 * h, now + 10 * h),
+            now
+        )
+
+        // Deliberately scrambled insertion order (latest inserted first)
+        val raw = listOf(futureLater, pastOld, futureSoon, pastRecent)
+        val ordered = FlightClock.sortForPassport(raw, now)
+        assertEquals(listOf("soon", "lat", "rec", "old"), ordered.map { it.id })
+        assertEquals("soon", FlightClock.pickDefaultUpcomingFlight(raw, now)?.id)
+    }
+
+    @Test
+    fun passportTag_distinguishesLandedLiveUpcomingAndCancelled() {
+        val now = 1_766_380_000_000L
+        val min = 60_000L
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val dxb = AirportDirectory.findByIata("DXB")!!
+
+        val landed = FlightClock.resolve(
+            com.skypulse.flighttracker.model.Flight("f-landed", "EK 1", "Emirates", "EK", blr, dxb, now - 6 * 60 * min, now - 60 * min),
+            now
+        )
+        assertEquals("LANDED", FlightClock.passportTagFor(landed, now).label)
+        assertEquals(FlightClock.PassportTagKind.LANDED, FlightClock.passportTagFor(landed, now).kind)
+
+        val upcomingToday = FlightClock.resolve(
+            com.skypulse.flighttracker.model.Flight("f-today", "EK 2", "Emirates", "EK", blr, dxb, now + 5 * 60 * min, now + 9 * 60 * min),
+            now
+        )
+        assertEquals("UPCOMING", FlightClock.passportTagFor(upcomingToday, now).label)
+        assertEquals(FlightClock.PassportTagKind.UPCOMING, FlightClock.passportTagFor(upcomingToday, now).kind)
+        assertFalse(FlightClock.isImminentOrActive(upcomingToday, now))
+
+        val boarding = FlightClock.resolve(
+            com.skypulse.flighttracker.model.Flight("f-board", "EK 3", "Emirates", "EK", blr, dxb, now + 20 * min, now + 4 * 60 * min),
+            now
+        )
+        assertEquals("BOARDING", FlightClock.passportTagFor(boarding, now).label)
+        assertEquals(FlightClock.PassportTagKind.LIVE, FlightClock.passportTagFor(boarding, now).kind)
+        assertTrue(FlightClock.isImminentOrActive(boarding, now))
+
+        val inFlight = FlightClock.resolve(
+            com.skypulse.flighttracker.model.Flight("f-air", "EK 4", "Emirates", "EK", blr, dxb, now - 60 * min, now + 3 * 60 * min),
+            now
+        )
+        assertEquals("IN FLIGHT", FlightClock.passportTagFor(inFlight, now).label)
+        assertEquals(FlightClock.PassportTagKind.LIVE, FlightClock.passportTagFor(inFlight, now).kind)
+
+        val cancelled = FlightClock.resolve(
+            com.skypulse.flighttracker.model.Flight("f-cancel", "EK 5", "Emirates", "EK", blr, dxb, now + 6 * 60 * min, now + 10 * 60 * min, cancelled = true),
+            now
+        )
+        assertEquals("CANCELLED", FlightClock.passportTagFor(cancelled, now).label)
+        assertEquals(FlightClock.PassportTagKind.CANCELLED, FlightClock.passportTagFor(cancelled, now).kind)
+    }
+
+    @Test
+    fun liveScheduler_appliesPlayLeadBufferWhenInexact() {
+        val now = 1_766_380_000_000L
+        val h = 3_600_000L
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val dxb = AirportDirectory.findByIata("DXB")!!
+        val dep = now + 6 * h
+        val flight = com.skypulse.flighttracker.model.Flight("f-sched", "EK 569", "Emirates", "EK", blr, dxb, dep, dep + 4 * h)
+
+        val exactTrigger = FlightLiveScheduler.computeNextTrigger(listOf(flight), now, useExactAlarm = true)!!
+        val playTrigger = FlightLiveScheduler.computeNextTrigger(listOf(flight), now, useExactAlarm = false)!!
+
+        assertEquals(dep - FlightLiveScheduler.PRE_DEPARTURE_WINDOW_MS, exactTrigger.triggerAtMs)
+        assertEquals(exactTrigger.triggerAtMs - FlightLiveScheduler.PLAY_INEXACT_LEAD_BUFFER_MS, playTrigger.triggerAtMs)
+        assertFalse(exactTrigger.startImmediately)
+        assertFalse(playTrigger.startImmediately)
+
+        // When inside the Play lead buffer window (T - 3h 05m), Play-safe mode triggers immediately
+        val insideBuffer = dep - FlightLiveScheduler.PRE_DEPARTURE_WINDOW_MS - 5 * 60_000L
+        assertTrue(FlightLiveScheduler.computeNextTrigger(listOf(flight), insideBuffer, useExactAlarm = false)!!.startImmediately)
+        assertFalse(FlightLiveScheduler.computeNextTrigger(listOf(flight), insideBuffer, useExactAlarm = true)!!.startImmediately)
     }
 }

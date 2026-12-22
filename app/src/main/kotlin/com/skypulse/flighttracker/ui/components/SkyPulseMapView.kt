@@ -103,6 +103,7 @@ fun SkyPulseMapView(
     isDarkTheme: Boolean = SkyPulseTheme.colors.isDark,
     topPadding: Dp = 96.dp,
     bottomPadding: Dp = 360.dp,
+    endPadding: Dp = 52.dp,
     cameraResetKey: Int = 0,
     onMapTap: (() -> Unit)? = null,
     onActiveTileSourceChanged: (MapTileSource) -> Unit = {},
@@ -131,6 +132,7 @@ fun SkyPulseMapView(
     val topPadPx = with(density) { topPadding.roundToPx() }
     val bottomPadPx = with(density) { bottomPadding.roundToPx() }
     val sidePadPx = with(density) { 52.dp.roundToPx() }
+    val endPadPx = with(density) { endPadding.roundToPx() }
 
     val mapView = remember {
         MapLibre.getInstance(context.applicationContext)
@@ -300,11 +302,11 @@ fun SkyPulseMapView(
     }
 
     // Smooth camera fly-to whenever focused flight, tab mode (padding), or Recenter changes
-    LaunchedEffect(mapRef, styleReady, focusedFlight?.id, showAllRoutes, visibleFlights.size, bottomPadPx, cameraResetKey, reducedMotion) {
+    LaunchedEffect(mapRef, styleReady, focusedFlight?.id, showAllRoutes, visibleFlights.size, bottomPadPx, endPadPx, cameraResetKey, reducedMotion) {
         val map = mapRef ?: return@LaunchedEffect
         if (!styleReady) return@LaunchedEffect
         val targetFlights = if (!showAllRoutes && focusedFlight != null) listOf(focusedFlight) else visibleFlights
-        easeCameraToFlights(map, targetFlights, sidePadPx, topPadPx, bottomPadPx, interactive, reducedMotion)
+        easeCameraToFlights(map, targetFlights, sidePadPx, topPadPx, endPadPx, bottomPadPx, interactive, reducedMotion)
     }
 
     AndroidView(
@@ -538,6 +540,7 @@ private fun easeCameraToFlights(
     flights: List<Flight>,
     sidePadPx: Int,
     topPadPx: Int,
+    endPadPx: Int,
     bottomPadPx: Int,
     interactive: Boolean,
     reducedMotion: Boolean = false
@@ -577,7 +580,7 @@ private fun easeCameraToFlights(
             bounds,
             sidePadPx,
             topPadPx,
-            sidePadPx,
+            endPadPx,
             bottomPadPx
         )
         if (durationMs == 0) map.moveCamera(update) else map.easeCamera(update, durationMs)

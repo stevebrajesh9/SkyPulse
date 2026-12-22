@@ -1,4 +1,4 @@
-# Google Play Console Release Checklist — SkyPulse v4.3.3
+# Google Play Console Release Checklist — SkyPulse v4.3.4
 
 Use this copy-paste guide when creating and submitting **SkyPulse** (`com.skypulse.flighttracker`) on Google Play Console.
 
@@ -9,7 +9,7 @@ Use this copy-paste guide when creating and submitting **SkyPulse** (`com.skypul
 ## 1. Upload Bundle & Signing
 
 - **Artifact to upload:** `app/build/outputs/bundle/playRelease/app-play-release.aab`
-- **Version:** `versionName = "4.3.3"`, `versionCode = 23`
+- **Version:** `versionName = "4.3.4"`, `versionCode = 24`
 - **License:** **Source-Available (PolyForm Noncommercial 1.0.0)** (`https://polyformproject.org/licenses/noncommercial/1.0.0`)
 - **Target SDK:** `36` (Android 16) · **Min SDK:** `34` (Android 14) · **ABI:** `arm64-v8a` only · **16 KB page-size aligned:** Yes
 - **Upload Keystore:** `skypulse-upload.jks` (gitignored, alias: `skypulse-upload`, RSA-4096 PKCS12, valid 10,000 days)
@@ -39,7 +39,7 @@ KEY FEATURES
 • Full-Screen Vector Maps: Hardware-accelerated Dark & Light vector maps (OpenStreetMap, CARTO, OpenFreeMap) with great-circle routes, adaptive frosted glass controls, and a pull-down Flight Banner gesture to jump straight to the Map.
 • Offline Boarding Pass, Multi-Leg PDF & Trip Import: Scan multi-page e-ticket PDFs, photos, and multi-leg boarding pass barcodes (IATA BCBP) 100% on-device with Google ML Kit, use typo-tolerant offline search, import or export universal .CSV trip logs, share booking emails or calendar events opt-in, and share flights directly with zero servers via skypulse://import links.
 • Live Updates & 4-Size Home Screen Widget Suite: Persistent phase-aware live flight progress notifications (Android 16+ ProgressStyle with segments, milestones & chips) and four Jetpack Glance widget sizes (2×1 pill, 2×2 squircle, 4×2 medium, 4×3 banner) with Glass (Transparent) default plus Black / White / System themes.
-• Flight Passport: Completed-trip statistics, distance flown, countries visited, route history, and long-press zero-server flight sharing stored strictly on your device.
+• Flight Passport & Tablet Support: Upcoming-first logbook ordering with explicit LANDED / live-phase / UPCOMING badges, adaptive tablet landscape split-pane view with compact right-aligned navigation pill, and long-press zero-server flight sharing.
 • Optional AirLabs Integration: Optionally connect your own free AirLabs API key (encrypted with Android Keystore AES-256-GCM) for flight schedule search, terminal/gate info, and delay updates.
 
 PRIVACY & PERMISSIONS

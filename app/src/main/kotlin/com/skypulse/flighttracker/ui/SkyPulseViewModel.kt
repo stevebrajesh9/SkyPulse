@@ -83,6 +83,7 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
 
     private val _selectedFlightId = MutableStateFlow<String?>(null)
     val selectedFlightId: StateFlow<String?> = _selectedFlightId.asStateFlow()
+    private val autoFocusedImminentIds = Collections.synchronizedSet(mutableSetOf<String>())
 
     private val _statusBanner = MutableStateFlow<StatusBanner?>(null)
     val statusBanner: StateFlow<StatusBanner?> = _statusBanner.asStateFlow()
@@ -197,13 +198,16 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
         flights,
         _selectedFlightId
     ) { list, selectedId ->
+        val nowMs = System.currentTimeMillis()
         list.firstOrNull { it.id == selectedId }
-            ?: list.firstOrNull { !it.isPast }
-            ?: list.firstOrNull()
+            ?: FlightClock.pickDefaultUpcomingFlight(list, nowMs)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val passportStats: StateFlow<PassportStats> = flights.map { list ->
-        val (completed, upcoming) = list.partition { it.isPast }
+        val nowMs = System.currentTimeMillis()
+        val (completed, upcoming) = list.partition {
+            it.isPast || FlightClock.isLandedBeforeNow(it, nowMs)
+        }
         FlightRepository.computePassportStats(completed, upcomingCount = upcoming.size)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PassportStats.EMPTY)
 
@@ -213,6 +217,20 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
                 if (msg != null) {
                     postBanner(msg)
                     repository.consumeNotice()
+                }
+            }
+        }
+        // Automatically switch back once when a flight enters its pre-departure / live window (T-3h or active)
+        viewModelScope.launch {
+            flights.collect { list ->
+                val nowMs = System.currentTimeMillis()
+                val validIds = list.mapTo(mutableSetOf()) { it.id }
+                autoFocusedImminentIds.retainAll(validIds)
+                val imminent = list
+                    .filter { FlightClock.isImminentOrActive(it, nowMs) }
+                    .minByOrNull { FlightClock.effectiveDeparture(it) }
+                if (imminent != null && autoFocusedImminentIds.add(imminent.id)) {
+                    _selectedFlightId.value = imminent.id
                 }
             }
         }

@@ -410,3 +410,93 @@ fun AirLabsClipboardBannerPreview() {
         }
     }
 }
+
+@Preview(name = "Flights Tablet Landscape Dark (1280x800)", widthDp = 1280, heightDp = 800, showBackground = true)
+@Composable
+fun FlightsTabletLandscapeDarkPreview() {
+    val flights = rememberPreviewFlights()
+    SkyPulseTheme(themeMode = ThemeMode.DARK) {
+        Box(Modifier.fillMaxSize()) {
+            SkyPulseMapView(
+                flights = flights,
+                focusedFlight = flights.firstOrNull(),
+                showAllRoutes = false,
+                interactive = false,
+                endPadding = 532.dp
+            )
+            FlightsScreen(
+                flights = flights,
+                selectedFlight = flights.firstOrNull(),
+                activeLiveFlight = flights.firstOrNull(),
+                isSyncingRadar = false,
+                airportWeather = samplePreviewWeather(),
+                onSelectFlight = {},
+                onExpandMap = {},
+                onOpenSettings = {},
+                onSyncRadar = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Flights Tablet Landscape Light (1280x800)", widthDp = 1280, heightDp = 800, showBackground = true)
+@Composable
+fun FlightsTabletLandscapeLightPreview() {
+    val flights = rememberPreviewFlights()
+    SkyPulseTheme(themeMode = ThemeMode.LIGHT) {
+        Box(Modifier.fillMaxSize()) {
+            SkyPulseMapView(
+                flights = flights,
+                focusedFlight = flights.firstOrNull(),
+                showAllRoutes = false,
+                interactive = false,
+                endPadding = 532.dp
+            )
+            FlightsScreen(
+                flights = flights,
+                selectedFlight = flights.firstOrNull(),
+                activeLiveFlight = flights.firstOrNull(),
+                isSyncingRadar = false,
+                airportWeather = samplePreviewWeather(),
+                onSelectFlight = {},
+                onExpandMap = {},
+                onOpenSettings = {},
+                onSyncRadar = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Passport Tablet Landscape Dark (1280x800)", widthDp = 1280, heightDp = 800, showBackground = true)
+@Composable
+fun PassportTabletLandscapePreview() {
+    val flights = rememberPreviewFlights()
+    val (completed, upcoming) = flights.partition { it.isPast }
+    val stats = FlightRepository.computePassportStats(completed, upcomingCount = upcoming.size)
+    SkyPulseTheme(themeMode = ThemeMode.DARK) {
+        PassportScreen(
+            flights = flights,
+            stats = stats,
+            useMetricUnits = true,
+            onSelectFlight = {},
+            onDeleteFlight = {}
+        )
+    }
+}
+
+@Preview(name = "Passport Tablet Portrait Light (800x1280)", widthDp = 800, heightDp = 1280, showBackground = true)
+@Composable
+fun PassportTabletPortraitLightPreview() {
+    val flights = rememberPreviewFlights()
+    val (completed, upcoming) = flights.partition { it.isPast }
+    val stats = FlightRepository.computePassportStats(completed, upcomingCount = upcoming.size)
+    SkyPulseTheme(themeMode = ThemeMode.LIGHT) {
+        PassportScreen(
+            flights = flights,
+            stats = stats,
+            useMetricUnits = true,
+            onSelectFlight = {},
+            onDeleteFlight = {}
+        )
+    }
+}

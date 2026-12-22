@@ -115,6 +115,7 @@ import com.skypulse.flighttracker.config.AppConfig
 import com.skypulse.flighttracker.live.LiveFlightNotificationManager
 import com.skypulse.flighttracker.model.AirportWeather
 import com.skypulse.flighttracker.model.Flight
+import com.skypulse.flighttracker.model.FlightClock
 import com.skypulse.flighttracker.model.FlightStatus
 import com.skypulse.flighttracker.model.formatTerminalShort
 import com.skypulse.flighttracker.ui.components.AdaptiveFrostedCard
@@ -127,6 +128,7 @@ import com.skypulse.flighttracker.ui.theme.SkyPulseMotionSpec
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
 import com.skypulse.flighttracker.ui.theme.pullToMapOffset
+import com.skypulse.flighttracker.ui.theme.rememberSkyPulseLayoutMetrics
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -159,6 +161,11 @@ fun FlightsScreen(
     val colors = SkyPulseTheme.colors
     val reducedMotion = LocalReducedMotion.current
     val cornerRadii = LocalDisplayCornerRadii.current
+    val layout = rememberSkyPulseLayoutMetrics()
+    val nowMs = remember(flights) { System.currentTimeMillis() }
+    val orderedFlights = remember(flights, nowMs) {
+        FlightClock.sortForPassport(flights, nowMs)
+    }
     val deviceLabel = Build.MODEL.ifBlank { "ANDROID" }.uppercase(Locale.ROOT)
     val isSamsung = remember { LiveFlightNotificationManager.isSamsungDevice() }
     val supportsPromoted = remember { LiveFlightNotificationManager.supportsPromotedLiveUpdates() }
@@ -167,6 +174,29 @@ fun FlightsScreen(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val latestOnExpandMap by rememberUpdatedState(onExpandMap)
+
+    if (layout.isTabletLandscape) {
+        TabletLandscapeFlightsScreen(
+            orderedFlights = orderedFlights,
+            selectedFlight = selectedFlight,
+            activeLiveFlight = activeLiveFlight,
+            isSyncingRadar = isSyncingRadar,
+            hasAvailableUpdate = hasAvailableUpdate,
+            hasApiKey = hasApiKey,
+            useMetricUnits = useMetricUnits,
+            airportWeather = airportWeather,
+            hazeState = hazeState,
+            rightPaneWidth = layout.flightsRightPaneWidth,
+            deviceLabel = deviceLabel,
+            isSamsung = isSamsung,
+            supportsPromoted = supportsPromoted,
+            onSelectFlight = onSelectFlight,
+            onExpandMap = onExpandMap,
+            onOpenSettings = onOpenSettings,
+            onSyncRadar = onSyncRadar
+        )
+        return
+    }
 
     // Deliberate high-effort pull-down gesture to open full Map tab (only at scroll top).
     val pullThresholdDp = AppConfig.PULL_TO_MAP_THRESHOLD_DP
@@ -431,10 +461,10 @@ fun FlightsScreen(
 
             Spacer(Modifier.height(16.dp))
 
-            // Horizontal Trip Switcher Carousel
-            if (flights.isNotEmpty()) {
+            // Horizontal Trip Switcher Carousel (upcoming flight first)
+            if (orderedFlights.isNotEmpty()) {
                 Text(
-                    text = "MY FLIGHTS (${flights.size})",
+                    text = "MY FLIGHTS (${orderedFlights.size})",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.1.sp,
@@ -446,98 +476,16 @@ fun FlightsScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(flights, key = { it.id }) { item ->
-                        val isSelected = item.id == selectedFlight?.id
-                        val isLive = item.id == activeLiveFlight?.id
-                        val cardScale by animateFloatAsState(
-                            targetValue = if (isSelected) 1.02f else 0.985f,
-                            animationSpec = SkyPulseMotion.snappySpring(),
-                            label = "trip_card_scale"
-                        )
-                        val borderColor by animateColorAsState(
-                            targetValue = when {
-                                isLive -> colors.emerald
-                                isSelected -> colors.textPrimary.copy(alpha = 0.72f)
-                                else -> colors.cardBorder
-                            },
-                            animationSpec = SkyPulseMotion.effectSpring(),
-                            label = "trip_card_border"
-                        )
-                        val cardBg by animateColorAsState(
-                            targetValue = if (isSelected) colors.cardElevated else colors.cardSurface,
-                            animationSpec = SkyPulseMotion.effectSpring(),
-                            label = "trip_card_bg"
-                        )
-                        val cardInteraction = remember { MutableInteractionSource() }
-
-                        Surface(
-                            color = cardBg,
-                            shape = RoundedCornerShape(cornerRadii.compactCardCornerRadius),
-                            border = BorderStroke(if (isSelected) 1.4.dp else 1.dp, borderColor),
+                    items(orderedFlights, key = { it.id }) { item ->
+                        TripSwitcherMiniCard(
+                            item = item,
+                            isSelected = item.id == selectedFlight?.id,
+                            isLive = item.id == activeLiveFlight?.id,
+                            onClick = { onSelectFlight(item.id) },
                             modifier = Modifier
                                 .animateItem(placementSpec = SkyPulseMotion.spatialSpring())
                                 .width(168.dp)
-                                .graphicsLayer {
-                                    scaleX = cardScale
-                                    scaleY = cardScale
-                                }
-                                .bouncyPress(cardInteraction, pressedScale = 0.95f)
-                                .clickable(interactionSource = cardInteraction, indication = null) {
-                                    onSelectFlight(item.id)
-                                }
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = item.flightNumber,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = colors.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (isLive || item.status == FlightStatus.IN_FLIGHT) {
-                                        InFlightRadarPingIndicator(
-                                            color = colors.emerald,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                    } else {
-                                        Text(
-                                            text = if (item.isPast) "PAST" else item.status.label.take(9),
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = when {
-                                                item.status == FlightStatus.CANCELLED -> colors.rose
-                                                item.isPast -> colors.textMuted
-                                                else -> colors.emerald
-                                            },
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = "${item.origin.iata} → ${item.destination.iata}",
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = colors.textPrimary,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = "${item.flightDate} • ${item.departureTime}",
-                                    fontSize = 11.sp,
-                                    color = colors.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                        )
                     }
                 }
             }
@@ -644,6 +592,340 @@ fun FlightsScreen(
                         )
                     )
             )
+        }
+    }
+}
+
+@Composable
+private fun TripSwitcherMiniCard(
+    item: Flight,
+    isSelected: Boolean,
+    isLive: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = SkyPulseTheme.colors
+    val cornerRadii = LocalDisplayCornerRadii.current
+    val cardScale by animateFloatAsState(
+        targetValue = if (isSelected) 1.02f else 0.985f,
+        animationSpec = SkyPulseMotion.snappySpring(),
+        label = "trip_card_scale"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            isLive -> colors.emerald
+            isSelected -> colors.textPrimary.copy(alpha = 0.72f)
+            else -> colors.cardBorder
+        },
+        animationSpec = SkyPulseMotion.effectSpring(),
+        label = "trip_card_border"
+    )
+    val cardBg by animateColorAsState(
+        targetValue = if (isSelected) colors.cardElevated else colors.cardSurface,
+        animationSpec = SkyPulseMotion.effectSpring(),
+        label = "trip_card_bg"
+    )
+    val cardInteraction = remember { MutableInteractionSource() }
+
+    Surface(
+        color = cardBg,
+        shape = RoundedCornerShape(cornerRadii.compactCardCornerRadius),
+        border = BorderStroke(if (isSelected) 1.4.dp else 1.dp, borderColor),
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            }
+            .bouncyPress(cardInteraction, pressedScale = 0.95f)
+            .clickable(interactionSource = cardInteraction, indication = null, onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = item.flightNumber,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (isLive || item.status == FlightStatus.IN_FLIGHT) {
+                    InFlightRadarPingIndicator(
+                        color = colors.emerald,
+                        modifier = Modifier.size(13.dp)
+                    )
+                } else {
+                    Text(
+                        text = if (item.isPast) "LANDED" else item.status.label.take(9),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = when {
+                            item.status == FlightStatus.CANCELLED -> colors.rose
+                            item.isPast -> colors.emerald
+                            else -> colors.cyan
+                        },
+                        maxLines = 1
+                    )
+                }
+            }
+            Text(
+                text = "${item.origin.iata} → ${item.destination.iata}",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = colors.textPrimary,
+                maxLines = 1
+            )
+            Text(
+                text = "${item.flightDate} • ${item.departureTime}",
+                fontSize = 11.sp,
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/**
+ * Split-pane side-by-side Flights layout for tablet landscape:
+ *  - Left pane leaves the live MapLibre route map completely open (tap to expand).
+ *  - Right pane holds the Settings gear, compact boarding card, and a 2-column grid of flights.
+ */
+@Composable
+private fun TabletLandscapeFlightsScreen(
+    orderedFlights: List<Flight>,
+    selectedFlight: Flight?,
+    activeLiveFlight: Flight?,
+    isSyncingRadar: Boolean,
+    hasAvailableUpdate: Boolean,
+    hasApiKey: Boolean,
+    useMetricUnits: Boolean,
+    airportWeather: Map<String, AirportWeather>,
+    hazeState: HazeState?,
+    rightPaneWidth: androidx.compose.ui.unit.Dp,
+    deviceLabel: String,
+    isSamsung: Boolean,
+    supportsPromoted: Boolean,
+    onSelectFlight: (String) -> Unit,
+    onExpandMap: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onSyncRadar: () -> Unit
+) {
+    val colors = SkyPulseTheme.colors
+    val reducedMotion = LocalReducedMotion.current
+    val cornerRadii = LocalDisplayCornerRadii.current
+    val scrollState = rememberScrollState()
+
+    Row(modifier = Modifier.fillMaxSize()) {
+        // Left: open live MapLibre window with floating SkyPulse wordmark
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onExpandMap
+                )
+        ) {
+            TopStatusBarFade(modifier = Modifier.align(Alignment.TopCenter))
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 12.dp)
+            ) {
+                Text(
+                    text = "SkyPulse",
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary,
+                    letterSpacing = (-0.5).sp
+                )
+                Text(
+                    text = if (activeLiveFlight != null) {
+                        val liveSurface = if (isSamsung && supportsPromoted) "LIVE IN NOW BAR" else "LIVE TRACKING"
+                        "$liveSurface • ${activeLiveFlight.flightNumber}"
+                    } else {
+                        "$deviceLabel • LIVE"
+                    },
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.sp,
+                    color = if (activeLiveFlight != null) colors.emerald else colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            // Subtle bottom-left "Tap map to explore" frosted hint
+            Surface(
+                color = colors.cardSurface.copy(alpha = 0.82f),
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(1.dp, colors.cardBorder),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .navigationBarsPadding()
+                    .padding(start = 24.dp, bottom = 24.dp + cornerRadii.bottomBarExtraBottomPadding)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Map,
+                        contentDescription = null,
+                        tint = colors.cyan,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "Tap map for full view",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary
+                    )
+                }
+            }
+        }
+
+        // Right: sleek scrollable boarding card + 2-column side-by-side flights grid
+        Box(
+            modifier = Modifier
+                .width(rightPaneWidth)
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        0.0f to Color.Transparent,
+                        0.08f to colors.canvas.copy(alpha = 0.88f),
+                        0.18f to colors.canvas,
+                        1.0f to colors.canvas
+                    )
+                )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(
+                        start = 22.dp,
+                        end = 20.dp + cornerRadii.bottomBarExtraHorizontalPadding,
+                        top = 10.dp,
+                        bottom = 112.dp + cornerRadii.bottomBarExtraBottomPadding
+                    ),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // Header row with section label + Settings gear
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "ACTIVE FLIGHT",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.1.sp,
+                        color = colors.textSecondary
+                    )
+                    Box {
+                        LiquidGlassCircleButton(
+                            icon = Icons.Rounded.Settings,
+                            contentDescription = "Settings",
+                            onClick = onOpenSettings,
+                            size = 42.dp,
+                            iconSize = 20.dp,
+                            hazeState = hazeState
+                        )
+                        if (hasAvailableUpdate) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 2.dp, end = 2.dp)
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.emerald)
+                            )
+                        }
+                    }
+                }
+
+                // Boarding card
+                AnimatedContent(
+                    targetState = selectedFlight?.id,
+                    transitionSpec = {
+                        if (reducedMotion) {
+                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                        } else {
+                            (slideInVertically(SkyPulseMotion.utilitySpring()) { it / 18 } +
+                                scaleIn(initialScale = 0.975f, animationSpec = SkyPulseMotion.utilitySpring()) +
+                                fadeIn(SkyPulseMotion.utilityFadeTween())) togetherWith
+                                (slideOutVertically(SkyPulseMotion.utilitySpring()) { -it / 22 } +
+                                    scaleOut(targetScale = 0.98f, animationSpec = SkyPulseMotion.utilitySpring()) +
+                                    fadeOut(SkyPulseMotion.tabExitTween()))
+                        }
+                    },
+                    label = "tablet_selected_flight_transition"
+                ) { targetId ->
+                    val displayed = orderedFlights.firstOrNull { it.id == targetId } ?: selectedFlight
+                    if (displayed != null) {
+                        val isThisLive = activeLiveFlight?.id == displayed.id
+                        ActiveFlightBoardingCard(
+                            flight = displayed,
+                            isLiveActive = isThisLive,
+                            isSyncingRadar = isSyncingRadar,
+                            useMetricUnits = useMetricUnits,
+                            originWeather = airportWeather[displayed.origin.iata.uppercase(Locale.ROOT)],
+                            destinationWeather = airportWeather[displayed.destination.iata.uppercase(Locale.ROOT)],
+                            isCompact = true,
+                            onSyncRadar = onSyncRadar
+                        )
+                    } else {
+                        EmptyFlightsGuidanceBanner(
+                            hasApiKey = hasApiKey,
+                            isCompact = true
+                        )
+                    }
+                }
+
+                // Side-by-side 2-column grid of smaller flight cards
+                if (orderedFlights.isNotEmpty()) {
+                    Text(
+                        text = "MY FLIGHTS (${orderedFlights.size})",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.1.sp,
+                        color = colors.textSecondary
+                    )
+                    orderedFlights.chunked(2).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            rowItems.forEach { item ->
+                                TripSwitcherMiniCard(
+                                    item = item,
+                                    isSelected = item.id == selectedFlight?.id,
+                                    isLive = item.id == activeLiveFlight?.id,
+                                    onClick = { onSelectFlight(item.id) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (rowItems.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

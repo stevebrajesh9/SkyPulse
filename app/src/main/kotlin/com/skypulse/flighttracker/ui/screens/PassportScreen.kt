@@ -47,14 +47,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.skypulse.flighttracker.data.AirportDirectory
 import com.skypulse.flighttracker.model.Flight
+import com.skypulse.flighttracker.model.FlightClock
 import com.skypulse.flighttracker.model.PassportStats
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
+import com.skypulse.flighttracker.ui.theme.rememberSkyPulseLayoutMetrics
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
@@ -68,8 +71,14 @@ fun PassportScreen(
     onShareFlight: (Flight) -> Unit = {}
 ) {
     val colors = SkyPulseTheme.colors
+    val layout = rememberSkyPulseLayoutMetrics()
     val haptic = LocalHapticFeedback.current
     var pendingDelete by remember { mutableStateOf<Flight?>(null) }
+
+    val nowMs = remember(flights) { System.currentTimeMillis() }
+    val orderedFlights = remember(flights, nowMs) {
+        FlightClock.sortForPassport(flights, nowMs)
+    }
 
     val animatedDistanceKm by animateFloatAsState(
         targetValue = stats.totalDistanceKm.toFloat(),
@@ -88,11 +97,15 @@ fun PassportScreen(
     )
 
     val listState = rememberLazyListState()
-    val visitedAirports = remember(flights) {
-        flights
-            .filter { it.isPast }
+    val visitedAirports = remember(orderedFlights, nowMs) {
+        orderedFlights
+            .filter { FlightClock.isLandedBeforeNow(it, nowMs) || it.isPast }
             .flatMap { listOf(it.origin.iata, it.destination.iata) }
             .distinct()
+    }
+    val nextUpcomingFlight = remember(orderedFlights, nowMs) {
+        FlightClock.pickDefaultUpcomingFlight(orderedFlights, nowMs)
+            ?.takeIf { !FlightClock.isLandedBeforeNow(it, nowMs) && !it.cancelled }
     }
 
     Box(
@@ -100,284 +113,183 @@ fun PassportScreen(
             .fillMaxSize()
             .background(colors.canvas)
     ) {
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 14.dp,
-            bottom = 112.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            Text(
-                text = "Flight Passport",
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.textPrimary
-            )
-            Text(
-                text = if (stats.upcomingFlights > 0) {
-                    "Completed flights lifetime logbook • ${stats.upcomingFlights} upcoming not yet counted"
-                } else {
-                    "Your personal aviation logbook & lifetime telemetry"
-                },
-                fontSize = 13.sp,
-                color = colors.textSecondary
-            )
-        }
-
-        // Hero Passport Booklet Card (completed flights only)
-        item {
-            Surface(
-                color = Color.Transparent,
-                shape = RoundedCornerShape(26.dp),
-                border = BorderStroke(1.dp, colors.cardBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(brush = Brush.linearGradient(colors = colors.passportGradient))
-                        .padding(20.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Public,
-                                    contentDescription = null,
-                                    tint = colors.emerald,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = "SKYPULSE PASSPORT",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 1.6.sp,
-                                    color = colors.emerald
-                                )
-                            }
-                            Text(
-                                text = String.format(Locale.US, "%.2fx EARTH", animatedOrbits),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.cyan
-                            )
-                        }
-
-                        val distValue = if (useMetricUnits) {
-                            String.format(Locale.US, "%,.0f km", animatedDistanceKm)
-                        } else {
-                            String.format(Locale.US, "%,.0f mi", animatedDistanceKm * 0.621371f)
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            BigStat("DISTANCE", distValue, colors.emerald)
-                            BigStat(
-                                "TIME IN AIR",
-                                String.format(Locale.US, "%.1f hrs", animatedHours),
-                                colors.cyan
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            MiniStat("FLOWN", "${stats.totalFlights}")
-                            MiniStat("AIRPORTS", "${stats.uniqueAirports}")
-                            MiniStat("AIRLINES", "${stats.uniqueAirlines}")
-                            MiniStat("COUNTRIES", "${stats.uniqueCountries}")
-                        }
-
-                        Surface(
-                            color = if (colors.isDark) colors.canvas.copy(alpha = 0.45f) else colors.cardElevated,
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("LONGEST ROUTE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.textMuted)
-                                Text(stats.longestRouteLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.violet)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Airport Stamps (visited airports from completed flights)
-        if (visitedAirports.isNotEmpty()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(
+                start = if (layout.isTabletLandscape) 24.dp else 16.dp,
+                end = if (layout.isTabletLandscape) 24.dp else 16.dp,
+                top = 14.dp,
+                bottom = 112.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
             item {
                 Text(
-                    text = "AIRPORT STAMPS",
-                    fontSize = 11.sp,
+                    text = "Flight Passport",
+                    fontSize = 26.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.1.sp,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = if (stats.upcomingFlights > 0) {
+                        "Completed flights lifetime logbook • ${stats.upcomingFlights} upcoming not yet counted"
+                    } else {
+                        "Your personal aviation logbook & lifetime telemetry"
+                    },
+                    fontSize = 13.sp,
                     color = colors.textSecondary
                 )
-                Spacer(Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    visitedAirports.forEach { code ->
-                        Surface(
-                            color = colors.cardElevated,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, colors.emerald.copy(alpha = 0.35f))
+            }
+
+            if (layout.isTabletLandscape) {
+                // Tablet Landscape: Hero Passport card + Stamps / Next Upcoming card side by side
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        PassportHeroCard(
+                            stats = stats,
+                            animatedDistanceKm = animatedDistanceKm,
+                            animatedHours = animatedHours,
+                            animatedOrbits = animatedOrbits,
+                            useMetricUnits = useMetricUnits,
+                            modifier = Modifier.weight(1.35f)
+                        )
+                        PassportSideSummaryCard(
+                            visitedAirports = visitedAirports,
+                            nextUpcomingFlight = nextUpcomingFlight,
+                            onSelectFlight = onSelectFlight,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            } else {
+                // Portrait (Phone & Tablet Portrait): unchanged stacked Android look
+                item {
+                    PassportHeroCard(
+                        stats = stats,
+                        animatedDistanceKm = animatedDistanceKm,
+                        animatedHours = animatedHours,
+                        animatedOrbits = animatedOrbits,
+                        useMetricUnits = useMetricUnits,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (visitedAirports.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "AIRPORT STAMPS",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.1.sp,
+                            color = colors.textSecondary
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = code,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = colors.emerald,
-                                letterSpacing = 1.sp,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
+                            visitedAirports.forEach { code ->
+                                AirportStampChip(code = code)
+                            }
                         }
                     }
                 }
             }
-        }
 
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "FLIGHT LOGBOOK (${flights.size})",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.1.sp,
-                    color = colors.textSecondary
-                )
-                if (flights.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = "HOLD TO SHARE",
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.8.sp,
-                        color = colors.textMuted
+                        text = "FLIGHT LOGBOOK (${orderedFlights.size})",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.1.sp,
+                        color = colors.textSecondary
                     )
+                    if (orderedFlights.isNotEmpty()) {
+                        Text(
+                            text = "HOLD TO SHARE",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp,
+                            color = colors.textMuted
+                        )
+                    }
                 }
             }
-        }
 
-        items(flights, key = { it.id }) { flight ->
-            val km = AirportDirectory.distanceKm(flight.origin, flight.destination)
-            val distText = if (useMetricUnits) "${km.toInt()} km" else "${(km * 0.621371).toInt()} mi"
-            val rowInteraction = remember { MutableInteractionSource() }
-
-            Surface(
-                color = colors.cardSurface,
-                shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.dp, colors.cardBorder),
-                modifier = Modifier
-                    .animateItem(
-                        fadeInSpec = SkyPulseMotion.effectSpring(),
-                        fadeOutSpec = SkyPulseMotion.effectSpring(),
-                        placementSpec = SkyPulseMotion.spatialSpring()
-                    )
-                    .fillMaxWidth()
-                    .bouncyPress(rowInteraction, pressedScale = 0.98f)
-                    .combinedClickable(
-                        interactionSource = rowInteraction,
-                        indication = null,
-                        onClickLabel = "Open flight",
-                        onLongClickLabel = "Share flight",
+            if (layout.isTabletLandscape) {
+                val columns = layout.passportColumns
+                val rows = orderedFlights.chunked(columns)
+                items(
+                    items = rows,
+                    key = { row -> row.joinToString("|") { it.id } }
+                ) { rowFlights ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateItem(
+                                fadeInSpec = SkyPulseMotion.effectSpring(),
+                                fadeOutSpec = SkyPulseMotion.effectSpring(),
+                                placementSpec = SkyPulseMotion.spatialSpring()
+                            ),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        rowFlights.forEach { flight ->
+                            PassportFlightCard(
+                                flight = flight,
+                                nowMs = nowMs,
+                                useMetricUnits = useMetricUnits,
+                                compact = true,
+                                onClick = { onSelectFlight(flight.id) },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onShareFlight(flight)
+                                },
+                                onDeleteClick = { pendingDelete = flight },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        repeat(columns - rowFlights.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            } else {
+                items(orderedFlights, key = { it.id }) { flight ->
+                    PassportFlightCard(
+                        flight = flight,
+                        nowMs = nowMs,
+                        useMetricUnits = useMetricUnits,
+                        compact = false,
                         onClick = { onSelectFlight(flight.id) },
                         onLongClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onShareFlight(flight)
-                        }
-                    )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "${flight.origin.iata} → ${flight.destination.iata}",
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.textPrimary
+                        },
+                        onDeleteClick = { pendingDelete = flight },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateItem(
+                                fadeInSpec = SkyPulseMotion.effectSpring(),
+                                fadeOutSpec = SkyPulseMotion.effectSpring(),
+                                placementSpec = SkyPulseMotion.spatialSpring()
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Surface(
-                                color = if (flight.isPast) colors.emeraldDim else colors.cardElevated,
-                                shape = RoundedCornerShape(6.dp)
-                            ) {
-                                Text(
-                                    text = flight.flightNumber,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (flight.isPast) colors.emerald else colors.cyan,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                )
-                            }
-                            if (!flight.isPast) {
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "UPCOMING",
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.cyan
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = "${flight.airlineName} • ${flight.flightDate} • $distText",
-                            fontSize = 12.sp,
-                            color = colors.textSecondary
-                        )
-                        val detail = buildString {
-                            if (flight.aircraftType.isNotBlank()) append("${flight.aircraftType} • ")
-                            append(flight.sourceNote)
-                        }
-                        Text(
-                            text = detail,
-                            fontSize = 11.sp,
-                            color = colors.textMuted
-                        )
-                    }
-
-                    IconButton(onClick = { pendingDelete = flight }) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Delete ${flight.flightNumber}",
-                            tint = colors.textMuted
-                        )
-                    }
+                    )
                 }
             }
         }
-    }
 
         // Smooth top fade gradient under status bar so scrolled content dissolves softly
         val topFadeAlpha by animateFloatAsState(
@@ -430,6 +342,347 @@ fun PassportScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun PassportHeroCard(
+    stats: PassportStats,
+    animatedDistanceKm: Float,
+    animatedHours: Float,
+    animatedOrbits: Float,
+    useMetricUnits: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = SkyPulseTheme.colors
+    Surface(
+        color = Color.Transparent,
+        shape = RoundedCornerShape(26.dp),
+        border = BorderStroke(1.dp, colors.cardBorder),
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(brush = Brush.linearGradient(colors = colors.passportGradient))
+                .padding(20.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Public,
+                            contentDescription = null,
+                            tint = colors.emerald,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "SKYPULSE PASSPORT",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.6.sp,
+                            color = colors.emerald
+                        )
+                    }
+                    Text(
+                        text = String.format(Locale.US, "%.2fx EARTH", animatedOrbits),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.cyan
+                    )
+                }
+
+                val distValue = if (useMetricUnits) {
+                    String.format(Locale.US, "%,.0f km", animatedDistanceKm)
+                } else {
+                    String.format(Locale.US, "%,.0f mi", animatedDistanceKm * 0.621371f)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    BigStat("DISTANCE", distValue, colors.emerald)
+                    BigStat(
+                        "TIME IN AIR",
+                        String.format(Locale.US, "%.1f hrs", animatedHours),
+                        colors.cyan
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    MiniStat("FLOWN", "${stats.totalFlights}")
+                    MiniStat("AIRPORTS", "${stats.uniqueAirports}")
+                    MiniStat("AIRLINES", "${stats.uniqueAirlines}")
+                    MiniStat("COUNTRIES", "${stats.uniqueCountries}")
+                }
+
+                Surface(
+                    color = if (colors.isDark) colors.canvas.copy(alpha = 0.45f) else colors.cardElevated,
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("LONGEST ROUTE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.textMuted)
+                        Text(stats.longestRouteLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.violet)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PassportSideSummaryCard(
+    visitedAirports: List<String>,
+    nextUpcomingFlight: Flight?,
+    onSelectFlight: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = SkyPulseTheme.colors
+    Surface(
+        color = colors.cardSurface,
+        shape = RoundedCornerShape(26.dp),
+        border = BorderStroke(1.dp, colors.cardBorder),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (nextUpcomingFlight != null) {
+                val interaction = remember { MutableInteractionSource() }
+                Text(
+                    text = "NEXT UPCOMING FLIGHT",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.1.sp,
+                    color = colors.cyan
+                )
+                Surface(
+                    onClick = { onSelectFlight(nextUpcomingFlight.id) },
+                    interactionSource = interaction,
+                    color = colors.cardElevated,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, colors.cyan.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bouncyPress(interaction, pressedScale = 0.98f)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${nextUpcomingFlight.origin.iata} → ${nextUpcomingFlight.destination.iata}",
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = nextUpcomingFlight.flightNumber,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.cyan
+                            )
+                        }
+                        Text(
+                            text = "${nextUpcomingFlight.flightDate} • Dep ${nextUpcomingFlight.departureTime}",
+                            fontSize = 12.sp,
+                            color = colors.textSecondary
+                        )
+                        Text(
+                            text = nextUpcomingFlight.formattedTimeRemaining,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.emerald
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = "AIRPORT STAMPS (${visitedAirports.size})",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.1.sp,
+                color = colors.textSecondary
+            )
+            if (visitedAirports.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    visitedAirports.forEach { code ->
+                        AirportStampChip(code = code)
+                    }
+                }
+            } else {
+                Text(
+                    text = "Stamps unlock automatically once your flights land.",
+                    fontSize = 12.sp,
+                    color = colors.textMuted
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AirportStampChip(code: String) {
+    val colors = SkyPulseTheme.colors
+    Surface(
+        color = colors.cardElevated,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, colors.emerald.copy(alpha = 0.35f))
+    ) {
+        Text(
+            text = code,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = colors.emerald,
+            letterSpacing = 1.sp,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PassportFlightCard(
+    flight: Flight,
+    nowMs: Long,
+    useMetricUnits: Boolean,
+    compact: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onDeleteClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = SkyPulseTheme.colors
+    val km = AirportDirectory.distanceKm(flight.origin, flight.destination)
+    val distText = if (useMetricUnits) "${km.toInt()} km" else "${(km * 0.621371).toInt()} mi"
+    val tag = FlightClock.passportTagFor(flight, nowMs)
+    val rowInteraction = remember { MutableInteractionSource() }
+
+    val (tagBg, tagFg) = when (tag.kind) {
+        FlightClock.PassportTagKind.LANDED -> colors.emeraldDim to colors.emerald
+        FlightClock.PassportTagKind.LIVE -> colors.amberDim to colors.amber
+        FlightClock.PassportTagKind.CANCELLED -> colors.rose.copy(alpha = 0.16f) to colors.rose
+        FlightClock.PassportTagKind.UPCOMING -> colors.cyanDim to colors.cyan
+    }
+
+    Surface(
+        color = colors.cardSurface,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, colors.cardBorder),
+        modifier = modifier
+            .bouncyPress(rowInteraction, pressedScale = 0.98f)
+            .combinedClickable(
+                interactionSource = rowInteraction,
+                indication = null,
+                onClickLabel = "Open flight",
+                onLongClickLabel = "Share flight",
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = if (compact) 14.dp else 16.dp, vertical = if (compact) 12.dp else 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "${flight.origin.iata} → ${flight.destination.iata}",
+                        fontSize = if (compact) 16.sp else 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
+                        maxLines = 1
+                    )
+                    Surface(
+                        color = colors.cardElevated,
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = flight.flightNumber,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    Surface(
+                        color = tagBg,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(0.6.dp, tagFg.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            text = tag.label,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.4.sp,
+                            color = tagFg,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "${flight.airlineName} • ${flight.flightDate} • $distText",
+                    fontSize = 12.sp,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val detail = buildString {
+                    if (flight.aircraftType.isNotBlank()) append("${flight.aircraftType} • ")
+                    append(flight.sourceNote)
+                }
+                Text(
+                    text = detail,
+                    fontSize = 11.sp,
+                    color = colors.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            IconButton(onClick = onDeleteClick) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "Delete ${flight.flightNumber}",
+                    tint = colors.textMuted
+                )
+            }
+        }
     }
 }
 

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -48,6 +49,7 @@ import com.skypulse.flighttracker.ui.theme.LocalReducedBlur
 import com.skypulse.flighttracker.ui.theme.LocalReducedMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
+import com.skypulse.flighttracker.ui.theme.rememberSkyPulseLayoutMetrics
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -216,6 +218,7 @@ fun AppleSheetOverlay(
 
     val palette = SkyPulseTheme.colors
     val cornerRadii = LocalDisplayCornerRadii.current
+    val layout = rememberSkyPulseLayoutMetrics()
     val sheetShape = RoundedCornerShape(
         topStart = cornerRadii.sheetTopCornerRadius,
         topEnd = cornerRadii.sheetTopCornerRadius
@@ -246,7 +249,16 @@ fun AppleSheetOverlay(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .statusBarsPadding()
-                .fillMaxWidth()
+                .then(
+                    if (layout.isTabletLandscape) {
+                        Modifier
+                            .padding(horizontal = 24.dp)
+                            .widthIn(max = 680.dp)
+                            .fillMaxWidth()
+                    } else {
+                        Modifier.fillMaxWidth()
+                    }
+                )
                 .fillMaxHeight(heightFraction)
                 .onSizeChanged { size ->
                     val h = size.height.toFloat()

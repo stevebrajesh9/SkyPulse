@@ -203,8 +203,8 @@ android {
     // compileSdk/targetSdk stay at 36; Android 17 runs API-36 packages unchanged.
     minSdk = 34
     targetSdk = 36
-    versionCode = 23
-    versionName = "4.3.3"
+    versionCode = 24
+    versionName = "4.3.4"
     buildConfigField("String", "DEFAULT_AIRLABS_API_KEY", "\"\"")
     buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
 
@@ -299,7 +299,7 @@ androidComponents {
       .withFlavor("distribution" to "github")
       .withBuildType("release")
   ) { variant ->
-    val releaseVersion = android.defaultConfig.versionName ?: "4.3.3"
+    val releaseVersion = android.defaultConfig.versionName ?: "4.3.4"
     val taskName = "rename${variant.name.replaceFirstChar { it.uppercase() }}Apk"
     val renameTask = tasks.register<RenameReleaseApkTask>(taskName) {
       targetFileName.set("SkyPulse-v$releaseVersion-arm64-v8a.apk")
@@ -377,9 +377,13 @@ dependencies {
   // Real backdrop frosted glass blur (Apache-2.0, $0)
   implementation(libs.haze)
 
-  // Home screen flight widget ($0)
+  // Home screen flight widget ($0) & Play-safe scheduled Live Update wake backup
   implementation(libs.androidx.glance.appwidget)
   implementation(libs.androidx.glance.material3)
+  implementation(libs.androidx.work.runtime.ktx)
+
+  // Google Play In-App Updates API (play flavor only — zero extra permissions)
+  "playImplementation"(libs.play.app.update.ktx)
 
   // On-device Ticket OCR & Boarding Pass Barcode Scanning (IATA BCBP)
   implementation(libs.mlkit.text.recognition)

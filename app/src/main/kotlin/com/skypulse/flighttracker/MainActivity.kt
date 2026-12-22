@@ -116,7 +116,11 @@ import com.skypulse.flighttracker.config.AppConfig
 import com.skypulse.flighttracker.data.AirLabsOnboardingLogic
 import com.skypulse.flighttracker.data.AppUpdateState
 import com.skypulse.flighttracker.data.FlightShareCodec
+import com.skypulse.flighttracker.data.PlayStoreUpdateController
+import com.skypulse.flighttracker.data.PlayStoreUpdateControllerFactory
+import com.skypulse.flighttracker.data.PlayStoreUpdateState
 import com.skypulse.flighttracker.data.SharedFlightPayload
+import com.skypulse.flighttracker.live.FlightLiveScheduler
 import com.skypulse.flighttracker.live.LiveFlightNotificationManager
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.ui.ColdStartAnimationGuard
@@ -145,6 +149,7 @@ import com.skypulse.flighttracker.ui.theme.ProvideReducedMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.theme.bouncyPress
+import com.skypulse.flighttracker.ui.theme.rememberSkyPulseLayoutMetrics
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -167,6 +172,7 @@ enum class SkyPulseTab(val label: String, val icon: ImageVector) {
 class MainActivity : ComponentActivity() {
 
     private val vm: SkyPulseViewModel by viewModels()
+    private lateinit var playUpdateController: PlayStoreUpdateController
 
     private val pendingSharedSheetOpen = mutableStateOf(false)
     private val pendingOpenMapRequest = mutableStateOf(false)
@@ -175,6 +181,10 @@ class MainActivity : ComponentActivity() {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         val app = application as SkyPulseApplication
+        playUpdateController = PlayStoreUpdateControllerFactory.create(this)
+        if (playUpdateController.isSupported) {
+            playUpdateController.checkForUpdate(quiet = true)
+        }
         splashScreen.setKeepOnScreenCondition { !app.ready.value }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
@@ -196,6 +206,7 @@ class MainActivity : ComponentActivity() {
                         ProvideReducedBlur(reducedBlur = settings.reducedBlur) {
                             SkyPulseApp(
                                 vm = vm,
+                                playUpdateController = playUpdateController,
                                 openSharedSheetRequest = pendingSharedSheetOpen.value,
                                 onConsumeSharedSheetRequest = { pendingSharedSheetOpen.value = false },
                                 openMapRequest = pendingOpenMapRequest.value,
@@ -211,11 +222,30 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         vm.setAppInForeground(true)
+        // Play-safe catch-up: if the device deferred an inexact alarm inside T-3h, pin immediately on open.
+        val app = application as SkyPulseApplication
+        if (app.ready.value) {
+            FlightLiveScheduler.syncSchedule(
+                context = this,
+                flights = app.repository.flights.value,
+                enabled = app.repository.settings.value.autoSyncLiveNotification
+            )
+        }
+        if (::playUpdateController.isInitialized && playUpdateController.isSupported) {
+            playUpdateController.onResume()
+        }
     }
 
     override fun onStop() {
         vm.setAppInForeground(false)
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        if (::playUpdateController.isInitialized) {
+            playUpdateController.dispose()
+        }
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -286,6 +316,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun SkyPulseApp(
     vm: SkyPulseViewModel,
+    playUpdateController: PlayStoreUpdateController? = null,
     openSharedSheetRequest: Boolean = false,
     onConsumeSharedSheetRequest: () -> Unit = {},
     openMapRequest: Boolean = false,
@@ -293,6 +324,7 @@ fun SkyPulseApp(
 ) {
     val colors = SkyPulseTheme.colors
     val cornerRadii = LocalDisplayCornerRadii.current
+    val layout = rememberSkyPulseLayoutMetrics()
     val reducedMotion = LocalReducedMotion.current
     val context = LocalContext.current
     val mapHazeState = rememberHazeState()
@@ -307,6 +339,7 @@ fun SkyPulseApp(
     val passportStats by vm.passportStats.collectAsState()
     val statusBanner by vm.statusBanner.collectAsState()
     val updateState by vm.updateState.collectAsState()
+    val playUpdateState = playUpdateController?.state?.collectAsState()?.value ?: PlayStoreUpdateState.Idle
 
     val isScanningTicket by vm.isScanningTicket.collectAsState()
     val parsedTicket by vm.parsedTicket.collectAsState()
@@ -470,14 +503,27 @@ fun SkyPulseApp(
                 }
         ) {
             // Persistent vector MapLibre map (TextureView mode) tagged as Haze backdrop source.
+            val isTabLandFlights = layout.isTabletLandscape && currentTab == SkyPulseTab.FLIGHTS
+            val isTabLandMap = layout.isTabletLandscape && currentTab == SkyPulseTab.MAP
             SkyPulseMapView(
                 flights = flights,
                 focusedFlight = selectedFlight,
                 showAllRoutes = currentTab == SkyPulseTab.MAP && mapShowAllRoutes,
                 interactive = currentTab == SkyPulseTab.MAP,
                 isDarkTheme = colors.isDark,
-                topPadding = if (currentTab == SkyPulseTab.MAP) 104.dp else 88.dp,
-                bottomPadding = if (currentTab == SkyPulseTab.MAP) 176.dp else 490.dp,
+                topPadding = when {
+                    isTabLandFlights -> 96.dp
+                    isTabLandMap -> 108.dp
+                    currentTab == SkyPulseTab.MAP -> 104.dp
+                    else -> 88.dp
+                },
+                bottomPadding = when {
+                    isTabLandFlights -> 56.dp
+                    isTabLandMap -> 112.dp
+                    currentTab == SkyPulseTab.MAP -> 176.dp
+                    else -> 490.dp
+                },
+                endPadding = if (isTabLandFlights) layout.flightsRightPaneWidth + 32.dp else 52.dp,
                 cameraResetKey = mapCameraResetKey,
                 onMapTap = if (currentTab == SkyPulseTab.FLIGHTS) {
                     { currentTabName = SkyPulseTab.MAP.name }
@@ -501,10 +547,11 @@ fun SkyPulseApp(
                     selectedFlight = selectedFlight,
                     activeLiveFlight = activeLiveFlight,
                     isSyncingRadar = isSyncingRadar,
-                    hasAvailableUpdate = BuildConfig.ENABLE_IN_APP_UPDATER && (
+                    hasAvailableUpdate = (BuildConfig.ENABLE_IN_APP_UPDATER && (
                         updateState is AppUpdateState.Available ||
                             updateState is AppUpdateState.ReadyToInstall
-                        ),
+                        )) || (playUpdateState is PlayStoreUpdateState.Available ||
+                        playUpdateState is PlayStoreUpdateState.ReadyToRestart),
                     hasApiKey = settings.apiKey.isNotBlank(),
                     useMetricUnits = settings.useMetricUnits,
                     airportWeather = airportWeather,
@@ -566,26 +613,29 @@ fun SkyPulseApp(
             }
 
             // Clean Bottom Vertical Canvas Fade Gradient behind the Floating Liquid Glass Pills
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(148.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            0.42f to colors.canvas.copy(alpha = 0.72f),
-                            0.78f to colors.canvas.copy(alpha = 0.94f),
-                            1.0f to colors.canvas
+            if (!layout.isTabletLandscape) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(148.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                0.42f to colors.canvas.copy(alpha = 0.72f),
+                                0.78f to colors.canvas.copy(alpha = 0.94f),
+                                1.0f to colors.canvas
+                            )
                         )
-                    )
-            )
+                )
+            }
 
             // iOS 26 / 27 Slide-to-Select Liquid Glass Pill + Separate Circular Search Pill
-            // Respects extra clearance on high-radius displays so curved bezels never crowd pills
+            // Portrait: full-width capsule. Tablet landscape: compact pill anchored BottomEnd for thumb access.
             AppleLiquidGlassBottomBar(
                 currentTab = currentTab,
                 hazeState = mapHazeState,
+                compactRightAligned = layout.isTabletLandscape,
                 onSelectTab = { currentTabName = it.name },
                 onOpenSearch = {
                     vm.clearParsedTicket()
@@ -594,15 +644,15 @@ fun SkyPulseApp(
                     showSearchSheet = true
                 },
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
+                    .align(if (layout.isTabletLandscape) Alignment.BottomEnd else Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(
-                        start = 18.dp + cornerRadii.bottomBarExtraHorizontalPadding,
-                        end = 18.dp + cornerRadii.bottomBarExtraHorizontalPadding,
+                        start = if (layout.isTabletLandscape) 0.dp else 18.dp + cornerRadii.bottomBarExtraHorizontalPadding,
+                        end = (if (layout.isTabletLandscape) 20.dp else 18.dp) + cornerRadii.bottomBarExtraHorizontalPadding,
                         top = 12.dp,
                         bottom = 12.dp + cornerRadii.bottomBarExtraBottomPadding
                     )
-                    .fillMaxWidth()
+                    .then(if (layout.isTabletLandscape) Modifier else Modifier.fillMaxWidth())
             )
         }
 
@@ -683,6 +733,7 @@ fun SkyPulseApp(
                 activeLiveFlight = activeLiveFlight,
                 isSimulating = isSimulating,
                 updateState = updateState,
+                playUpdateState = playUpdateState,
                 updaterEnabled = BuildConfig.ENABLE_IN_APP_UPDATER,
                 onCheckForUpdates = {
                     if (BuildConfig.ENABLE_IN_APP_UPDATER) vm.checkForUpdates(quiet = false)
@@ -699,6 +750,12 @@ fun SkyPulseApp(
                         vm.updateManager.openUnknownSourcesSettings(context)
                     }
                 },
+                onCheckPlayUpdates = { playUpdateController?.checkForUpdate(quiet = false) },
+                onStartPlayUpdate = {
+                    val act = context as? ComponentActivity
+                    if (act != null) playUpdateController?.startFlexibleUpdate(act)
+                },
+                onCompletePlayUpdate = { playUpdateController?.completeUpdate() },
                 onUpdateSettings = vm::updateSettings,
                 onSetReducedBlur = vm::setReducedBlur,
                 onExportCsvToUri = vm::exportAllFlightsToUri,
@@ -822,7 +879,8 @@ private fun AppleLiquidGlassBottomBar(
     hazeState: HazeState,
     onSelectTab: (SkyPulseTab) -> Unit,
     onOpenSearch: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compactRightAligned: Boolean = false
 ) {
     val colors = SkyPulseTheme.colors
     val tabs = SkyPulseTab.entries
@@ -831,10 +889,12 @@ private fun AppleLiquidGlassBottomBar(
     val compactLabelStyle = remember {
         TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
     }
+    val pillHeight = if (compactRightAligned) 56.dp else 62.dp
+    val searchSize = if (compactRightAligned) 56.dp else 62.dp
 
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compactRightAligned) 10.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Left: 3-Tab Slide-to-Select Liquid Glass Pill (real Haze blur, zero shadow artifacts)
@@ -842,8 +902,8 @@ private fun AppleLiquidGlassBottomBar(
             shape = RoundedCornerShape(50),
             hazeState = hazeState,
             modifier = Modifier
-                .weight(1f)
-                .height(62.dp)
+                .then(if (compactRightAligned) Modifier.width(292.dp) else Modifier.weight(1f))
+                .height(pillHeight)
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -1029,8 +1089,8 @@ private fun AppleLiquidGlassBottomBar(
         LiquidGlassCircleButton(
             icon = Icons.Rounded.Search,
             contentDescription = "Search or add flight",
-            size = 62.dp,
-            iconSize = 25.dp,
+            size = searchSize,
+            iconSize = if (compactRightAligned) 22.dp else 25.dp,
             hazeState = hazeState,
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)

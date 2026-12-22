@@ -13,6 +13,8 @@ object AppConfig {
     const val APP_GITHUB_PROFILE_URL = "https://github.com/stevebrajesh9"
     const val APP_REPO_URL = "https://github.com/stevebrajesh9/SkyPulse"
     const val PRIVACY_POLICY_URL = "$APP_REPO_URL/blob/main/PRIVACY_POLICY.md"
+    const val PLAY_CLOSED_TEST_GROUP_URL = "https://groups.google.com/g/skypulse-closed-test"
+    const val PLAY_CLOSED_TEST_OPT_IN_URL = "https://play.google.com/apps/testing/com.skypulse.flighttracker"
     val USER_AGENT: String = "SkyPulse/${BuildConfig.VERSION_NAME} (Android)"
 
     const val RELEASE_SIGNING_SHA256 =

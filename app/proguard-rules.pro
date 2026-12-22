@@ -12,20 +12,20 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 # Explicit keeps for persisted & telemetry @Serializable models (v4.1.x + v4.2.0)
--keep class com.skypulse.flighttracker.model.Airport { *; }
--keep class com.skypulse.flighttracker.model.FlightStatus { *; }
--keep class com.skypulse.flighttracker.model.DataProviderMode { *; }
--keep class com.skypulse.flighttracker.model.ThemeMode { *; }
--keep class com.skypulse.flighttracker.model.LiveFix { *; }
--keep class com.skypulse.flighttracker.model.AircraftMetadata { *; }
--keep class com.skypulse.flighttracker.model.RouteMetadata { *; }
--keep class com.skypulse.flighttracker.model.AirportWeather { *; }
--keep class com.skypulse.flighttracker.model.Flight { *; }
--keep class com.skypulse.flighttracker.model.AppSettings { *; }
--keep class com.skypulse.flighttracker.data.UpdateManifest { *; }
--keep class com.skypulse.flighttracker.data.LegacyMigration$* { *; }
--keep class com.skypulse.flighttracker.data.SharedFlightPayload { *; }
--keep class com.skypulse.flighttracker.data.SharedFlightPayload$$serializer { *; }
+-keep class com.skypulse.flighttracker.core.model.flight.Airport { *; }
+-keep class com.skypulse.flighttracker.core.model.flight.FlightStatus { *; }
+-keep class com.skypulse.flighttracker.core.model.flight.DataProviderMode { *; }
+-keep class com.skypulse.flighttracker.core.model.flight.ThemeMode { *; }
+-keep class com.skypulse.flighttracker.core.model.flight.LiveFix { *; }
+-keep class com.skypulse.flighttracker.core.model.flight.AircraftMetadata { *; }
+-keep class com.skypulse.flighttracker.core.model.flight.RouteMetadata { *; }
+-keep class com.skypulse.flighttracker.core.model.flight.AirportWeather { *; }
+-keep class com.skypulse.flighttracker.core.model.flight.Flight { *; }
+-keep class com.skypulse.flighttracker.core.model.flight.AppSettings { *; }
+-keep class com.skypulse.flighttracker.core.updater.UpdateManifest { *; }
+-keep class com.skypulse.flighttracker.core.storage.flights.LegacyMigration$* { *; }
+-keep class com.skypulse.flighttracker.feature.importexport.share.SharedFlightPayload { *; }
+-keep class com.skypulse.flighttracker.feature.importexport.share.SharedFlightPayload$$serializer { *; }
 
 # ML Kit & Firebase component registrars (instantiated reflectively at startup)
 -keep class * implements com.google.firebase.components.ComponentRegistrar {
@@ -83,7 +83,7 @@
     public <init>();
 }
 -keep class androidx.datastore.** { *; }
--keep class com.skypulse.flighttracker.ui.widget.** { *; }
+-keep class com.skypulse.flighttracker.feature.widget.** { *; }
 
 # OkHttp / Okio optional platform classes
 -dontwarn okhttp3.internal.platform.**

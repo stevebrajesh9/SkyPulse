@@ -1,71 +1,71 @@
 package com.skypulse.flighttracker
 
-import com.skypulse.flighttracker.config.AppConfig
-import com.skypulse.flighttracker.data.AdsbDbMetadataProvider
-import com.skypulse.flighttracker.data.AdsbFiProvider
-import com.skypulse.flighttracker.data.AdsbLolProvider
-import com.skypulse.flighttracker.data.AdsbLolRoutesetProvider
-import com.skypulse.flighttracker.data.AirLabsOnboardingLogic
-import com.skypulse.flighttracker.data.AirLabsQuotaSnapshot
-import com.skypulse.flighttracker.data.AirlineDirectory
-import com.skypulse.flighttracker.data.AirportDirectory
-import com.skypulse.flighttracker.data.AppUpdateManager
-import com.skypulse.flighttracker.data.AviationWeatherProvider
-import com.skypulse.flighttracker.data.CalendarFlightScanner
-import com.skypulse.flighttracker.data.FlightArcGeometry
-import com.skypulse.flighttracker.data.FlightCsvExporter
-import com.skypulse.flighttracker.data.FlightCsvImporter
-import com.skypulse.flighttracker.data.FlightFactory
-import com.skypulse.flighttracker.data.FlightQueryParser
-import com.skypulse.flighttracker.data.FlightRepository
-import com.skypulse.flighttracker.data.FlightShareCodec
-import com.skypulse.flighttracker.data.FlightTelemetryService
-import com.skypulse.flighttracker.data.HexDbMetadataProvider
-import com.skypulse.flighttracker.data.HttpFetcher
-import com.skypulse.flighttracker.data.HttpResponseData
-import com.skypulse.flighttracker.data.InMemorySecretStore
-import com.skypulse.flighttracker.data.MultiFlightTicketParser
-import com.skypulse.flighttracker.data.OkHttpFetcher
-import com.skypulse.flighttracker.data.OpenSkyAdsBProvider
-import com.skypulse.flighttracker.data.ParsedFlightLeg
-import com.skypulse.flighttracker.data.ParsedFlightQuery
-import com.skypulse.flighttracker.data.UpdateManifest
-import com.skypulse.flighttracker.data.WorldLandDirectory
-import com.skypulse.flighttracker.data.applyQuickFlightEdits
-import com.skypulse.flighttracker.data.describeMergedFlightChanges
-import com.skypulse.flighttracker.data.findMatchingSavedFlight
-import com.skypulse.flighttracker.data.mergeScannedFlightIntoExisting
-import com.skypulse.flighttracker.data.parseAdsbExchangeV2
-import com.skypulse.flighttracker.live.FlightLiveScheduler
-import com.skypulse.flighttracker.live.LiveFlightNotificationManager
-import com.skypulse.flighttracker.live.LiveWakeStrategy
-import com.skypulse.flighttracker.live.NotificationPhase
-import com.skypulse.flighttracker.live.TelemetryPollPolicy
-import com.skypulse.flighttracker.model.AircraftMetadata
-import com.skypulse.flighttracker.model.AirportWeather
-import com.skypulse.flighttracker.model.AppSettings
-import com.skypulse.flighttracker.model.DataProviderMode
-import com.skypulse.flighttracker.model.FlightClock
-import com.skypulse.flighttracker.model.FlightStatus
-import com.skypulse.flighttracker.model.LayoverSeverity
-import com.skypulse.flighttracker.model.LiveFix
-import com.skypulse.flighttracker.model.ThemeMode
-import com.skypulse.flighttracker.model.formatTerminalShort
-import com.skypulse.flighttracker.shortcuts.LauncherShortcuts
-import com.skypulse.flighttracker.shortcuts.ShortcutDestination
-import com.skypulse.flighttracker.ticket.OcrLineBox
-import com.skypulse.flighttracker.ticket.TicketTextExtractor
-import com.skypulse.flighttracker.ui.ColdStartAnimationGuard
-import com.skypulse.flighttracker.ui.components.AirLabsWebViewCleaner
-import com.skypulse.flighttracker.ui.components.DisplayCornerRadii
-import com.skypulse.flighttracker.ui.components.computeAdaptiveDisplayCornerRadii
-import com.skypulse.flighttracker.ui.components.purgeAirLabsWebViewSession
-import com.skypulse.flighttracker.ui.theme.SkyPulseMotionSpec
-import com.skypulse.flighttracker.ui.theme.computeSkyPulseLayoutMetrics
-import com.skypulse.flighttracker.ui.theme.pullToMapOffset
-import com.skypulse.flighttracker.ui.widget.WidgetFormFactor
-import com.skypulse.flighttracker.ui.widget.WidgetTheme
-import com.skypulse.flighttracker.ui.widget.WidgetThemeResolver
+import com.skypulse.flighttracker.core.config.AppConfig
+import com.skypulse.flighttracker.core.telemetry.providers.AdsbDbMetadataProvider
+import com.skypulse.flighttracker.core.telemetry.providers.AdsbFiProvider
+import com.skypulse.flighttracker.core.telemetry.providers.AdsbLolProvider
+import com.skypulse.flighttracker.core.telemetry.providers.AdsbLolRoutesetProvider
+import com.skypulse.flighttracker.feature.settings.airlabs.logic.AirLabsOnboardingLogic
+import com.skypulse.flighttracker.core.telemetry.providers.AirLabsQuotaSnapshot
+import com.skypulse.flighttracker.core.directory.airlines.AirlineDirectory
+import com.skypulse.flighttracker.core.directory.airports.AirportDirectory
+import com.skypulse.flighttracker.core.updater.AppUpdateManager
+import com.skypulse.flighttracker.core.telemetry.providers.AviationWeatherProvider
+import com.skypulse.flighttracker.feature.importexport.calendar.CalendarFlightScanner
+import com.skypulse.flighttracker.feature.map.geometry.FlightArcGeometry
+import com.skypulse.flighttracker.feature.importexport.csv.FlightCsvExporter
+import com.skypulse.flighttracker.feature.importexport.csv.FlightCsvImporter
+import com.skypulse.flighttracker.feature.addflight.search.FlightFactory
+import com.skypulse.flighttracker.feature.addflight.search.FlightQueryParser
+import com.skypulse.flighttracker.core.storage.flights.FlightRepository
+import com.skypulse.flighttracker.feature.importexport.share.FlightShareCodec
+import com.skypulse.flighttracker.core.telemetry.FlightTelemetryService
+import com.skypulse.flighttracker.core.telemetry.providers.HexDbMetadataProvider
+import com.skypulse.flighttracker.core.telemetry.providers.HttpFetcher
+import com.skypulse.flighttracker.core.telemetry.providers.HttpResponseData
+import com.skypulse.flighttracker.core.storage.secrets.InMemorySecretStore
+import com.skypulse.flighttracker.feature.importexport.ticket.parser.MultiFlightTicketParser
+import com.skypulse.flighttracker.core.telemetry.providers.OkHttpFetcher
+import com.skypulse.flighttracker.core.telemetry.providers.OpenSkyAdsBProvider
+import com.skypulse.flighttracker.feature.importexport.ticket.parser.ParsedFlightLeg
+import com.skypulse.flighttracker.feature.addflight.search.ParsedFlightQuery
+import com.skypulse.flighttracker.core.updater.UpdateManifest
+import com.skypulse.flighttracker.core.directory.world.WorldLandDirectory
+import com.skypulse.flighttracker.core.storage.flights.applyQuickFlightEdits
+import com.skypulse.flighttracker.core.storage.flights.describeMergedFlightChanges
+import com.skypulse.flighttracker.core.storage.flights.findMatchingSavedFlight
+import com.skypulse.flighttracker.core.storage.flights.mergeScannedFlightIntoExisting
+import com.skypulse.flighttracker.core.telemetry.providers.parseAdsbExchangeV2
+import com.skypulse.flighttracker.feature.live.scheduler.FlightLiveScheduler
+import com.skypulse.flighttracker.feature.live.notification.LiveFlightNotificationManager
+import com.skypulse.flighttracker.feature.live.scheduler.LiveWakeStrategy
+import com.skypulse.flighttracker.feature.live.notification.NotificationPhase
+import com.skypulse.flighttracker.feature.live.service.TelemetryPollPolicy
+import com.skypulse.flighttracker.core.model.flight.AircraftMetadata
+import com.skypulse.flighttracker.core.model.flight.AirportWeather
+import com.skypulse.flighttracker.core.model.flight.AppSettings
+import com.skypulse.flighttracker.core.model.flight.DataProviderMode
+import com.skypulse.flighttracker.core.model.clock.FlightClock
+import com.skypulse.flighttracker.core.model.flight.FlightStatus
+import com.skypulse.flighttracker.core.model.clock.LayoverSeverity
+import com.skypulse.flighttracker.core.model.flight.LiveFix
+import com.skypulse.flighttracker.core.model.flight.ThemeMode
+import com.skypulse.flighttracker.core.model.flight.formatTerminalShort
+import com.skypulse.flighttracker.app.LauncherShortcuts
+import com.skypulse.flighttracker.app.ShortcutDestination
+import com.skypulse.flighttracker.feature.importexport.ticket.parser.OcrLineBox
+import com.skypulse.flighttracker.feature.importexport.ticket.parser.TicketTextExtractor
+import com.skypulse.flighttracker.ui.animation.launch.ColdStartAnimationGuard
+import com.skypulse.flighttracker.feature.settings.airlabs.logic.AirLabsWebViewCleaner
+import com.skypulse.flighttracker.ui.design.surface.DisplayCornerRadii
+import com.skypulse.flighttracker.ui.design.surface.computeAdaptiveDisplayCornerRadii
+import com.skypulse.flighttracker.feature.settings.airlabs.logic.purgeAirLabsWebViewSession
+import com.skypulse.flighttracker.ui.animation.specs.SkyPulseMotionSpec
+import com.skypulse.flighttracker.ui.design.theme.computeSkyPulseLayoutMetrics
+import com.skypulse.flighttracker.ui.animation.specs.pullToMapOffset
+import com.skypulse.flighttracker.feature.widget.theme.WidgetFormFactor
+import com.skypulse.flighttracker.feature.widget.theme.WidgetTheme
+import com.skypulse.flighttracker.feature.widget.theme.WidgetThemeResolver
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
@@ -88,6 +88,13 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.math.abs
+import com.skypulse.flighttracker.core.model.flight.Airport
+import com.skypulse.flighttracker.core.model.flight.Flight
+import com.skypulse.flighttracker.feature.widget.receivers.SkyPulseFlightWidget
+import com.skypulse.flighttracker.feature.widget.receivers.SkyPulseFlightWidgetReceiver
+import com.skypulse.flighttracker.feature.widget.receivers.SkyPulseWidget2x1Receiver
+import com.skypulse.flighttracker.feature.widget.receivers.SkyPulseWidget2x2Receiver
+import com.skypulse.flighttracker.feature.widget.receivers.SkyPulseWidget4x2Receiver
 
 class SkyPulseUnitTests {
 
@@ -919,9 +926,9 @@ class SkyPulseUnitTests {
         val blr = AirportDirectory.findByIata("BLR")!!
         val sin = AirportDirectory.findByIata("SIN")!!
         val flight = FlightFactory.create("SQ 509", blr, sin, LocalDate.of(2026, 12, 18), LocalTime.of(11, 50), LocalTime.of(19, 5))
-        val sig = com.skypulse.flighttracker.live.LiveFlightNotificationManager.signature(flight)
+        val sig = com.skypulse.flighttracker.feature.live.notification.LiveFlightNotificationManager.signature(flight)
         assertTrue(sig.contains(flight.status.name))
-        assertFalse(com.skypulse.flighttracker.live.LiveFlightNotificationManager.supportsPromotedLiveUpdates())
+        assertFalse(com.skypulse.flighttracker.feature.live.notification.LiveFlightNotificationManager.supportsPromotedLiveUpdates())
     }
 
     // ------------------------------------------------------------------ AirLabs Onboarding & Auth State Machine
@@ -1197,7 +1204,7 @@ class SkyPulseUnitTests {
 
         val releaseFresh = FlightRepository(tempFolder.newFolder("v411_release_fresh"), InMemorySecretStore(), seedDemoOnFirstLaunch = false) { now }
         releaseFresh.initialize()
-        assertEquals(emptyList<com.skypulse.flighttracker.model.Flight>(), releaseFresh.flights.value)
+        assertEquals(emptyList<com.skypulse.flighttracker.core.model.flight.Flight>(), releaseFresh.flights.value)
 
         // Release launched over Debug-seeded (or Auto-Backup restored) data strips demo flights but keeps real ones
         debugRepo.addFlight(real)
@@ -2528,10 +2535,10 @@ class SkyPulseUnitTests {
         assertEquals(28, WidgetThemeResolver.resolveCornerRadiusDp(WidgetFormFactor.SIZE_2X2))
         assertEquals(28, WidgetThemeResolver.resolveCornerRadiusDp(WidgetFormFactor.SIZE_4X2))
         assertEquals(28, WidgetThemeResolver.resolveCornerRadiusDp(WidgetFormFactor.SIZE_4X3))
-        assertEquals(WidgetFormFactor.SIZE_2X1, WidgetThemeResolver.resolveFormFactor("com.skypulse.flighttracker.ui.widget.SkyPulseWidget2x1Receiver"))
-        assertEquals(WidgetFormFactor.SIZE_2X2, WidgetThemeResolver.resolveFormFactor("com.skypulse.flighttracker.ui.widget.SkyPulseWidget2x2Receiver"))
-        assertEquals(WidgetFormFactor.SIZE_4X2, WidgetThemeResolver.resolveFormFactor("com.skypulse.flighttracker.ui.widget.SkyPulseWidget4x2Receiver"))
-        assertEquals(WidgetFormFactor.SIZE_4X3, WidgetThemeResolver.resolveFormFactor("com.skypulse.flighttracker.ui.widget.SkyPulseFlightWidgetReceiver"))
+        assertEquals(WidgetFormFactor.SIZE_2X1, WidgetThemeResolver.resolveFormFactor("com.skypulse.flighttracker.feature.widget.receivers.SkyPulseWidget2x1Receiver"))
+        assertEquals(WidgetFormFactor.SIZE_2X2, WidgetThemeResolver.resolveFormFactor("com.skypulse.flighttracker.feature.widget.receivers.SkyPulseWidget2x2Receiver"))
+        assertEquals(WidgetFormFactor.SIZE_4X2, WidgetThemeResolver.resolveFormFactor("com.skypulse.flighttracker.feature.widget.receivers.SkyPulseWidget4x2Receiver"))
+        assertEquals(WidgetFormFactor.SIZE_4X3, WidgetThemeResolver.resolveFormFactor("com.skypulse.flighttracker.feature.widget.receivers.SkyPulseFlightWidgetReceiver"))
         assertEquals(WidgetFormFactor.SIZE_4X3, WidgetThemeResolver.resolveFormFactor(null))
 
         val blr = AirportDirectory.findByIata("BLR")!!
@@ -2730,19 +2737,19 @@ class SkyPulseUnitTests {
         val mel = AirportDirectory.findByIata("MEL")!!
 
         val pastOld = FlightClock.resolve(
-            com.skypulse.flighttracker.model.Flight("old", "EK 1", "Emirates", "EK", blr, dxb, now - 72 * h, now - 68 * h),
+            com.skypulse.flighttracker.core.model.flight.Flight("old", "EK 1", "Emirates", "EK", blr, dxb, now - 72 * h, now - 68 * h),
             now
         )
         val pastRecent = FlightClock.resolve(
-            com.skypulse.flighttracker.model.Flight("rec", "EK 2", "Emirates", "EK", dxb, blr, now - 24 * h, now - 20 * h),
+            com.skypulse.flighttracker.core.model.flight.Flight("rec", "EK 2", "Emirates", "EK", dxb, blr, now - 24 * h, now - 20 * h),
             now
         )
         val futureLater = FlightClock.resolve(
-            com.skypulse.flighttracker.model.Flight("lat", "EK 406", "Emirates", "EK", dxb, mel, now + 48 * h, now + 62 * h),
+            com.skypulse.flighttracker.core.model.flight.Flight("lat", "EK 406", "Emirates", "EK", dxb, mel, now + 48 * h, now + 62 * h),
             now
         )
         val futureSoon = FlightClock.resolve(
-            com.skypulse.flighttracker.model.Flight("soon", "EK 569", "Emirates", "EK", blr, dxb, now + 6 * h, now + 10 * h),
+            com.skypulse.flighttracker.core.model.flight.Flight("soon", "EK 569", "Emirates", "EK", blr, dxb, now + 6 * h, now + 10 * h),
             now
         )
 
@@ -2761,14 +2768,14 @@ class SkyPulseUnitTests {
         val dxb = AirportDirectory.findByIata("DXB")!!
 
         val landed = FlightClock.resolve(
-            com.skypulse.flighttracker.model.Flight("f-landed", "EK 1", "Emirates", "EK", blr, dxb, now - 6 * 60 * min, now - 60 * min),
+            com.skypulse.flighttracker.core.model.flight.Flight("f-landed", "EK 1", "Emirates", "EK", blr, dxb, now - 6 * 60 * min, now - 60 * min),
             now
         )
         assertEquals("LANDED", FlightClock.passportTagFor(landed, now).label)
         assertEquals(FlightClock.PassportTagKind.LANDED, FlightClock.passportTagFor(landed, now).kind)
 
         val upcomingToday = FlightClock.resolve(
-            com.skypulse.flighttracker.model.Flight("f-today", "EK 2", "Emirates", "EK", blr, dxb, now + 5 * 60 * min, now + 9 * 60 * min),
+            com.skypulse.flighttracker.core.model.flight.Flight("f-today", "EK 2", "Emirates", "EK", blr, dxb, now + 5 * 60 * min, now + 9 * 60 * min),
             now
         )
         assertEquals("UPCOMING", FlightClock.passportTagFor(upcomingToday, now).label)
@@ -2776,7 +2783,7 @@ class SkyPulseUnitTests {
         assertFalse(FlightClock.isImminentOrActive(upcomingToday, now))
 
         val boarding = FlightClock.resolve(
-            com.skypulse.flighttracker.model.Flight("f-board", "EK 3", "Emirates", "EK", blr, dxb, now + 20 * min, now + 4 * 60 * min),
+            com.skypulse.flighttracker.core.model.flight.Flight("f-board", "EK 3", "Emirates", "EK", blr, dxb, now + 20 * min, now + 4 * 60 * min),
             now
         )
         assertEquals("BOARDING", FlightClock.passportTagFor(boarding, now).label)
@@ -2784,14 +2791,14 @@ class SkyPulseUnitTests {
         assertTrue(FlightClock.isImminentOrActive(boarding, now))
 
         val inFlight = FlightClock.resolve(
-            com.skypulse.flighttracker.model.Flight("f-air", "EK 4", "Emirates", "EK", blr, dxb, now - 60 * min, now + 3 * 60 * min),
+            com.skypulse.flighttracker.core.model.flight.Flight("f-air", "EK 4", "Emirates", "EK", blr, dxb, now - 60 * min, now + 3 * 60 * min),
             now
         )
         assertEquals("IN FLIGHT", FlightClock.passportTagFor(inFlight, now).label)
         assertEquals(FlightClock.PassportTagKind.LIVE, FlightClock.passportTagFor(inFlight, now).kind)
 
         val cancelled = FlightClock.resolve(
-            com.skypulse.flighttracker.model.Flight("f-cancel", "EK 5", "Emirates", "EK", blr, dxb, now + 6 * 60 * min, now + 10 * 60 * min, cancelled = true),
+            com.skypulse.flighttracker.core.model.flight.Flight("f-cancel", "EK 5", "Emirates", "EK", blr, dxb, now + 6 * 60 * min, now + 10 * 60 * min, cancelled = true),
             now
         )
         assertEquals("CANCELLED", FlightClock.passportTagFor(cancelled, now).label)
@@ -2805,7 +2812,7 @@ class SkyPulseUnitTests {
         val blr = AirportDirectory.findByIata("BLR")!!
         val dxb = AirportDirectory.findByIata("DXB")!!
         val dep = now + 6 * h
-        val flight = com.skypulse.flighttracker.model.Flight("f-sched", "EK 569", "Emirates", "EK", blr, dxb, dep, dep + 4 * h)
+        val flight = com.skypulse.flighttracker.core.model.flight.Flight("f-sched", "EK 569", "Emirates", "EK", blr, dxb, dep, dep + 4 * h)
 
         val exactTrigger = FlightLiveScheduler.computeNextTrigger(listOf(flight), now, useExactAlarm = true)!!
         val playTrigger = FlightLiveScheduler.computeNextTrigger(listOf(flight), now, useExactAlarm = false)!!
@@ -2886,7 +2893,7 @@ class SkyPulseUnitTests {
         val dxb = AirportDirectory.findByIata("DXB")!!
         val dep = 1_766_500_000_000L
         val arr = dep + 4 * h
-        val flight = com.skypulse.flighttracker.model.Flight("f-lead", "EK 569", "Emirates", "EK", blr, dxb, dep, arr)
+        val flight = com.skypulse.flighttracker.core.model.flight.Flight("f-lead", "EK 569", "Emirates", "EK", blr, dxb, dep, arr)
 
         for (lead in AppSettings.AUTO_LIVE_LEAD_HOUR_OPTIONS) {
             val settings = AppSettings(autoSyncLiveNotification = true, autoLiveLeadHours = lead)

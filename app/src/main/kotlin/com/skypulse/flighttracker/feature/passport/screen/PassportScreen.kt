@@ -1,0 +1,387 @@
+package com.skypulse.flighttracker.feature.passport.screen
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.skypulse.flighttracker.core.directory.airports.AirportDirectory
+import com.skypulse.flighttracker.core.model.flight.Flight
+import com.skypulse.flighttracker.core.model.clock.FlightClock
+import com.skypulse.flighttracker.core.model.clock.LayoverInfo
+import com.skypulse.flighttracker.core.model.clock.LayoverSeverity
+import com.skypulse.flighttracker.core.model.flight.PassportStats
+import com.skypulse.flighttracker.ui.animation.specs.SkyPulseMotion
+import com.skypulse.flighttracker.ui.design.theme.SkyPulseTheme
+import com.skypulse.flighttracker.ui.animation.specs.bouncyPress
+import com.skypulse.flighttracker.ui.design.theme.rememberSkyPulseLayoutMetrics
+import java.util.Locale
+import com.skypulse.flighttracker.feature.passport.stats.PassportHeroCard
+import com.skypulse.flighttracker.feature.passport.stats.PassportSideSummaryCard
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@Composable
+fun PassportScreen(
+    flights: List<Flight>,
+    stats: PassportStats,
+    useMetricUnits: Boolean,
+    use24HourClock: Boolean = true,
+    onSelectFlight: (String) -> Unit,
+    onDeleteFlight: (String) -> Unit,
+    onShareFlight: (Flight) -> Unit = {}
+) {
+    val colors = SkyPulseTheme.colors
+    val layout = rememberSkyPulseLayoutMetrics()
+    val haptic = LocalHapticFeedback.current
+    var pendingDelete by remember { mutableStateOf<Flight?>(null) }
+
+    val nowMs = remember(flights) { System.currentTimeMillis() }
+    val orderedFlights = remember(flights, nowMs) {
+        FlightClock.sortForPassport(flights, nowMs)
+    }
+
+    val animatedDistanceKm by animateFloatAsState(
+        targetValue = stats.totalDistanceKm.toFloat(),
+        animationSpec = SkyPulseMotion.gentleSpring(),
+        label = "passport_dist"
+    )
+    val animatedHours by animateFloatAsState(
+        targetValue = stats.totalHours.toFloat(),
+        animationSpec = SkyPulseMotion.gentleSpring(),
+        label = "passport_hours"
+    )
+    val animatedOrbits by animateFloatAsState(
+        targetValue = stats.earthOrbits.toFloat(),
+        animationSpec = SkyPulseMotion.gentleSpring(),
+        label = "passport_orbits"
+    )
+
+    val listState = rememberLazyListState()
+    val visitedAirports = remember(orderedFlights, nowMs) {
+        orderedFlights
+            .filter { FlightClock.isLandedBeforeNow(it, nowMs) || it.isPast }
+            .flatMap { listOf(it.origin.iata, it.destination.iata) }
+            .distinct()
+    }
+    val nextUpcomingFlight = remember(orderedFlights, nowMs) {
+        FlightClock.pickDefaultUpcomingFlight(orderedFlights, nowMs)
+            ?.takeIf { !FlightClock.isLandedBeforeNow(it, nowMs) && !it.cancelled }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.canvas)
+    ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(
+                start = if (layout.isTabletLandscape) 24.dp else 16.dp,
+                end = if (layout.isTabletLandscape) 24.dp else 16.dp,
+                top = 14.dp,
+                bottom = 112.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                Text(
+                    text = "Flight Passport",
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = if (stats.upcomingFlights > 0) {
+                        "Completed flights lifetime logbook • ${stats.upcomingFlights} upcoming not yet counted"
+                    } else {
+                        "Your personal aviation logbook & lifetime telemetry"
+                    },
+                    fontSize = 13.sp,
+                    color = colors.textSecondary
+                )
+            }
+
+            if (layout.isTabletLandscape) {
+                // Tablet Landscape: Hero Passport card + Stamps / Next Upcoming card side by side
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        PassportHeroCard(
+                            stats = stats,
+                            animatedDistanceKm = animatedDistanceKm,
+                            animatedHours = animatedHours,
+                            animatedOrbits = animatedOrbits,
+                            useMetricUnits = useMetricUnits,
+                            modifier = Modifier.weight(1.35f)
+                        )
+                        PassportSideSummaryCard(
+                            visitedAirports = visitedAirports,
+                            nextUpcomingFlight = nextUpcomingFlight,
+                            use24HourClock = use24HourClock,
+                            onSelectFlight = onSelectFlight,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            } else {
+                // Portrait (Phone & Tablet Portrait): unchanged stacked Android look
+                item {
+                    PassportHeroCard(
+                        stats = stats,
+                        animatedDistanceKm = animatedDistanceKm,
+                        animatedHours = animatedHours,
+                        animatedOrbits = animatedOrbits,
+                        useMetricUnits = useMetricUnits,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (visitedAirports.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "AIRPORT STAMPS",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.1.sp,
+                            color = colors.textSecondary
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            visitedAirports.forEach { code ->
+                                AirportStampChip(code = code)
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "FLIGHT LOGBOOK (${orderedFlights.size})",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.1.sp,
+                        color = colors.textSecondary
+                    )
+                    if (orderedFlights.isNotEmpty()) {
+                        Text(
+                            text = "HOLD TO EDIT OR SHARE",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp,
+                            color = colors.textMuted
+                        )
+                    }
+                }
+            }
+
+            if (layout.isTabletLandscape) {
+                val columns = layout.passportColumns
+                val rows = orderedFlights.chunked(columns)
+                itemsIndexed(
+                    items = rows,
+                    key = { _, row -> row.joinToString("|") { it.id } }
+                ) { rowIdx, rowFlights ->
+                    val rowConnections = rowFlights.mapIndexedNotNull { colIdx, flight ->
+                        val globalIdx = rowIdx * columns + colIdx
+                        if (globalIdx > 0) FlightClock.layoverBetweenAdjacent(orderedFlights[globalIdx - 1], flight) else null
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateItem(
+                                fadeInSpec = SkyPulseMotion.effectSpring(),
+                                fadeOutSpec = SkyPulseMotion.effectSpring(),
+                                placementSpec = SkyPulseMotion.spatialSpring()
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (rowConnections.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                            ) {
+                                rowConnections.forEach { layover ->
+                                    PassportLayoverChip(layover = layover)
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            rowFlights.forEach { flight ->
+                                PassportFlightCard(
+                                    flight = flight,
+                                    nowMs = nowMs,
+                                    useMetricUnits = useMetricUnits,
+                                    compact = true,
+                                    onClick = { onSelectFlight(flight.id) },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onShareFlight(flight)
+                                    },
+                                    onDeleteClick = { pendingDelete = flight },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat(columns - rowFlights.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            } else {
+                itemsIndexed(orderedFlights, key = { _, f -> f.id }) { index, flight ->
+                    val layover = if (index > 0) {
+                        FlightClock.layoverBetweenAdjacent(orderedFlights[index - 1], flight)
+                    } else null
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateItem(
+                                fadeInSpec = SkyPulseMotion.effectSpring(),
+                                fadeOutSpec = SkyPulseMotion.effectSpring(),
+                                placementSpec = SkyPulseMotion.spatialSpring()
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (layover != null) {
+                            PassportLayoverChip(
+                                layover = layover,
+                                modifier = Modifier.align(Alignment.CenterHorizontally)
+                            )
+                        }
+                        PassportFlightCard(
+                            flight = flight,
+                            nowMs = nowMs,
+                            useMetricUnits = useMetricUnits,
+                            compact = false,
+                            onClick = { onSelectFlight(flight.id) },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onShareFlight(flight)
+                            },
+                            onDeleteClick = { pendingDelete = flight },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
+
+        // Smooth top fade gradient under status bar so scrolled content dissolves softly
+        val topFadeAlpha by animateFloatAsState(
+            targetValue = if (listState.firstVisibleItemIndex > 0) 1f else (listState.firstVisibleItemScrollOffset / 90f).coerceIn(0f, 1f),
+            animationSpec = SkyPulseMotion.effectSpring(),
+            label = "passport_top_fade"
+        )
+        if (topFadeAlpha > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(84.dp)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                colors.canvas.copy(alpha = 0.96f * topFadeAlpha),
+                                colors.canvas.copy(alpha = 0.60f * topFadeAlpha),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+        }
+    }
+
+    pendingDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            containerColor = colors.sheetBackground,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = { Text("Remove ${target.flightNumber}?") },
+            text = {
+                Text("Remove ${target.origin.iata} → ${target.destination.iata} (${target.flightDate}) from your logbook? You can undo right after.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDelete = null
+                        onDeleteFlight(target.id)
+                    }
+                ) {
+                    Text("Remove", color = colors.rose, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
+            }
+        )
+    }
+}

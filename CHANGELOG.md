@@ -12,6 +12,27 @@ Newest entries are at the top. Format: **what changed** — *why*.
 
 ---
 
+## [4.3.6] – 2026-12-23
+
+> **Google Play Closed Testing (Join First for Play Store Updates)**
+> - **Google Group (Join Tester Group):** https://groups.google.com/g/skypulse-closed-test
+> - **Opt In (Web):** https://play.google.com/apps/testing/com.skypulse.flighttracker
+> - **Google Play Store Listing:** https://play.google.com/store/apps/details?id=com.skypulse.flighttracker
+
+### Native 9-Language Localization, Max Perf/Battery/Slim & Mechanical-Assembly Refactor
+- **Zero-bloat native Android 14+ localization (9 languages)** (`app/build.gradle.kts`, `res/resources.properties`, `res/values*/strings.xml`, `core/config/AppLanguageManager.kt`, `feature/settings/sections/LanguagePickerSheet.kt`, `AppearanceSection.kt`, `SettingsScreen.kt`, `LocalizationTests.kt`):
+  - *Native `LocaleManager` stack:* switches per-app language directly on `ComponentActivity` with zero AppCompat, ML Kit Translate, network APIs, or manual `activity.recreate()` flicker, and asynchronously refreshes all Glance home-screen widgets.
+  - *AGP 9.0.1 locale packaging:* configures `androidResources.localeFilters` (`en`, `es`, `fr`, `de`, `pt-rBR`, `hi`, `ml`, `ja`, `b+zh+Hans`) + `generateLocaleConfig = true` paired with `res/resources.properties` (`unqualifiedResLocale=en`).
+  - *Language picker & 9 autonyms:* adds **Language** inside Settings → **Appearance & Performance** opening an `AppleSheetOverlay` picker for **System Default**, English, Español, Français, Deutsch, Português (`pt-BR`), हिन्दी, മലയാളം, 日本語, and 简体中文 (`zh-Hans`).
+  - *278 verified string keys:* `273` translatable + `5` non-translatable keys across all 9 locales with exact 1:1 key and format-specifier parity (`0` `MissingTranslation`, `0` `ExtraTranslation`, `0` `StringFormatInvalid`), `<= 7`-char notification short chips in every language, and `Locale.US` stability across CSV exports, share deep links, coordinates, and altitude formatting (`BoardingPassCard.kt`).
+- **Performance, Battery Saver & ART Baseline Profile** (`core/config/PerformancePolicy.kt`, `core/model/format/FlightFormatters.kt`, `feature/map/renderer/MapUpdateGate.kt`, `app/src/main/baseline-prof.txt`, `PerformanceAndFormattersTests.kt`):
+  - *Zero-lag Map gate:* keeps the persistent MapLibre `TextureView` warm across tabs while gating glide/position updates to `isMapLive`, skipping unchanged GeoJSON frames, and scaling FPS (`120` / `60` / `30`).
+  - *Appearance & Performance controls:* adds **Simpler Animations** and **Battery Saver** (map 30 fps, 60 s clock ticker, 2× airborne poll interval), alongside `FlightFormatters` consolidation and `collectAsStateWithLifecycle()`.
+- **Mechanical-assembly package refactor** (`com.skypulse.flighttracker.{app,core,ui,feature}`) — reorganizes sources into cohesive subsystem packages with zero behavior regressions; preserves all exported manifest, widget, and R8 keeps.
+- **Verification & Release Artifacts (`versionCode = 26`):** `109` JVM unit tests passing across `github`, `play`, and `beta`, `0` lint errors, and signed `arm64-v8a` / `.aab` release artifacts (`SkyPulse-v4.3.6-arm64-v8a.apk` with v3.1 lineage, `SkyPulse-v4.3.6-beta-arm64-v8a.apk`, `SkyPulse-v4.3.6-play-release.aab`).
+
+---
+
 ## [4.3.5] – 2026-12-22
 
 ### Unified Settings Redesign, 5-Stage Spatial OCR Multi-Airline Scanner, Configurable Early Live Updates, AirLabs Waitlist Clarity & Traveler QoL Upgrades

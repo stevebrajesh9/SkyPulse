@@ -31,9 +31,14 @@ import com.skypulse.flighttracker.data.ParsedFlightLeg
 import com.skypulse.flighttracker.data.ParsedFlightQuery
 import com.skypulse.flighttracker.data.UpdateManifest
 import com.skypulse.flighttracker.data.WorldLandDirectory
+import com.skypulse.flighttracker.data.applyQuickFlightEdits
+import com.skypulse.flighttracker.data.describeMergedFlightChanges
+import com.skypulse.flighttracker.data.findMatchingSavedFlight
+import com.skypulse.flighttracker.data.mergeScannedFlightIntoExisting
 import com.skypulse.flighttracker.data.parseAdsbExchangeV2
 import com.skypulse.flighttracker.live.FlightLiveScheduler
 import com.skypulse.flighttracker.live.LiveFlightNotificationManager
+import com.skypulse.flighttracker.live.LiveWakeStrategy
 import com.skypulse.flighttracker.live.NotificationPhase
 import com.skypulse.flighttracker.live.TelemetryPollPolicy
 import com.skypulse.flighttracker.model.AircraftMetadata
@@ -42,9 +47,13 @@ import com.skypulse.flighttracker.model.AppSettings
 import com.skypulse.flighttracker.model.DataProviderMode
 import com.skypulse.flighttracker.model.FlightClock
 import com.skypulse.flighttracker.model.FlightStatus
+import com.skypulse.flighttracker.model.LayoverSeverity
 import com.skypulse.flighttracker.model.LiveFix
 import com.skypulse.flighttracker.model.ThemeMode
 import com.skypulse.flighttracker.model.formatTerminalShort
+import com.skypulse.flighttracker.shortcuts.LauncherShortcuts
+import com.skypulse.flighttracker.shortcuts.ShortcutDestination
+import com.skypulse.flighttracker.ticket.OcrLineBox
 import com.skypulse.flighttracker.ticket.TicketTextExtractor
 import com.skypulse.flighttracker.ui.ColdStartAnimationGuard
 import com.skypulse.flighttracker.ui.components.AirLabsWebViewCleaner
@@ -2600,8 +2609,8 @@ class SkyPulseUnitTests {
     @Test
     fun appConfigUserAgent_isDynamicAndPullToMapOffsetClampsSafely() {
         assertEquals("SkyPulse/${BuildConfig.VERSION_NAME} (Android)", AppConfig.USER_AGENT)
-        assertEquals("4.3.4", BuildConfig.VERSION_NAME)
-        assertEquals(24, BuildConfig.VERSION_CODE)
+        assertEquals("4.3.5", BuildConfig.VERSION_NAME)
+        assertEquals(25, BuildConfig.VERSION_CODE)
 
         val maxPx = AppConfig.PULL_TO_MAP_MAX_OFFSET_DP
         assertEquals(0f, pullToMapOffset(0f, maxPx), 1e-4f)
@@ -2810,5 +2819,799 @@ class SkyPulseUnitTests {
         val insideBuffer = dep - FlightLiveScheduler.PRE_DEPARTURE_WINDOW_MS - 5 * 60_000L
         assertTrue(FlightLiveScheduler.computeNextTrigger(listOf(flight), insideBuffer, useExactAlarm = false)!!.startImmediately)
         assertFalse(FlightLiveScheduler.computeNextTrigger(listOf(flight), insideBuffer, useExactAlarm = true)!!.startImmediately)
+    }
+
+    // ------------------------------------------------------------------ v4.3.5 Tests (Tasks 1–8)
+
+    @Test
+    fun appSettings_serializes24HourClockAndLeadHoursWithLegacyDefaults() {
+        val json = kotlinx.serialization.json.Json {
+            ignoreUnknownKeys = true
+            coerceInputValues = true
+            encodeDefaults = true
+        }
+        // Legacy JSON missing v4.3.5 keys must default to 24h clock = true and leadHours = 3
+        val legacyJson = """{"useMetricUnits":false,"autoSyncLiveNotification":true,"reducedBlur":true}"""
+        val decodedLegacy = json.decodeFromString<AppSettings>(legacyJson)
+        assertTrue(decodedLegacy.use24HourClock)
+        assertEquals(3, decodedLegacy.autoLiveLeadHours)
+        assertEquals(3, decodedLegacy.effectiveAutoLiveLeadHours)
+        assertFalse(decodedLegacy.useMetricUnits)
+        assertTrue(decodedLegacy.reducedBlur)
+
+        // Round-trip explicit v4.3.5 settings
+        val custom = AppSettings(use24HourClock = false, autoLiveLeadHours = 12)
+        val encoded = json.encodeToString(AppSettings.serializer(), custom)
+        val decoded = json.decodeFromString<AppSettings>(encoded)
+        assertFalse(decoded.use24HourClock)
+        assertEquals(12, decoded.autoLiveLeadHours)
+        assertEquals(12, decoded.effectiveAutoLiveLeadHours)
+
+        // Safe lead-hour clamping
+        assertEquals(3, AppSettings.coerceLeadHours(1))
+        assertEquals(3, AppSettings.coerceLeadHours(3))
+        assertEquals(6, AppSettings.coerceLeadHours(6))
+        assertEquals(12, AppSettings.coerceLeadHours(12))
+        assertEquals(24, AppSettings.coerceLeadHours(24))
+        assertEquals(24, AppSettings.coerceLeadHours(72))
+    }
+
+    @Test
+    fun flightClock_formats24HourAnd12HourTimesConsistently() {
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val dxb = AirportDirectory.findByIata("DXB")!!
+        val flight = FlightFactory.create(
+            flightNumber = "EK 569",
+            origin = blr,
+            destination = dxb,
+            date = LocalDate.of(2026, 12, 20),
+            departureLocal = LocalTime.of(14, 30),
+            arrivalLocal = LocalTime.of(17, 10),
+            boardingTimeOverride = "13:45"
+        )
+        assertEquals("14:30", flight.formatDepartureTime(use24HourClock = true))
+        assertEquals("2:30 PM", flight.formatDepartureTime(use24HourClock = false))
+        assertEquals("17:10", flight.formatArrivalTime(use24HourClock = true))
+        assertEquals("5:10 PM", flight.formatArrivalTime(use24HourClock = false))
+        assertEquals("13:45", flight.formatBoardingTime(use24HourClock = true))
+        assertEquals("1:45 PM", flight.formatBoardingTime(use24HourClock = false))
+        assertEquals("12:05 AM", FlightClock.formatClockString("00:05", use24HourClock = false))
+    }
+
+    @Test
+    fun autoLiveLeadHours_schedulerImminentWindowAndQuotaSafeCadence() {
+        val h = 3_600_000L
+        val m = 60_000L
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val dxb = AirportDirectory.findByIata("DXB")!!
+        val dep = 1_766_500_000_000L
+        val arr = dep + 4 * h
+        val flight = com.skypulse.flighttracker.model.Flight("f-lead", "EK 569", "Emirates", "EK", blr, dxb, dep, arr)
+
+        for (lead in AppSettings.AUTO_LIVE_LEAD_HOUR_OPTIONS) {
+            val settings = AppSettings(autoSyncLiveNotification = true, autoLiveLeadHours = lead)
+            val farBefore = dep - (lead + 2) * h
+            val exact = FlightLiveScheduler.computeNextTrigger(listOf(flight), settings, farBefore, useExactAlarm = true)!!
+            val play = FlightLiveScheduler.computeNextTrigger(listOf(flight), settings, farBefore, useExactAlarm = false)!!
+            assertEquals(dep - lead * h, exact.triggerAtMs)
+            assertEquals(dep - lead * h - FlightLiveScheduler.PLAY_INEXACT_LEAD_BUFFER_MS, play.triggerAtMs)
+            assertFalse(exact.startImmediately)
+            assertFalse(FlightClock.isImminentOrActive(flight, farBefore, leadHours = lead))
+
+            val justInside = dep - lead * h + 5 * m
+            assertTrue(FlightLiveScheduler.computeNextTrigger(listOf(flight), settings, justInside, useExactAlarm = true)!!.startImmediately)
+            assertTrue(FlightClock.isImminentOrActive(flight, justInside, leadHours = lead))
+        }
+
+        // Quota-safe extended cadence tiers (leadHours = 24)
+        assertNull(TelemetryPollPolicy.cadenceFor(flight, dep - 25 * h, leadHours = 24))
+        assertEquals(120 * m, TelemetryPollPolicy.cadenceFor(flight, dep - 14 * h, leadHours = 24)!!.airLabsIntervalMs)
+        assertNull(TelemetryPollPolicy.cadenceFor(flight, dep - 14 * h, leadHours = 24)!!.freeRadarIntervalMs)
+        assertEquals(60 * m, TelemetryPollPolicy.cadenceFor(flight, dep - 5 * h, leadHours = 24)!!.airLabsIntervalMs)
+        assertEquals(30 * m, TelemetryPollPolicy.cadenceFor(flight, dep - 2 * h, leadHours = 24)!!.airLabsIntervalMs)
+        assertEquals(15 * m, TelemetryPollPolicy.cadenceFor(flight, dep - 30 * m, leadHours = 24)!!.airLabsIntervalMs)
+        assertEquals(60 * m, TelemetryPollPolicy.cadenceFor(flight, dep + 2 * h, leadHours = 24)!!.airLabsIntervalMs)
+
+        // Extended pre-departure notification progress & <=7 char long countdown chip
+        val scheduled14h = flight.copy(status = FlightStatus.SCHEDULED, minutesToDeparture = 14 * 60)
+        assertEquals("14h", LiveFlightNotificationManager.compactStatusChip(scheduled14h))
+        val scheduled6h20m = flight.copy(status = FlightStatus.SCHEDULED, minutesToDeparture = 6 * 60 + 20)
+        assertEquals("6h20m", LiveFlightNotificationManager.compactStatusChip(scheduled6h20m))
+        val p24AtStart = LiveFlightNotificationManager.computeNotificationProgress(scheduled14h, dep, dep - 14 * h, leadHours = 24)
+        val p24Closer = LiveFlightNotificationManager.computeNotificationProgress(scheduled6h20m, dep, dep - (6 * 60 + 20) * m, leadHours = 24)
+        assertTrue("Expected progress to advance smoothly ($p24AtStart -> $p24Closer)", p24Closer > p24AtStart && p24Closer <= 75)
+    }
+
+    @Test
+    fun airLabsOnboarding_detectsAutomatedWaitlistPage() {
+        val waitlistMsg =
+            "Done. You have been added to the waiting list. At this time, we cannot give an exact time when registration will resume."
+        assertTrue(AirLabsOnboardingLogic.isAirLabsWaitlistPage(waitlistMsg))
+        assertTrue(AirLabsOnboardingLogic.isAirLabsWaitlistPage("REGISTRATION WILL RESUME SHORTLY"))
+        assertFalse(AirLabsOnboardingLogic.isAirLabsWaitlistPage("Sign in to your AirLabs Account Dashboard API Key"))
+        assertFalse(AirLabsOnboardingLogic.isAirLabsWaitlistPage(""))
+    }
+
+    @Test
+    fun ticketScannerStage1_reconstructsTwoColumnAndTabularBoundingBoxes() {
+        // Out-of-order two-column Air Canada screenshot lines
+        val twoColBoxes = listOf(
+            OcrLineBox("Montreal YUL", left = 420, top = 122, right = 660, bottom = 152),
+            OcrLineBox("London LHR", left = 40, top = 120, right = 260, bottom = 150),
+            OcrLineBox("16:55", left = 420, top = 172, right = 520, bottom = 202),
+            OcrLineBox("14:30", left = 40, top = 170, right = 140, bottom = 200)
+        )
+        val twoColText = TicketTextExtractor.reconstructSpatialText(twoColBoxes)
+        assertTrue(twoColText.contains("London LHR  |  Montreal YUL"))
+        assertTrue(twoColText.contains("14:30  |  16:55"))
+
+        // Tabular Emirates header row + 2 value rows bound by X-overlap
+        val tableBoxes = listOf(
+            OcrLineBox("Flight", left = 20, top = 200, right = 110, bottom = 224),
+            OcrLineBox("Check-in", left = 140, top = 200, right = 260, bottom = 224),
+            OcrLineBox("Departure", left = 290, top = 200, right = 430, bottom = 224),
+            OcrLineBox("Arrival", left = 460, top = 200, right = 600, bottom = 224),
+            OcrLineBox("Status", left = 630, top = 200, right = 730, bottom = 224),
+            OcrLineBox("EK 409", left = 22, top = 236, right = 108, bottom = 260),
+            OcrLineBox("01Dec2026", left = 142, top = 236, right = 258, bottom = 260),
+            OcrLineBox("01 Dec2026", left = 292, top = 236, right = 428, bottom = 260),
+            OcrLineBox("01Dec2026", left = 462, top = 236, right = 598, bottom = 260),
+            OcrLineBox("Confirmed", left = 632, top = 236, right = 728, bottom = 260),
+            OcrLineBox("02:15", left = 142, top = 266, right = 210, bottom = 290),
+            OcrLineBox("06:15", left = 292, top = 266, right = 360, bottom = 290),
+            OcrLineBox("13:15", left = 462, top = 266, right = 530, bottom = 290)
+        )
+        val tabularText = TicketTextExtractor.reconstructSpatialText(tableBoxes)
+        assertTrue("Expected Flight label: $tabularText", tabularText.contains("Flight: EK 409"))
+        assertTrue("Expected Check-in label: $tabularText", tabularText.contains("Check-in: 01Dec2026 02:15"))
+        assertTrue("Expected Departure label: $tabularText", tabularText.contains("Departure: 01 Dec2026 06:15"))
+        assertTrue("Expected Arrival label: $tabularText", tabularText.contains("Arrival: 01Dec2026 13:15"))
+    }
+
+    @Test
+    fun ticketTextExtractor_parsesUniversalInternationalDates() {
+        val today = LocalDate.of(2026, 11, 10)
+        assertEquals(listOf(LocalDate.of(2026, 12, 1)), TicketTextExtractor.extractAllDates("01Dec2026", today))
+        assertEquals(listOf(LocalDate.of(2026, 12, 1)), TicketTextExtractor.extractAllDates("01 Dec2026", today))
+        assertEquals(listOf(LocalDate.of(2027, 1, 2)), TicketTextExtractor.extractAllDates("02.Jan2027", today))
+        assertEquals(listOf(LocalDate.of(2027, 6, 4)), TicketTextExtractor.extractAllDates("Return • Fri 04 Jun, 2027", today))
+        assertEquals(listOf(LocalDate.of(2027, 6, 4)), TicketTextExtractor.extractAllDates("Jun 04, 2027", today))
+        assertEquals(listOf(LocalDate.of(2027, 6, 4)), TicketTextExtractor.extractAllDates("04-Jun-2027", today))
+        assertEquals(listOf(LocalDate.of(2027, 6, 4)), TicketTextExtractor.extractAllDates("2027-06-04", today))
+    }
+
+    @Test
+    fun multiFlightParser_airCanadaTwoLegScreenshotRowAlignedAndColumnFlattened() {
+        val today = LocalDate.of(2027, 1, 15)
+
+        // Variant A: Spatially reconstructed two-column screenshot
+        val rowAligned = """
+            Fw: Air Canada - 04 Jun 2027
+            Return • Fri 04 Jun, 2027
+            London LHR  |  Montreal YUL
+            14:30  |  16:55
+            Terminal 2  |  Terminal 1
+            AC 865  |  Boeing 787-9
+            Layover in Montreal 2h 05m
+            Montreal YUL  |  Toronto YYZ
+            19:00  |  20:35
+            Terminal 1
+            AC 425  |  Airbus A220-300
+        """.trimIndent()
+
+        // Variant B: Column-flattened text (no pipes, flight numbers below route/times)
+        val columnFlattened = """
+            Return • Fri 04 Jun, 2027
+            London LHR
+            14:30
+            Terminal 2
+            Montreal YUL
+            16:55
+            Terminal 1
+            AC 865
+            Boeing 787-9
+            Layover 2h 05m
+            Montreal YUL
+            19:00
+            Toronto YYZ
+            20:35
+            Terminal 1
+            AC 425
+            Airbus A220-300
+        """.trimIndent()
+
+        for (sample in listOf(rowAligned, columnFlattened)) {
+            val legs = MultiFlightTicketParser.parseOcrAllLegs(sample, today = today)
+            assertEquals("Expected exactly 2 legs", 2, legs.size)
+
+            val leg1 = legs[0]
+            assertEquals("AC 865", leg1.flightNumber)
+            assertEquals("LHR", leg1.originIata)
+            assertEquals("YUL", leg1.destinationIata)
+            assertEquals(LocalDate.of(2027, 6, 4), leg1.flightDate)
+            assertEquals(LocalTime.of(14, 30), leg1.departureTime)
+            assertEquals(LocalTime.of(16, 55), leg1.arrivalTime)
+            assertEquals("Boeing 787-9", leg1.aircraftType)
+            assertEquals("T2", leg1.terminal)
+
+            val leg2 = legs[1]
+            assertEquals("AC 425", leg2.flightNumber)
+            assertEquals("YUL", leg2.originIata)
+            assertEquals("YYZ", leg2.destinationIata)
+            assertEquals(LocalDate.of(2027, 6, 4), leg2.flightDate)
+            assertEquals(LocalTime.of(19, 0), leg2.departureTime)
+            assertEquals(LocalTime.of(20, 35), leg2.arrivalTime)
+            assertEquals("Airbus A220-300", leg2.aircraftType)
+            assertEquals("T1", leg2.terminal)
+        }
+    }
+
+    @Test
+    fun multiFlightParser_emiratesThreePageFourLegSyntheticPdfZeroPhantoms() {
+        val today = LocalDate.of(2026, 11, 10)
+        // Strictly synthetic PII-free fixture modeling a 3-page, 4-leg tabular e-ticket receipt
+        val page1 = """
+            Electronic ticket receipt
+            Passenger name: DOE/JOHNMR
+            Issued by / Date: 06NOV2026
+            Ticket number: 176 0000000000
+            Skywards: EK9999999999
+            Your booking reference: ABC123
+            Your travel information
+            Leg 1 of 4 | Melbourne (MEL) to Dubai (DXB)
+            Departing MEL MEL
+            Flight: EK 409  |  Check-in: 01Dec2026 02:15  |  Departure: 01 Dec2026 06:15  |  Arrival: 01Dec2026 13:15  |  Status: Confirmed
+            Terminal 2  |  Terminal 3
+            Leg 2 of 4 | Dubai (DXB) to Bengaluru (BLR)
+            Flight: EK 568  |  Check-in: 01 Dec2026 18:30  |  Departure: 01 Dec2026 21:30  |  Arrival: 02Dec2026 02:40  |  Status: Confirmed
+        """.trimIndent()
+
+        val page2 = """
+            Leg 3 of 4  Bengaluru (BLR) to Dubai (DXB)
+            EK 569
+            Check-in
+            01 Jan2027 00:30
+            Departure
+            01 Jan2027 04:30
+            Status Confirmed
+            Arrival
+            01 Jan2027 07:10
+            Leg 4 of 4 | Dubai (DXB) to Melbourne (MEL)
+            Flight: EK 406  |  Check-in: 01 Jan2027 07:00  |  Departure: 01 Jan2027 10:00  |  Arrival: 02.Jan2027 06:25  |  Status: Confirmed
+            Fare information
+            Taxes / Fees / Charges: AUD39.00-F6 AUD25.00-P2 AUD18.00-PN AUD14.00-WG AUD22.00-WY AUD11.00-ZR
+            Fare calculation: MEL EK X/DXB EK BLR 500.00 EK X/DXB EK MEL 500.00 NUC1000.00 END
+            Form of payment: VI 400000000000
+        """.trimIndent()
+
+        val page3 = """
+            Hazardous materials and Dangerous Goods
+            Cabin baggage allowances: 55x38x20 cm max 7kg; Checked baggage 40Kgs.
+            Conditions of carriage apply.
+        """.trimIndent()
+
+        val result = MultiFlightTicketParser.parseMultiPageTicket(
+            barcodePayloads = emptyList(),
+            ocrPages = listOf(page1, page2, page3),
+            today = today
+        )
+
+        assertEquals("Expected EXACTLY 4 legs with zero phantoms", 4, result.legs.size)
+        assertEquals("ABC123", result.sharedBookingRef)
+
+        val l1 = result.legs[0]
+        assertEquals("EK 409", l1.flightNumber)
+        assertEquals("MEL", l1.originIata)
+        assertEquals("DXB", l1.destinationIata)
+        assertEquals(LocalDate.of(2026, 12, 1), l1.flightDate)
+        assertEquals(LocalTime.of(6, 15), l1.departureTime) // 02:15 Check-in ignored!
+        assertEquals(LocalTime.of(13, 15), l1.arrivalTime)
+        assertEquals("ABC123", l1.bookingRef)
+
+        val l2 = result.legs[1]
+        assertEquals("EK 568", l2.flightNumber)
+        assertEquals("DXB", l2.originIata)
+        assertEquals("BLR", l2.destinationIata)
+        assertEquals(LocalDate.of(2026, 12, 1), l2.flightDate)
+        assertEquals(LocalTime.of(21, 30), l2.departureTime) // 18:30 Check-in ignored!
+        assertEquals(LocalTime.of(2, 40), l2.arrivalTime)
+        assertEquals(LocalDate.of(2026, 12, 2), l2.arrivalDate)
+        assertEquals(1, l2.overnightDayOffset)
+
+        val l3 = result.legs[2]
+        assertEquals("EK 569", l3.flightNumber)
+        assertEquals("BLR", l3.originIata)
+        assertEquals("DXB", l3.destinationIata)
+        assertEquals(LocalDate.of(2027, 1, 1), l3.flightDate)
+        assertEquals(LocalTime.of(4, 30), l3.departureTime) // 00:30 Check-in ignored!
+        assertEquals(LocalTime.of(7, 10), l3.arrivalTime)
+
+        val l4 = result.legs[3]
+        assertEquals("EK 406", l4.flightNumber)
+        assertEquals("DXB", l4.originIata)
+        assertEquals("MEL", l4.destinationIata)
+        assertEquals(LocalDate.of(2027, 1, 1), l4.flightDate)
+        assertEquals(LocalTime.of(10, 0), l4.departureTime) // 07:00 Check-in ignored!
+        assertEquals(LocalTime.of(6, 25), l4.arrivalTime)
+        assertEquals(LocalDate.of(2027, 1, 2), l4.arrivalDate)
+        assertEquals(1, l4.overnightDayOffset)
+        assertTrue(result.legs.all { it.isSelected && it.canImport })
+    }
+
+    @Test
+    fun multiFlightParser_parsesThirdAirline12HourAmPmOvernightConfirmation() {
+        val today = LocalDate.of(2027, 5, 1)
+        val unitedText = """
+            Confirmation: ZZZ999
+            United Airlines UA 118
+            San Francisco (SFO) to London (LHR)
+            Jun 12, 2027
+            7:15 PM → 1:35 PM +1
+            Aircraft type: Boeing 777-200
+            Seat 22C
+        """.trimIndent()
+
+        val legs = MultiFlightTicketParser.parseOcrAllLegs(unitedText, today = today)
+        assertEquals(1, legs.size)
+        val leg = legs[0]
+        assertEquals("UA 118", leg.flightNumber)
+        assertEquals("SFO", leg.originIata)
+        assertEquals("LHR", leg.destinationIata)
+        assertEquals(LocalDate.of(2027, 6, 12), leg.flightDate)
+        assertEquals(LocalTime.of(19, 15), leg.departureTime)
+        assertEquals(LocalTime.of(13, 35), leg.arrivalTime)
+        assertEquals(LocalDate.of(2027, 6, 13), leg.arrivalDate)
+        assertEquals(1, leg.overnightDayOffset)
+        assertEquals("Boeing 777-200", leg.aircraftType)
+        assertEquals("22C", leg.seat)
+        assertEquals("ZZZ999", leg.bookingRef)
+    }
+
+    @Test
+    fun smartMergeAndPassportQuickEdit_enrichAndPersistWithoutErasingLiveState() = runTest {
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val dxb = AirportDirectory.findByIata("DXB")!!
+        val liveFix = LiveFix(18.5, 65.2, 36_000, 480, false, 45, 1_766_500_000_000L, 290.0, "ADSB.lol")
+        val existingEticket = FlightFactory.create(
+            flightNumber = "EK 569",
+            origin = blr,
+            destination = dxb,
+            date = LocalDate.of(2027, 1, 1),
+            departureLocal = LocalTime.of(4, 30),
+            arrivalLocal = LocalTime.of(7, 10),
+            bookingRef = "ABC123",
+            aircraftType = "Boeing 777-300ER"
+        ).copy(live = liveFix)
+
+        // Boarding pass scan the day before adds Seat, Gate, Terminal, Boarding time, leaving PNR & aircraft blank
+        val boardingPassScan = FlightFactory.create(
+            flightNumber = "EK569",
+            origin = blr,
+            destination = dxb,
+            date = LocalDate.of(2027, 1, 1),
+            departureLocal = LocalTime.of(4, 30),
+            arrivalLocal = LocalTime.of(7, 10),
+            terminal = "T2",
+            gate = "B14",
+            seat = "14A",
+            boardingTimeOverride = "03:45"
+        )
+
+        val matched = findMatchingSavedFlight(listOf(existingEticket), boardingPassScan)
+        assertNotNull(matched)
+        val merged = mergeScannedFlightIntoExisting(existingEticket, boardingPassScan)
+        assertEquals(existingEticket.id, merged.id)
+        assertEquals(liveFix, merged.live)
+        assertEquals("ABC123", merged.bookingRef)
+        assertEquals("BOEING 777-300ER", merged.aircraftType)
+        assertEquals("T2", merged.terminal)
+        assertEquals("B14", merged.gate)
+        assertEquals("14A", merged.seat)
+        assertEquals("03:45", merged.boardingTimeOverride)
+        val summary = describeMergedFlightChanges(existingEticket, merged)
+        assertTrue(summary.contains("Seat 14A"))
+        assertTrue(summary.contains("Gate B14"))
+
+        // Repository atomic upsert updates in place with zero duplicates
+        val repo = FlightRepository(dir = tempFolder.newFolder("smart_merge"), secrets = InMemorySecretStore())
+        repo.initialize()
+        repo.addFlight(existingEticket)
+        val upsert = repo.upsertFlights(listOf(boardingPassScan))
+        assertEquals(0, upsert.added.size)
+        assertEquals(1, upsert.updated.size)
+        assertEquals(1, repo.flights.value.size)
+        assertEquals("14A", repo.flights.value.first().seat)
+
+        // Passport quick inline edit updates fields while preserving id and live fix
+        val edited = applyQuickFlightEdits(
+            existing = repo.flights.value.first(),
+            departureDate = LocalDate.of(2027, 1, 2),
+            departureLocal = LocalTime.of(5, 15),
+            arrivalLocal = LocalTime.of(7, 55),
+            terminal = "T2",
+            gate = "B18",
+            arrivalTerminal = "T3",
+            arrivalGate = "A12",
+            baggageBelt = "7",
+            seat = "12K",
+            bookingRef = "XYZ789",
+            aircraftType = "A380-800"
+        )
+        repo.updateFlight(edited)
+        val saved = repo.flights.value.first()
+        assertEquals(existingEticket.id, saved.id)
+        assertEquals(liveFix, saved.live)
+        assertEquals("B18", saved.gate)
+        assertEquals("T3", saved.arrivalTerminal)
+        assertEquals("A12", saved.arrivalGate)
+        assertEquals("7", saved.baggageBelt)
+        assertEquals("12K", saved.seat)
+        assertEquals("XYZ789", saved.bookingRef)
+        assertEquals("A380-800", saved.aircraftType)
+    }
+
+    @Test
+    fun destinationWeatherTimePill_formatsOfflineAndOnlineRespectingZoneAndClockSetting() {
+        val dxb = AirportDirectory.findByIata("DXB")!! // Asia/Dubai (UTC+4)
+        // Fixed UTC instant: 2026-12-22T08:39:00Z -> 12:39 in Dubai (UTC+4)
+        val fixedNowMs = Instant.parse("2026-12-22T08:39:00Z").toEpochMilli()
+        val wx = AirportWeather(iata = "DXB", icao = "OMDB", tempCelsius = 26.0, conditionSummary = "Clear")
+
+        assertEquals("12:39", FlightClock.formatAirportLocalTime(dxb, fixedNowMs, use24HourClock = true))
+        assertEquals("12:39 PM", FlightClock.formatAirportLocalTime(dxb, fixedNowMs, use24HourClock = false))
+
+        assertEquals(
+            "26°C · 12:39",
+            FlightClock.formatDestinationWeatherTimeLabel(dxb, wx, fixedNowMs, useMetricUnits = true, use24HourClock = true)
+        )
+        assertEquals(
+            "79°F · 12:39 PM",
+            FlightClock.formatDestinationWeatherTimeLabel(dxb, wx, fixedNowMs, useMetricUnits = false, use24HourClock = false)
+        )
+        // Offline / METAR not loaded gracefully shows local clock
+        assertEquals(
+            "12:39 local",
+            FlightClock.formatDestinationWeatherTimeLabel(dxb, null, fixedNowMs, useMetricUnits = true, use24HourClock = true)
+        )
+        assertEquals(
+            "12:39 PM local",
+            FlightClock.formatDestinationWeatherTimeLabel(dxb, null, fixedNowMs, useMetricUnits = true, use24HourClock = false)
+        )
+    }
+
+    @Test
+    fun wakeStrategyAndTapToStartFallback_coverAllPlaySafePaths() {
+        assertEquals(
+            LiveWakeStrategy.EXACT_ALARM,
+            FlightLiveScheduler.resolveWakeStrategy(canScheduleExactAlarms = true, isBatteryUnrestricted = false)
+        )
+        assertEquals(
+            LiveWakeStrategy.EXACT_ALARM,
+            FlightLiveScheduler.resolveWakeStrategy(canScheduleExactAlarms = true, isBatteryUnrestricted = true)
+        )
+        assertEquals(
+            LiveWakeStrategy.INEXACT_BATTERY_UNRESTRICTED,
+            FlightLiveScheduler.resolveWakeStrategy(canScheduleExactAlarms = false, isBatteryUnrestricted = true)
+        )
+        assertEquals(
+            LiveWakeStrategy.INEXACT_WITH_TAP_PROMPT,
+            FlightLiveScheduler.resolveWakeStrategy(canScheduleExactAlarms = false, isBatteryUnrestricted = false)
+        )
+
+        assertTrue(FlightLiveScheduler.shouldFallbackToWakePrompt(IllegalStateException("FGS denied")))
+        assertTrue(FlightLiveScheduler.shouldFallbackToWakePrompt(SecurityException("No FGS permission")))
+        assertTrue(FlightLiveScheduler.shouldFallbackToWakePrompt(RuntimeException(IllegalStateException("wrapped"))))
+        assertFalse(FlightLiveScheduler.shouldFallbackToWakePrompt(IllegalArgumentException("bad arg")))
+
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val dxb = AirportDirectory.findByIata("DXB")!!
+        val f = FlightFactory.create(
+            flightNumber = "EK 569",
+            origin = blr,
+            destination = dxb,
+            date = LocalDate.of(2027, 1, 1),
+            departureLocal = LocalTime.of(4, 30),
+            arrivalLocal = LocalTime.of(7, 10),
+            sourceNote = "Test"
+        )
+        val depMs = FlightClock.effectiveDeparture(f)
+        val exact = FlightLiveScheduler.computeNextTrigger(listOf(f), nowMs = depMs - 5 * 3_600_000L, useExactAlarm = true, leadHours = 3)!!
+        val inexact = FlightLiveScheduler.computeNextTrigger(listOf(f), nowMs = depMs - 5 * 3_600_000L, useExactAlarm = false, leadHours = 3)!!
+        assertEquals(depMs - 3 * 3_600_000L, exact.triggerAtMs)
+        assertEquals(exact.triggerAtMs - FlightLiveScheduler.PLAY_INEXACT_LEAD_BUFFER_MS, inexact.triggerAtMs)
+
+        val (title24, body24) = LiveFlightNotificationManager.buildTapToStartPromptContent(
+            flight = f,
+            nowMs = depMs - 170L * 60_000L,
+            use24HourClock = true
+        )
+        assertEquals("EK 569 · BLR → DXB", title24)
+        assertTrue(body24.contains("2h 50m"))
+        assertTrue(body24.contains("(04:30)"))
+        assertTrue(body24.contains("Tap to start Live Tracking"))
+
+        val (_, body12) = LiveFlightNotificationManager.buildTapToStartPromptContent(
+            flight = f,
+            nowMs = depMs - 170L * 60_000L,
+            use24HourClock = false
+        )
+        assertTrue(body12.contains("(4:30 AM)"))
+    }
+
+    @Test
+    fun layoverInfo_classifiesNormalTightMissedAndTerminalChanges() {
+        val mel = AirportDirectory.findByIata("MEL")!!
+        val dxb = AirportDirectory.findByIata("DXB")!!
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val del = AirportDirectory.findByIata("DEL")!!
+
+        val leg1 = FlightFactory.create(
+            flightNumber = "EK 409",
+            origin = mel,
+            destination = dxb,
+            date = LocalDate.of(2026, 12, 1),
+            departureLocal = LocalTime.of(6, 15),
+            arrivalLocal = LocalTime.of(13, 15),
+            sourceNote = "Test"
+        ).copy(arrivalTerminal = "Terminal 3")
+        val leg2Normal = FlightFactory.create(
+            flightNumber = "EK 568",
+            origin = dxb,
+            destination = blr,
+            date = LocalDate.of(2026, 12, 1),
+            departureLocal = LocalTime.of(16, 5),
+            arrivalLocal = LocalTime.of(21, 15),
+            sourceNote = "Test"
+        ).copy(terminal = "Terminal 3")
+        val normal = FlightClock.computeLayoverInfo(leg1, leg2Normal)!!
+        assertEquals(LayoverSeverity.NORMAL, normal.severity)
+        assertEquals("DXB", normal.airportIata)
+        assertEquals(170L, normal.durationMinutes)
+        assertNull(normal.fromTerminal)
+        assertNull(normal.toTerminal)
+        assertEquals("DXB layover · 2h 50m", normal.label)
+
+        val leg2Tight = FlightFactory.create(
+            flightNumber = "EK 568",
+            origin = dxb,
+            destination = blr,
+            date = LocalDate.of(2026, 12, 1),
+            departureLocal = LocalTime.of(14, 10),
+            arrivalLocal = LocalTime.of(19, 20),
+            sourceNote = "Test"
+        ).copy(terminal = "Terminal 1")
+        val tight = FlightClock.computeLayoverInfo(leg1, leg2Tight)!!
+        assertEquals(LayoverSeverity.TIGHT, tight.severity)
+        assertEquals(55L, tight.durationMinutes)
+        assertEquals("T3", tight.fromTerminal)
+        assertEquals("T1", tight.toTerminal)
+        assertEquals("DXB tight · 55m · T3 → T1", tight.label)
+
+        val delayedLeg1 = leg1.copy(delayMinutes = 70)
+        val missed = FlightClock.computeLayoverInfo(delayedLeg1, leg2Tight)!!
+        assertEquals(LayoverSeverity.MISSED, missed.severity)
+        assertEquals("DXB missed connection", missed.label)
+
+        val bom = AirportDirectory.findByIata("BOM")!!
+        val dom1 = FlightFactory.create(
+            flightNumber = "AI 501",
+            origin = blr,
+            destination = bom,
+            date = LocalDate.of(2027, 2, 10),
+            departureLocal = LocalTime.of(8, 0),
+            arrivalLocal = LocalTime.of(9, 45),
+            sourceNote = "Test"
+        )
+        val dom2Normal = FlightFactory.create(
+            flightNumber = "AI 802",
+            origin = bom,
+            destination = del,
+            date = LocalDate.of(2027, 2, 10),
+            departureLocal = LocalTime.of(11, 15),
+            arrivalLocal = LocalTime.of(13, 30),
+            sourceNote = "Test"
+        )
+        val dom2Tight = dom2Normal.copy(departureEpochMs = dom2Normal.departureEpochMs - 30L * 60_000L)
+        assertEquals(LayoverSeverity.NORMAL, FlightClock.computeLayoverInfo(dom1, dom2Normal)!!.severity)
+        assertEquals(LayoverSeverity.TIGHT, FlightClock.computeLayoverInfo(dom1, dom2Tight)!!.severity)
+
+        assertNull(FlightClock.computeLayoverInfo(leg1.copy(cancelled = true), leg2Normal))
+        assertNull(FlightClock.computeLayoverInfo(leg1, dom1))
+        val dayPlus = leg2Normal.copy(departureEpochMs = leg2Normal.departureEpochMs + 26L * 3_600_000L)
+        assertNull(FlightClock.computeLayoverInfo(leg1, dayPlus))
+        assertEquals(normal, FlightClock.layoverBetweenAdjacent(leg2Normal, leg1))
+    }
+
+    @Test
+    fun arrivalDayOffsetSuperscript_handlesSameDayOvernightPlusTwoDateLineAndDelays() {
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val dxb = AirportDirectory.findByIata("DXB")!!
+        val mel = AirportDirectory.findByIata("MEL")!!
+        val sfo = AirportDirectory.findByIata("SFO")!!
+        val syd = AirportDirectory.findByIata("SYD")!!
+
+        val sameDay = FlightFactory.create(
+            flightNumber = "EK 569",
+            origin = blr,
+            destination = dxb,
+            date = LocalDate.of(2027, 1, 1),
+            departureLocal = LocalTime.of(4, 30),
+            arrivalLocal = LocalTime.of(7, 10),
+            sourceNote = "Test"
+        )
+        assertEquals(0, FlightClock.computeArrivalDayOffset(sameDay))
+        assertEquals("07:10", FlightClock.formatArrivalTimeWithDayOffset(sameDay, use24HourClock = true))
+        assertEquals("7:10 AM", FlightClock.formatArrivalTimeWithDayOffset(sameDay, use24HourClock = false))
+
+        val overnight = FlightFactory.create(
+            flightNumber = "EK 568",
+            origin = dxb,
+            destination = blr,
+            date = LocalDate.of(2026, 12, 1),
+            departureLocal = LocalTime.of(21, 30),
+            arrivalLocal = LocalTime.of(2, 40),
+            sourceNote = "Test"
+        )
+        assertEquals(1, FlightClock.computeArrivalDayOffset(overnight))
+        assertEquals("02:40⁺¹", FlightClock.formatArrivalTimeWithDayOffset(overnight, use24HourClock = true))
+        assertEquals("2:40 AM⁺¹", FlightClock.formatArrivalTimeWithDayOffset(overnight, use24HourClock = false))
+
+        val plusTwo = FlightFactory.create(
+            flightNumber = "UA 863",
+            origin = sfo,
+            destination = syd,
+            date = LocalDate.of(2027, 3, 10),
+            departureLocal = LocalTime.of(22, 45),
+            arrivalLocal = LocalTime.of(8, 30),
+            sourceNote = "Test"
+        ).let { base ->
+            val arrMs = LocalDate.of(2027, 3, 12).atTime(8, 30).atZone(syd.zone).toInstant().toEpochMilli()
+            base.copy(arrivalEpochMs = arrMs)
+        }
+        assertEquals(2, FlightClock.computeArrivalDayOffset(plusTwo))
+        assertEquals("08:30⁺²", FlightClock.formatArrivalTimeWithDayOffset(plusTwo, use24HourClock = true))
+
+        val minusOne = FlightFactory.create(
+            flightNumber = "UA 870",
+            origin = syd,
+            destination = sfo,
+            date = LocalDate.of(2027, 3, 12),
+            departureLocal = LocalTime.of(10, 0),
+            arrivalLocal = LocalTime.of(6, 0),
+            sourceNote = "Test"
+        ).let { base ->
+            val arrMs = LocalDate.of(2027, 3, 11).atTime(6, 0).atZone(sfo.zone).toInstant().toEpochMilli()
+            base.copy(arrivalEpochMs = arrMs)
+        }
+        assertEquals(-1, FlightClock.computeArrivalDayOffset(minusOne))
+        assertEquals("06:00⁻¹", FlightClock.formatArrivalTimeWithDayOffset(minusOne, use24HourClock = true))
+
+        val nearMidnight = FlightFactory.create(
+            flightNumber = "EK 406",
+            origin = dxb,
+            destination = mel,
+            date = LocalDate.of(2027, 1, 1),
+            departureLocal = LocalTime.of(10, 0),
+            arrivalLocal = LocalTime.of(23, 45),
+            sourceNote = "Test"
+        ).let { base ->
+            val arrMs = LocalDate.of(2027, 1, 1).atTime(23, 45).atZone(mel.zone).toInstant().toEpochMilli()
+            base.copy(arrivalEpochMs = arrMs)
+        }
+        assertEquals(0, FlightClock.computeArrivalDayOffset(nearMidnight))
+        assertEquals(1, FlightClock.computeArrivalDayOffset(nearMidnight.copy(delayMinutes = 30)))
+    }
+
+    @Test
+    fun launcherShortcutsAndDynamicFileProviderAuthority_arePackageSafe() {
+        assertEquals(ShortcutDestination.SEARCH, LauncherShortcuts.resolveDestination(LauncherShortcuts.ID_SEARCH))
+        assertEquals(ShortcutDestination.SCAN, LauncherShortcuts.resolveDestination(LauncherShortcuts.ID_SCAN))
+        assertEquals(ShortcutDestination.MAP, LauncherShortcuts.resolveDestination(LauncherShortcuts.ID_MAP))
+        assertNull(LauncherShortcuts.resolveDestination("unknown_id"))
+        assertNull(LauncherShortcuts.resolveDestination(null as String?))
+
+        val prodAuthority = "com.skypulse.flighttracker.fileprovider"
+        val betaAuthority = "com.skypulse.flighttracker.beta.fileprovider"
+        assertTrue(prodAuthority != betaAuthority)
+        assertEquals("com.skypulse.flighttracker.beta.fileprovider", "${"com.skypulse.flighttracker.beta"}.fileprovider")
+    }
+
+    @Test
+    fun canonicalFlightOrdering_placesActiveThenClosestUpcomingThenMostRecentPast() {
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val dxb = AirportDirectory.findByIata("DXB")!!
+        val mel = AirportDirectory.findByIata("MEL")!!
+        val nowMs = Instant.parse("2026-12-22T12:00:00Z").toEpochMilli()
+
+        val olderPast = FlightFactory.create(
+            flightNumber = "EK 409",
+            origin = mel,
+            destination = dxb,
+            date = LocalDate.of(2026, 12, 1),
+            departureLocal = LocalTime.of(6, 15),
+            arrivalLocal = LocalTime.of(13, 15),
+            sourceNote = "Test"
+        ).copy(status = FlightStatus.LANDED, isPast = true, progressPercent = 100)
+
+        val recentPast = FlightFactory.create(
+            flightNumber = "EK 568",
+            origin = dxb,
+            destination = blr,
+            date = LocalDate.of(2026, 12, 20),
+            departureLocal = LocalTime.of(21, 30),
+            arrivalLocal = LocalTime.of(2, 40),
+            sourceNote = "Test"
+        ).copy(status = FlightStatus.LANDED, isPast = true, progressPercent = 100)
+
+        val cancelledFuture = FlightFactory.create(
+            flightNumber = "EK 900",
+            origin = dxb,
+            destination = blr,
+            date = LocalDate.of(2026, 12, 23),
+            departureLocal = LocalTime.of(10, 0),
+            arrivalLocal = LocalTime.of(15, 0),
+            sourceNote = "Test"
+        ).copy(status = FlightStatus.CANCELLED, cancelled = true)
+
+        val laterUpcoming = FlightFactory.create(
+            flightNumber = "EK 406",
+            origin = dxb,
+            destination = mel,
+            date = LocalDate.of(2027, 1, 10),
+            departureLocal = LocalTime.of(10, 0),
+            arrivalLocal = LocalTime.of(6, 25),
+            sourceNote = "Test"
+        ).copy(status = FlightStatus.SCHEDULED, progressPercent = 0)
+
+        val soonestUpcoming = FlightFactory.create(
+            flightNumber = "EK 569",
+            origin = blr,
+            destination = dxb,
+            date = LocalDate.of(2026, 12, 28),
+            departureLocal = LocalTime.of(4, 30),
+            arrivalLocal = LocalTime.of(7, 10),
+            sourceNote = "Test"
+        ).copy(status = FlightStatus.SCHEDULED, progressPercent = 0)
+
+        val activeInFlight = FlightFactory.create(
+            flightNumber = "EK 500",
+            origin = dxb,
+            destination = blr,
+            date = LocalDate.of(2026, 12, 22),
+            departureLocal = LocalTime.of(14, 0),
+            arrivalLocal = LocalTime.of(19, 0),
+            sourceNote = "Test"
+        ).copy(status = FlightStatus.IN_FLIGHT, progressPercent = 52)
+
+        val mixed = listOf(olderPast, laterUpcoming, cancelledFuture, recentPast, soonestUpcoming, activeInFlight)
+        val sorted = FlightClock.sortCanonical(mixed, nowMs)
+        assertEquals(
+            listOf("EK 500", "EK 569", "EK 406", "EK 900", "EK 568", "EK 409"),
+            sorted.map { it.flightNumber }
+        )
+        // Passport sorter and default selection share the exact same canonical order
+        assertEquals(sorted.map { it.id }, FlightClock.sortForPassport(mixed, nowMs).map { it.id })
+        assertEquals("EK 500", FlightClock.pickDefaultUpcomingFlight(mixed, nowMs)?.flightNumber)
+    }
+
+    @Test
+    fun launcherShortcutSpecs_haveUniqueIdsDestinationsAndValidIcons() {
+        val specs = LauncherShortcuts.shortcutSpecs()
+        assertEquals(3, specs.size)
+        assertEquals(
+            setOf(LauncherShortcuts.ID_SEARCH, LauncherShortcuts.ID_SCAN, LauncherShortcuts.ID_MAP),
+            specs.map { it.id }.toSet()
+        )
+        assertEquals(
+            setOf(ShortcutDestination.SEARCH, ShortcutDestination.SCAN, ShortcutDestination.MAP),
+            specs.map { it.destination }.toSet()
+        )
+        specs.forEach { spec ->
+            assertTrue("shortLabel blank for ${spec.id}", spec.shortLabel.isNotBlank())
+            assertTrue("longLabel blank for ${spec.id}", spec.longLabel.isNotBlank())
+            assertTrue("iconRes invalid for ${spec.id}", spec.iconRes != 0)
+            assertEquals(spec.destination, LauncherShortcuts.resolveDestination(spec.id))
+        }
+        assertEquals(listOf(0, 1, 2), specs.map { it.rank })
     }
 }

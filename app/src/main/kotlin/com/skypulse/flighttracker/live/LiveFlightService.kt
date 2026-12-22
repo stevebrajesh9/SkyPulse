@@ -8,6 +8,7 @@ import android.os.IBinder
 import com.skypulse.flighttracker.SkyPulseApplication
 import com.skypulse.flighttracker.config.AppConfig
 import com.skypulse.flighttracker.model.AirportWeather
+import com.skypulse.flighttracker.model.AppSettings
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.FlightClock
 import com.skypulse.flighttracker.model.FlightStatus
@@ -43,14 +44,23 @@ object TelemetryPollPolicy {
     private const val MIN = 60_000L
     private const val HOUR = 60 * MIN
 
-    fun cadenceFor(flight: Flight, nowMs: Long): TelemetryPollCadence? {
+    fun cadenceFor(
+        flight: Flight,
+        nowMs: Long,
+        leadHours: Int = AppSettings.DEFAULT_AUTO_LIVE_LEAD_HOURS
+    ): TelemetryPollCadence? {
         if (flight.cancelled) return null
         val dep = FlightClock.effectiveDeparture(flight)
         val arr = FlightClock.effectiveArrival(flight)
-        if (nowMs < dep - 3 * HOUR || nowMs > arr + 30 * MIN) return null
+        val safeLeadHours = AppSettings.coerceLeadHours(leadHours)
+        if (nowMs < dep - safeLeadHours * HOUR || nowMs > arr + 30 * MIN) return null
 
         return when {
-            // T-3h to T-1h: early gate/terminal/delay check every 30m
+            // T-24h to T-6h: quota-safe early delay/schedule check every 2h
+            nowMs < dep - 6 * HOUR -> TelemetryPollCadence(airLabsIntervalMs = 120 * MIN, freeRadarIntervalMs = null)
+            // T-6h to T-3h: early gate/delay check every 60m
+            nowMs < dep - 3 * HOUR -> TelemetryPollCadence(airLabsIntervalMs = 60 * MIN, freeRadarIntervalMs = null)
+            // T-3h to T-1h: gate/terminal/delay check every 30m
             nowMs < dep - 1 * HOUR -> TelemetryPollCadence(airLabsIntervalMs = 30 * MIN, freeRadarIntervalMs = null)
             // T-1h to T+15m: boarding & departure window every 15m
             nowMs <= dep + 15 * MIN -> TelemetryPollCadence(airLabsIntervalMs = 15 * MIN, freeRadarIntervalMs = 10 * MIN)
@@ -87,13 +97,23 @@ class LiveFlightService : Service() {
 
         val known = flightId?.let { id -> app.repository.flights.value.firstOrNull { it.id == id } }
         val resolvedKnown = known?.let { FlightClock.resolve(it, System.currentTimeMillis()) }
-        val useMetric = app.repository.settings.value.useMetricUnits
+        val currentSettings = app.repository.settings.value
+        val useMetric = currentSettings.useMetricUnits
+        val use24h = currentSettings.use24HourClock
+        val leadHours = currentSettings.effectiveAutoLiveLeadHours
         val first = if (resolvedKnown != null) {
-            LiveFlightNotificationManager.buildLiveNotification(this, resolvedKnown, useMetricUnits = useMetric)
+            LiveFlightNotificationManager.buildLiveNotification(
+                this,
+                resolvedKnown,
+                useMetricUnits = useMetric,
+                use24HourClock = use24h,
+                leadHours = leadHours
+            )
         } else {
             LiveFlightNotificationManager.buildPlaceholder(this)
         }
         startForeground(LiveFlightNotificationManager.NOTIFICATION_ID, first, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        LiveFlightNotificationManager.cancelTapToStartPrompt(this)
 
         if (flightId == null) {
             stopTracking()
@@ -103,7 +123,12 @@ class LiveFlightService : Service() {
             triggerImmediateRefresh(flightId)
             if (job?.isActive != true) {
                 begin(flightId, simulate = false, initialSignature = resolvedKnown?.let {
-                    LiveFlightNotificationManager.signature(it, useMetricUnits = useMetric)
+                    LiveFlightNotificationManager.signature(
+                        it,
+                        useMetricUnits = useMetric,
+                        use24HourClock = use24h,
+                        leadHours = leadHours
+                    )
                 })
             }
             return START_REDELIVER_INTENT
@@ -111,7 +136,14 @@ class LiveFlightService : Service() {
         begin(
             flightId = flightId,
             simulate = simulate,
-            initialSignature = resolvedKnown?.let { LiveFlightNotificationManager.signature(it, useMetricUnits = useMetric) }
+            initialSignature = resolvedKnown?.let {
+                LiveFlightNotificationManager.signature(
+                    it,
+                    useMetricUnits = useMetric,
+                    use24HourClock = use24h,
+                    leadHours = leadHours
+                )
+            }
         )
         return START_REDELIVER_INTENT
     }
@@ -126,7 +158,7 @@ class LiveFlightService : Service() {
                 val resolved = FlightClock.resolve(raw, System.currentTimeMillis())
                 val isAirborne = resolved.status == FlightStatus.IN_FLIGHT || resolved.status == FlightStatus.APPROACH
                 val result = if (isAirborne || settings.apiKey.isBlank()) {
-                    app.telemetry.syncAirbornePositionFree(raw)
+                    app.telemetry.syncAirbornePositionFree(raw, leadHours = settings.effectiveAutoLiveLeadHours)
                 } else {
                     app.telemetry.syncFlight(raw, settings)
                 }
@@ -181,13 +213,17 @@ class LiveFlightService : Service() {
             flight: Flight,
             wx: AirportWeather?,
             useMetric: Boolean,
+            use24h: Boolean,
+            leadHours: Int,
             atMs: Long
         ) {
             val sig = LiveFlightNotificationManager.signature(
                 flight = flight,
                 destWeather = wx,
                 useMetricUnits = useMetric,
-                nowMs = atMs
+                nowMs = atMs,
+                use24HourClock = use24h,
+                leadHours = leadHours
             )
             val shouldPost = synchronized(sigLock) {
                 if (LiveFlightNotificationManager.shouldNotify(lastSignature, sig)) {
@@ -203,19 +239,23 @@ class LiveFlightService : Service() {
                     flight = flight,
                     destWeather = wx,
                     useMetricUnits = useMetric,
-                    nowMs = atMs
+                    nowMs = atMs,
+                    use24HourClock = use24h,
+                    leadHours = leadHours
                 )
             }
         }
 
-        combine(repo.flights, ticker) { list, now -> list.firstOrNull { it.id == flightId } to now }
-            .collect { (raw, now) ->
+        combine(repo.flights, repo.settings, ticker) { list, curSettings, now ->
+            Triple(list.firstOrNull { it.id == flightId }, curSettings, now)
+        }
+            .collect { (raw, settings, now) ->
                 if (raw == null) {
                     stopTracking()
                     return@collect
                 }
-                val settings = repo.settings.value
                 val resolved = FlightClock.resolve(raw, now)
+                val leadHours = settings.effectiveAutoLiveLeadHours
 
                 // Keyless NOAA/FAA destination METAR cache refresh (25-min TTL, zero AirLabs quota)
                 val needsDestWeather = resolved.status == FlightStatus.IN_FLIGHT ||
@@ -231,20 +271,28 @@ class LiveFlightService : Service() {
                             val current = repo.flights.value.firstOrNull { it.id == flightId } ?: return@launch
                             val curNow = System.currentTimeMillis()
                             val curResolved = FlightClock.resolve(current, curNow)
-                            notifyIfChanged(curResolved, wx, repo.settings.value.useMetricUnits, curNow)
+                            val curSettings = repo.settings.value
+                            notifyIfChanged(
+                                curResolved,
+                                wx,
+                                curSettings.useMetricUnits,
+                                curSettings.use24HourClock,
+                                curSettings.effectiveAutoLiveLeadHours,
+                                curNow
+                            )
                         }
                     }
                 }
 
                 val activeWx = synchronized(sigLock) { cachedDestWeather }
-                notifyIfChanged(resolved, activeWx, settings.useMetricUnits, now)
+                notifyIfChanged(resolved, activeWx, settings.useMetricUnits, settings.use24HourClock, leadHours, now)
 
                 if (resolved.status == FlightStatus.LANDED && now > FlightClock.effectiveArrival(raw) + AUTO_STOP_AFTER_LANDING_MS) {
                     stopTracking()
                     return@collect
                 }
 
-                val cadence = TelemetryPollPolicy.cadenceFor(raw, now)
+                val cadence = TelemetryPollPolicy.cadenceFor(raw, now, leadHours = leadHours)
                 if (settings.autoSyncLiveNotification && cadence != null) {
                     val isAirborne = resolved.status == FlightStatus.IN_FLIGHT || resolved.status == FlightStatus.APPROACH
                     val isPreDeparture = resolved.status == FlightStatus.SCHEDULED ||
@@ -263,7 +311,7 @@ class LiveFlightService : Service() {
                             if (now - lastFreeRadarSync >= radarInterval) {
                                 lastFreeRadarSync = now
                                 scope.launch {
-                                    val result = app.telemetry.syncAirbornePositionFree(raw)
+                                    val result = app.telemetry.syncAirbornePositionFree(raw, leadHours = leadHours)
                                     if (result.liveMatchFound) {
                                         repo.updateFlight(result.updatedFlight)
                                         val updated = result.updatedFlight
@@ -302,7 +350,7 @@ class LiveFlightService : Service() {
                         cadence.freeRadarIntervalMs != null && now - lastFreeRadarSync >= cadence.freeRadarIntervalMs -> {
                             lastFreeRadarSync = now
                             scope.launch {
-                                val result = app.telemetry.syncAirbornePositionFree(raw)
+                                val result = app.telemetry.syncAirbornePositionFree(raw, leadHours = leadHours)
                                 if (result.liveMatchFound) repo.updateFlight(result.updatedFlight)
                             }
                         }
@@ -320,14 +368,16 @@ class LiveFlightService : Service() {
 
         while (true) {
             val raw = repo.flights.value.firstOrNull { it.id == flightId } ?: run { stopTracking(); return }
-            val useMetric = repo.settings.value.useMetricUnits
+            val curSettings = repo.settings.value
+            val useMetric = curSettings.useMetricUnits
+            val use24h = curSettings.use24HourClock
             val simNow = System.currentTimeMillis()
             _session.value = LiveSession(flightId, simulating = true, simProgress = progress)
             val resolved = FlightClock.resolve(raw, simNow, simProgress = progress)
-            val sig = LiveFlightNotificationManager.signature(resolved, useMetricUnits = useMetric, nowMs = simNow)
+            val sig = LiveFlightNotificationManager.signature(resolved, useMetricUnits = useMetric, nowMs = simNow, use24HourClock = use24h)
             if (LiveFlightNotificationManager.shouldNotify(lastSignature, sig)) {
                 lastSignature = sig
-                LiveFlightNotificationManager.post(this, resolved, useMetricUnits = useMetric, nowMs = simNow)
+                LiveFlightNotificationManager.post(this, resolved, useMetricUnits = useMetric, nowMs = simNow, use24HourClock = use24h)
             }
             if (progress >= 100) {
                 delay(8_000L)

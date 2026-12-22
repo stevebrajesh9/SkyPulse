@@ -12,6 +12,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.skypulse.flighttracker.SkyPulseApplication
+import com.skypulse.flighttracker.model.AppSettings
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.FlightClock
 import kotlinx.coroutines.CoroutineScope
@@ -25,12 +26,22 @@ data class ScheduledLiveTrigger(
     val startImmediately: Boolean
 )
 
+/** How a scheduled Auto Live Update wake can reliably surface on this device. */
+enum class LiveWakeStrategy {
+    /** Exact alarm fires on time and grants an OS exemption to start the foreground service. */
+    EXACT_ALARM,
+    /** Inexact alarm + WorkManager; Battery Unrestricted allows a background FGS start. */
+    INEXACT_BATTERY_UNRESTRICTED,
+    /** Inexact alarm + WorkManager; background FGS start may be denied -> 1-tap prompt fallback. */
+    INEXACT_WITH_TAP_PROMPT
+}
+
 /**
  * Automatically starts the Live Notification 3 hours before a flight's scheduled departure
  * (or immediately if the user adds a flight already inside the T-3h window), and re-arms
  * after device reboots, app updates, or clock/timezone changes.
  *
- * Play-safe dual-layer scheduling (when `SCHEDULE_EXACT_ALARM` is stripped in `playRelease`):
+ * Play-safe tiered scheduling (when optional `SCHEDULE_EXACT_ALARM` is not granted):
  *  - Lead-buffered inexact `AlarmManager` wake (`T - 3h 10m`) so Doze jitter lands near T-3h.
  *  - Backup `WorkManager` `OneTimeWorkRequest` (already bundled via Glance, zero extra permissions).
  *  - Foreground catch-up on `MainActivity.onStart()` so opening the app inside T-3h pins immediately.
@@ -49,13 +60,15 @@ object FlightLiveScheduler {
     fun computeNextTrigger(
         flights: List<Flight>,
         nowMs: Long,
-        useExactAlarm: Boolean = true
+        useExactAlarm: Boolean = true,
+        leadHours: Int = AppSettings.DEFAULT_AUTO_LIVE_LEAD_HOURS
     ): ScheduledLiveTrigger? {
         val next = flights
             .filter { !it.cancelled && !it.isDemo && FlightClock.effectiveArrival(it) > nowMs }
             .minByOrNull { FlightClock.effectiveDeparture(it) }
             ?: return null
-        val rawTriggerAt = FlightClock.effectiveDeparture(next) - PRE_DEPARTURE_WINDOW_MS
+        val leadWindowMs = AppSettings.coerceLeadHours(leadHours) * 3_600_000L
+        val rawTriggerAt = FlightClock.effectiveDeparture(next) - leadWindowMs
         val triggerAt = computeEffectiveWakeTimeMs(rawTriggerAt, useExactAlarm)
         return ScheduledLiveTrigger(
             flight = next,
@@ -63,6 +76,78 @@ object FlightLiveScheduler {
             startImmediately = nowMs >= rawTriggerAt || nowMs >= triggerAt
         )
     }
+
+    /** Convenience overload reading `autoSyncLiveNotification` and `autoLiveLeadHours` from [settings]. */
+    fun computeNextTrigger(
+        flights: List<Flight>,
+        settings: AppSettings,
+        nowMs: Long,
+        useExactAlarm: Boolean = true
+    ): ScheduledLiveTrigger? {
+        if (!settings.autoSyncLiveNotification) return null
+        return computeNextTrigger(
+            flights = flights,
+            nowMs = nowMs,
+            useExactAlarm = useExactAlarm,
+            leadHours = settings.effectiveAutoLiveLeadHours
+        )
+    }
+
+    /** Pure decision helper for the tiered zero-drop wake architecture. */
+    fun resolveWakeStrategy(canScheduleExactAlarms: Boolean, isBatteryUnrestricted: Boolean): LiveWakeStrategy = when {
+        canScheduleExactAlarms -> LiveWakeStrategy.EXACT_ALARM
+        isBatteryUnrestricted -> LiveWakeStrategy.INEXACT_BATTERY_UNRESTRICTED
+        else -> LiveWakeStrategy.INEXACT_WITH_TAP_PROMPT
+    }
+
+    /**
+     * True when a failed `startForegroundService` should fall back to the 1-tap "Start Live Tracking"
+     * notification (`ForegroundServiceStartNotAllowedException` extends `IllegalStateException`).
+     */
+    fun shouldFallbackToWakePrompt(throwable: Throwable): Boolean {
+        var current: Throwable? = throwable
+        var depth = 0
+        while (current != null && depth < 4) {
+            if (current is IllegalStateException || current is SecurityException) return true
+            current = current.cause
+            depth++
+        }
+        return false
+    }
+
+    /**
+     * Starts the Live Update foreground service, or — when Android denies a background FGS start —
+     * posts a high-priority 1-tap "Start Live Tracking" notification so the flight wake is never dropped.
+     * Returns true when the service start was accepted.
+     */
+    fun startLiveServiceOrPostWakePrompt(
+        context: Context,
+        flight: Flight,
+        use24HourClock: Boolean = true,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        return try {
+            LiveFlightService.startLiveNowBar(context, flight.id, simulate = false)
+            true
+        } catch (t: Throwable) {
+            if (shouldFallbackToWakePrompt(t)) {
+                runCatching {
+                    LiveFlightNotificationManager.postTapToStartLiveUpdate(
+                        context = context,
+                        flight = FlightClock.resolve(flight, nowMs),
+                        nowMs = nowMs,
+                        use24HourClock = use24HourClock
+                    )
+                }
+            }
+            false
+        }
+    }
+
+    private fun currentUse24HourClock(context: Context): Boolean =
+        (context.applicationContext as? SkyPulseApplication)
+            ?.let { app -> runCatching { app.repository.settings.value.use24HourClock }.getOrNull() }
+            ?: true
 
     /** Applies a 10-minute lead buffer on Play-safe inexact alarms to absorb Doze/standby deferral. */
     fun computeEffectiveWakeTimeMs(triggerAtMs: Long, useExactAlarm: Boolean): Long =
@@ -72,6 +157,7 @@ object FlightLiveScheduler {
         context: Context,
         flights: List<Flight>,
         enabled: Boolean,
+        leadHours: Int = AppSettings.DEFAULT_AUTO_LIVE_LEAD_HOURS,
         nowMs: Long = System.currentTimeMillis()
     ) {
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
@@ -85,7 +171,12 @@ object FlightLiveScheduler {
             return
         }
 
-        val trigger = computeNextTrigger(flights, nowMs, useExactAlarm = canUseExact)
+        val trigger = computeNextTrigger(
+            flights = flights,
+            nowMs = nowMs,
+            useExactAlarm = canUseExact,
+            leadHours = leadHours
+        )
         if (trigger == null) {
             if (existing != null) alarmManager.cancel(existing)
             cancelBackupWork(context)
@@ -98,9 +189,12 @@ object FlightLiveScheduler {
             val activeSession = LiveFlightService.session.value
             val alreadyPinned = activeSession != null && !activeSession.simulating && activeSession.flightId == trigger.flight.id
             if (!alreadyPinned && LiveFlightNotificationManager.areNotificationsEnabled(context)) {
-                runCatching {
-                    LiveFlightService.startLiveNowBar(context, trigger.flight.id, simulate = false)
-                }
+                startLiveServiceOrPostWakePrompt(
+                    context = context,
+                    flight = trigger.flight,
+                    use24HourClock = currentUse24HourClock(context),
+                    nowMs = nowMs
+                )
             }
             return
         }
@@ -168,7 +262,8 @@ class LiveFlightWakeWorker(
         FlightLiveScheduler.syncSchedule(
             context = applicationContext,
             flights = flights,
-            enabled = true
+            enabled = true,
+            leadHours = settings.effectiveAutoLiveLeadHours
         )
         return Result.success()
     }
@@ -190,16 +285,31 @@ class LiveFlightTriggerReceiver : BroadcastReceiver() {
                         if (target != null && !target.cancelled && settings.autoSyncLiveNotification &&
                             LiveFlightNotificationManager.areNotificationsEnabled(context)
                         ) {
-                            runCatching { LiveFlightService.startLiveNowBar(context, target.id, simulate = false) }
+                            FlightLiveScheduler.startLiveServiceOrPostWakePrompt(
+                                context = context,
+                                flight = target,
+                                use24HourClock = settings.use24HourClock
+                            )
                         } else {
-                            FlightLiveScheduler.syncSchedule(context, flights, settings.autoSyncLiveNotification)
+                            FlightLiveScheduler.syncSchedule(
+                                context = context,
+                                flights = flights,
+                                enabled = settings.autoSyncLiveNotification,
+                                leadHours = settings.effectiveAutoLiveLeadHours
+                            )
                         }
                     }
                     Intent.ACTION_BOOT_COMPLETED,
                     Intent.ACTION_MY_PACKAGE_REPLACED,
                     Intent.ACTION_TIME_CHANGED,
-                    Intent.ACTION_TIMEZONE_CHANGED -> {
-                        FlightLiveScheduler.syncSchedule(context, flights, settings.autoSyncLiveNotification)
+                    Intent.ACTION_TIMEZONE_CHANGED,
+                    AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> {
+                        FlightLiveScheduler.syncSchedule(
+                            context = context,
+                            flights = flights,
+                            enabled = settings.autoSyncLiveNotification,
+                            leadHours = settings.effectiveAutoLiveLeadHours
+                        )
                     }
                 }
             } finally {

@@ -18,6 +18,7 @@ import com.skypulse.flighttracker.data.OpenSkyAdsBProvider
 import com.skypulse.flighttracker.data.WorldLandDirectory
 import com.skypulse.flighttracker.live.FlightLiveScheduler
 import com.skypulse.flighttracker.live.LiveFlightNotificationManager
+import com.skypulse.flighttracker.shortcuts.LauncherShortcuts
 import com.skypulse.flighttracker.ui.widget.SkyPulseFlightWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -80,6 +81,7 @@ class SkyPulseApplication : Application() {
             }
         )
         LiveFlightNotificationManager.ensureChannel(this)
+        LauncherShortcuts.register(this)
         appScope.launch {
             try {
                 AirportDirectory.loadFromAssets(this@SkyPulseApplication)
@@ -97,7 +99,8 @@ class SkyPulseApplication : Application() {
                     FlightLiveScheduler.syncSchedule(
                         context = this@SkyPulseApplication,
                         flights = flights,
-                        enabled = settings.autoSyncLiveNotification
+                        enabled = settings.autoSyncLiveNotification,
+                        leadHours = settings.effectiveAutoLiveLeadHours
                     )
                     runCatching { SkyPulseFlightWidget.updateAllWidgets(this@SkyPulseApplication) }
                 }

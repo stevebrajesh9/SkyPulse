@@ -1038,12 +1038,17 @@ class FlightTelemetryService(
     @Volatile
     private var airLabsBlockedUntil = 0L
 
-    /** True when a live radar lookup is worthwhile (shortly before departure until just after arrival). */
-    fun isInTrackingWindow(flight: Flight, now: Long = nowMs()): Boolean {
+    /** True when a live radar/status lookup is worthwhile (`[-leadHours, +1h]`). */
+    fun isInTrackingWindow(
+        flight: Flight,
+        now: Long = nowMs(),
+        leadHours: Int = AppSettings.DEFAULT_AUTO_LIVE_LEAD_HOURS
+    ): Boolean {
         val dep = FlightClock.effectiveDeparture(flight)
         val arr = FlightClock.effectiveArrival(flight)
+        val beforeDepMs = AppSettings.coerceLeadHours(leadHours) * HOUR
         return !flight.cancelled &&
-            now >= dep - AppConfig.TRACKING_WINDOW_BEFORE_DEP_MS &&
+            now >= dep - beforeDepMs &&
             now <= arr + AppConfig.TRACKING_WINDOW_AFTER_ARR_MS
     }
 
@@ -1055,11 +1060,12 @@ class FlightTelemetryService(
     suspend fun syncFlight(flight: Flight, settings: AppSettings): LiveTelemetrySyncResult =
         withContext(Dispatchers.IO) {
             val now = nowMs()
-            if (!isInTrackingWindow(flight, now)) {
+            val leadHours = settings.effectiveAutoLiveLeadHours
+            if (!isInTrackingWindow(flight, now, leadHours)) {
                 val dep = FlightClock.effectiveDeparture(flight)
                 return@withContext LiveTelemetrySyncResult(
                     flight,
-                    if (now < dep) "Live tracking starts about 3 hours before departure."
+                    if (now < dep) "Live tracking starts about $leadHours hours before departure."
                     else "This flight has already landed.",
                     false
                 )
@@ -1088,10 +1094,13 @@ class FlightTelemetryService(
      * Layer 1 keyless airborne ADS-B lookup (`adsb.lol` → `adsb.fi` → `OpenSky Network`).
      * Consumes ZERO AirLabs quota.
      */
-    suspend fun syncAirbornePositionFree(flight: Flight): LiveTelemetrySyncResult =
+    suspend fun syncAirbornePositionFree(
+        flight: Flight,
+        leadHours: Int = AppSettings.DEFAULT_AUTO_LIVE_LEAD_HOURS
+    ): LiveTelemetrySyncResult =
         withContext(Dispatchers.IO) {
             val now = nowMs()
-            if (!isInTrackingWindow(flight, now)) {
+            if (!isInTrackingWindow(flight, now, leadHours)) {
                 return@withContext LiveTelemetrySyncResult(flight, "Outside tracking window.", false)
             }
             try {

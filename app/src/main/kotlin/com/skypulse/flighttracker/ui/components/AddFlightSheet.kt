@@ -104,6 +104,7 @@ import com.skypulse.flighttracker.data.FlightSearchCandidate
 import com.skypulse.flighttracker.data.MultiFlightTicketResult
 import com.skypulse.flighttracker.data.ParsedFlightLeg
 import com.skypulse.flighttracker.data.ParsedFlightQuery
+import com.skypulse.flighttracker.data.findMatchingSavedFlight
 import com.skypulse.flighttracker.model.Airport
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.ParsedTicketResult
@@ -122,7 +123,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-enum class AddFlightInitialMode { SEARCH, IMPORT_SYNC }
+enum class AddFlightInitialMode { SEARCH, IMPORT_SYNC, SCAN }
 
 private enum class AddSheetMode { SEARCH, ROUTE, IMPORT_SYNC, MULTI_FLIGHT, MANUAL }
 
@@ -153,6 +154,7 @@ fun AddFlightBottomSheet(
     visible: Boolean,
     initialMode: AddFlightInitialMode = AddFlightInitialMode.SEARCH,
     latestUpcomingFlight: Flight?,
+    savedFlights: List<Flight> = emptyList(),
     isScanningTicket: Boolean,
     parsedTicket: ParsedTicketResult?,
     parsedMultiTicket: MultiFlightTicketResult? = null,
@@ -176,6 +178,7 @@ fun AddFlightBottomSheet(
     onImportMultiTicketLegs: (List<ParsedFlightLeg>) -> Unit = {},
     onParseBookingEmailText: (String) -> Boolean = { false },
     onDidParseSharedLink: () -> Unit = {},
+    onScanShortcutLaunched: () -> Unit = {},
     onOpenFractionChanged: (Float) -> Unit,
     onDismiss: () -> Unit,
     onAddManualFlight: (
@@ -246,16 +249,26 @@ fun AddFlightBottomSheet(
         }
     }
 
+    val documentPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) onUploadTicketUri(uri)
+    }
+
     // Reset to requested initial view each time sheet re-opens
     LaunchedEffect(visible, initialMode) {
         if (visible) {
             modeName = when (initialMode) {
-                AddFlightInitialMode.IMPORT_SYNC -> AddSheetMode.IMPORT_SYNC.name
+                AddFlightInitialMode.IMPORT_SYNC, AddFlightInitialMode.SCAN -> AddSheetMode.IMPORT_SYNC.name
                 AddFlightInitialMode.SEARCH -> AddSheetMode.SEARCH.name
             }
             searchQuery = ""
             onClearSearch()
             onClearKeylessRoute()
+            if (initialMode == AddFlightInitialMode.SCAN) {
+                onScanShortcutLaunched()
+                documentPicker.launch(arrayOf("application/pdf", "image/*"))
+            }
         }
     }
 
@@ -267,12 +280,6 @@ fun AddFlightBottomSheet(
             destQuery = keylessRouteResult.destinationIata
             sourceNote = "Keyless Route (${keylessRouteResult.source})"
         }
-    }
-
-    val documentPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) onUploadTicketUri(uri)
     }
 
     AppleSheetOverlay(
@@ -490,6 +497,7 @@ fun AddFlightBottomSheet(
 
                     AddSheetMode.MULTI_FLIGHT -> MultiFlightChecklistView(
                         multiTicket = parsedMultiTicket,
+                        savedFlights = savedFlights,
                         onAddLegs = { selectedLegs ->
                             onImportMultiTicketLegs(selectedLegs)
                             requestClose()
@@ -509,6 +517,7 @@ fun AddFlightBottomSheet(
                         boardingTimeText = boardingTimeText, onBoardingTimeText = { boardingTimeText = it },
                         bookingRef = bookingRef, onBookingRef = { bookingRef = it },
                         parsedTicket = parsedTicket,
+                        savedFlights = savedFlights,
                         hasAirLabsKey = hasAirLabsKey,
                         isLookingUpRoute = isLookingUpRoute,
                         keylessRouteResult = keylessRouteResult,
@@ -2110,6 +2119,7 @@ private fun ManualFlightFormView(
     boardingTimeText: String, onBoardingTimeText: (String) -> Unit,
     bookingRef: String, onBookingRef: (String) -> Unit,
     parsedTicket: ParsedTicketResult?,
+    savedFlights: List<Flight> = emptyList(),
     hasAirLabsKey: Boolean = true,
     isLookingUpRoute: Boolean = false,
     keylessRouteResult: RouteMetadata? = null,
@@ -2127,6 +2137,17 @@ private fun ManualFlightFormView(
     }
     val destSuggestions = remember(destQuery, resolvedDest) {
         if (resolvedDest == null) AirportDirectory.search(destQuery, 4) else emptyList()
+    }
+
+    val parsedManualDate = remember(flightDateText) { parseFlexibleDate(flightDateText) ?: LocalDate.now() }
+    val matchedSavedFlight = remember(savedFlights, flightNumber, parsedManualDate, originQuery, destQuery) {
+        findMatchingSavedFlight(
+            existingFlights = savedFlights,
+            flightNumber = flightNumber,
+            departureDate = parsedManualDate,
+            originIata = originQuery,
+            destinationIata = destQuery
+        )
     }
 
     Column(
@@ -2155,9 +2176,30 @@ private fun ManualFlightFormView(
                 Text(parsedTicket.rawSummary, fontSize = 12.sp, color = colors.emerald, fontWeight = FontWeight.Medium)
             }
         }
+        if (matchedSavedFlight != null) {
+            Surface(
+                color = colors.cyanDim,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, colors.cyan.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.Sync, contentDescription = null, tint = colors.cyan, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = "Matches saved flight · Will update with new boarding details",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.cyan
+                    )
+                }
+            }
+        }
 
         val fieldColors = themedFieldColors()
-        val parsedManualDate = remember(flightDateText) { parseFlexibleDate(flightDateText) ?: LocalDate.now() }
         OutlinedTextField(
             value = flightNumber, onValueChange = { onFlightNumber(it.uppercase()); validationError = null },
             label = { Text("Flight #") }, placeholder = { Text("SQ 509") }, singleLine = true,
@@ -2328,7 +2370,11 @@ private fun ManualFlightFormView(
             colors = ButtonDefaults.buttonColors(containerColor = colors.inverseSurface, contentColor = colors.inverseOnSurface),
             modifier = Modifier.fillMaxWidth().height(52.dp)
         ) {
-            Text("Add Flight", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text = if (matchedSavedFlight != null) "Update Existing" else "Add Flight",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }
@@ -2336,6 +2382,7 @@ private fun ManualFlightFormView(
 @Composable
 private fun MultiFlightChecklistView(
     multiTicket: MultiFlightTicketResult?,
+    savedFlights: List<Flight> = emptyList(),
     onAddLegs: (List<ParsedFlightLeg>) -> Unit
 ) {
     val colors = SkyPulseTheme.colors
@@ -2352,6 +2399,12 @@ private fun MultiFlightChecklistView(
     var legs by remember(multiTicket) { mutableStateOf(multiTicket.legs) }
     var editingIndex by remember(multiTicket) { mutableStateOf<Int?>(null) }
     val selectedLegs = remember(legs) { legs.filter { it.isSelected && it.canImport } }
+    val matchingSelectedCount = remember(selectedLegs, savedFlights) {
+        selectedLegs.count { leg ->
+            findMatchingSavedFlight(savedFlights, leg.flightNumber, leg.flightDate, leg.originIata, leg.destinationIata) != null
+        }
+    }
+    val newSelectedCount = (selectedLegs.size - matchingSelectedCount).coerceAtLeast(0)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -2391,6 +2444,9 @@ private fun MultiFlightChecklistView(
         legs.forEachIndexed { idx, leg ->
             item(key = "leg_${idx}_${leg.flightNumber}_${leg.originIata}_${leg.destinationIata}") {
                 val isEditing = editingIndex == idx
+                val matchesSaved = remember(savedFlights, leg) {
+                    findMatchingSavedFlight(savedFlights, leg.flightNumber, leg.flightDate, leg.originIata, leg.destinationIata) != null
+                }
                 val fieldColors = themedFieldColors()
                 Surface(
                     color = colors.cardSurface,
@@ -2453,14 +2509,34 @@ private fun MultiFlightChecklistView(
                                 }
                                 Text(meta, fontSize = 11.sp, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 val details = buildList {
-                                    if (!leg.terminal.isNullOrBlank()) add("T${leg.terminal}")
+                                    if (!leg.terminal.isNullOrBlank()) {
+                                        val shortT = com.skypulse.flighttracker.model.formatTerminalShort(leg.terminal)
+                                        if (shortT != "—") add(shortT)
+                                    }
                                     if (!leg.gate.isNullOrBlank()) add("Gate ${leg.gate}")
                                     if (!leg.seat.isNullOrBlank()) add("Seat ${leg.seat}")
+                                    if (!leg.aircraftType.isNullOrBlank()) add(leg.aircraftType)
                                     if (!leg.cabinClass.isNullOrBlank()) add(leg.cabinClass)
                                     if (!leg.sectionHint.isNullOrBlank()) add(leg.sectionHint)
                                 }.joinToString(" • ")
                                 if (details.isNotBlank()) {
                                     Text(details, fontSize = 10.sp, color = colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                if (matchesSaved) {
+                                    Spacer(Modifier.height(3.dp))
+                                    Surface(
+                                        color = colors.cyanDim,
+                                        shape = RoundedCornerShape(6.dp),
+                                        border = BorderStroke(0.6.dp, colors.cyan.copy(alpha = 0.35f))
+                                    ) {
+                                        Text(
+                                            text = "Matches saved flight · Will update",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.cyan,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
                                 }
                             }
                             Icon(
@@ -2577,8 +2653,16 @@ private fun MultiFlightChecklistView(
                 ),
                 modifier = Modifier.fillMaxWidth().height(50.dp)
             ) {
+                val ctaLabel = when {
+                    selectedLegs.isEmpty() -> "Select Flights"
+                    matchingSelectedCount == selectedLegs.size && selectedLegs.size == 1 -> "Update Existing"
+                    matchingSelectedCount == selectedLegs.size -> "Update Existing (${selectedLegs.size})"
+                    matchingSelectedCount > 0 && newSelectedCount > 0 -> "Add & Update ${selectedLegs.size} Flights"
+                    selectedLegs.size == 1 -> "Add 1 Flight"
+                    else -> "Add All ${selectedLegs.size} Flights"
+                }
                 Text(
-                    text = if (selectedLegs.size == 1) "Add 1 Flight" else "Add All ${selectedLegs.size} Flights",
+                    text = ctaLabel,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
                 )

@@ -203,8 +203,8 @@ android {
     // compileSdk/targetSdk stay at 36; Android 17 runs API-36 packages unchanged.
     minSdk = 34
     targetSdk = 36
-    versionCode = 24
-    versionName = "4.3.4"
+    versionCode = 25
+    versionName = "4.3.5"
     buildConfigField("String", "DEFAULT_AIRLABS_API_KEY", "\"\"")
     buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
 
@@ -222,6 +222,11 @@ android {
     }
     create("play") {
       dimension = "distribution"
+      buildConfigField("boolean", "ENABLE_IN_APP_UPDATER", "false")
+    }
+    create("beta") {
+      dimension = "distribution"
+      applicationIdSuffix = ".beta"
       buildConfigField("boolean", "ENABLE_IN_APP_UPDATER", "false")
     }
   }
@@ -299,7 +304,7 @@ androidComponents {
       .withFlavor("distribution" to "github")
       .withBuildType("release")
   ) { variant ->
-    val releaseVersion = android.defaultConfig.versionName ?: "4.3.4"
+    val releaseVersion = android.defaultConfig.versionName ?: "4.3.5"
     val taskName = "rename${variant.name.replaceFirstChar { it.uppercase() }}Apk"
     val renameTask = tasks.register<RenameReleaseApkTask>(taskName) {
       targetFileName.set("SkyPulse-v$releaseVersion-arm64-v8a.apk")
@@ -337,6 +342,28 @@ androidComponents {
       .toTransformMany(SingleArtifact.APK)
     rotateTask.configure {
       this.transformationRequest.set(rotateTransformationRequest)
+    }
+  }
+
+  // Side-by-side beta test APK (com.skypulse.flighttracker.beta, NO v3.1 lineage).
+  onVariants(
+    selector()
+      .withFlavor("distribution" to "beta")
+      .withBuildType("release")
+  ) { variant ->
+    val releaseVersion = android.defaultConfig.versionName ?: "4.3.5"
+    val taskName = "rename${variant.name.replaceFirstChar { it.uppercase() }}Apk"
+    val renameTask = tasks.register<RenameReleaseApkTask>(taskName) {
+      targetFileName.set("SkyPulse-v$releaseVersion-beta-arm64-v8a.apk")
+    }
+    val transformationRequest = variant.artifacts.use(renameTask)
+      .wiredWithDirectories(
+        RenameReleaseApkTask::inputDir,
+        RenameReleaseApkTask::outputDir
+      )
+      .toTransformMany(SingleArtifact.APK)
+    renameTask.configure {
+      this.transformationRequest.set(transformationRequest)
     }
   }
 }

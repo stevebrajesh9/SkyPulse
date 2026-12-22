@@ -56,6 +56,7 @@ import androidx.glance.unit.ColorProvider
 import androidx.glance.unit.ColorProvider as FixedColorProvider
 import com.skypulse.flighttracker.MainActivity
 import com.skypulse.flighttracker.R
+import com.skypulse.flighttracker.model.AppSettings
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.FlightClock
 import com.skypulse.flighttracker.model.FlightStatus
@@ -217,9 +218,10 @@ object WidgetThemeResolver {
     fun computeSignature(
         flight: Flight?,
         theme: WidgetTheme,
-        extraMeta: String = ""
+        extraMeta: String = "",
+        use24HourClock: Boolean = true
     ): String {
-        if (flight == null) return "empty|${theme.storageKey}|$extraMeta"
+        if (flight == null) return "empty|${theme.storageKey}|$extraMeta|$use24HourClock"
         return buildString {
             append(flight.id).append('|')
             append(theme.storageKey).append('|')
@@ -227,7 +229,7 @@ object WidgetThemeResolver {
             append(flight.status.name).append('|')
             append(flight.progressPercent.coerceIn(0, 100)).append('|')
             append(flight.origin.iata).append('>').append(flight.destination.iata).append('|')
-            append(flight.departureTime).append('-').append(flight.arrivalTime).append('|')
+            append(flight.formatDepartureTime(use24HourClock)).append('-').append(FlightClock.formatArrivalTimeWithDayOffset(flight, use24HourClock)).append('|')
             append(flight.formattedTimeRemaining).append('|')
             append(flight.shortTerminal).append('|')
             append(flight.gate).append('|')
@@ -235,6 +237,7 @@ object WidgetThemeResolver {
             append(flight.delayMinutes).append('|')
             append(flight.displayAircraftLabel).append('|')
             append(flight.flightDate).append('|')
+            append(use24HourClock).append('|')
             append(extraMeta)
         }
     }
@@ -275,7 +278,7 @@ object WidgetThemeResolver {
     }
 
     /** Pure-Kotlin phase-aware Row 3 info line for the sleek `2×1` pill (zero placeholders). */
-    fun buildCompact2x1Subline(flight: Flight): String = when (flight.status) {
+    fun buildCompact2x1Subline(flight: Flight, use24HourClock: Boolean = true): String = when (flight.status) {
         FlightStatus.SCHEDULED, FlightStatus.BOARDING, FlightStatus.DELAYED -> {
             val termGate = listOf(
                 flight.shortTerminal.takeIf { it != "—" && it.isNotBlank() }.orEmpty(),
@@ -283,12 +286,12 @@ object WidgetThemeResolver {
             ).filter { it.isNotBlank() }.joinToString(" ")
             val seatPart = flight.seat.trim().takeIf { it.isNotBlank() }?.let { "Seat $it" }
             buildList {
-                add("Dep ${flight.departureTime}")
+                add("Dep ${flight.formatDepartureTime(use24HourClock)}")
                 if (termGate.isNotBlank()) add(termGate)
                 else if (seatPart != null) add(seatPart)
             }.joinToString(" · ")
         }
-        FlightStatus.DEPARTED -> "Taxi · Arr ${flight.arrivalTime} ${flight.destination.iata}"
+        FlightStatus.DEPARTED -> "Taxi · Arr ${FlightClock.formatArrivalTimeWithDayOffset(flight, use24HourClock)} ${flight.destination.iata}"
         FlightStatus.IN_FLIGHT, FlightStatus.APPROACH -> {
             val arrTermGate = listOf(
                 flight.shortArrivalTerminal.takeIf { it != "—" && it.isNotBlank() }.orEmpty(),
@@ -296,7 +299,7 @@ object WidgetThemeResolver {
             ).filter { it.isNotBlank() }.joinToString(" ")
             val liveAlt = if (flight.altitudeFeet > 0) "${flight.altitudeFeet / 1000}k ft" else ""
             buildList {
-                add("Arr ${flight.arrivalTime} ${flight.destination.iata}")
+                add("Arr ${FlightClock.formatArrivalTimeWithDayOffset(flight, use24HourClock)} ${flight.destination.iata}")
                 if (arrTermGate.isNotBlank()) add(arrTermGate)
                 else if (liveAlt.isNotBlank()) add(liveAlt)
             }.joinToString(" · ")
@@ -308,7 +311,7 @@ object WidgetThemeResolver {
                 flight.delayMinutes > 5 -> "+${flight.delayMinutes}m late"
                 else -> "On time"
             }
-            "Arr ${flight.arrivalTime} · $detail"
+            "Arr ${FlightClock.formatArrivalTimeWithDayOffset(flight, use24HourClock)} · $detail"
         }
         FlightStatus.CANCELLED -> "Cancelled · Rebook"
     }
@@ -401,6 +404,7 @@ abstract class BaseSkyPulseFlightWidget(
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val nextFlight = runCatching { SkyPulseFlightWidget.loadNextFlight(context) }.getOrNull()
+        val use24HourClock = runCatching { SkyPulseFlightWidget.loadUse24HourClock(context) }.getOrDefault(true)
         val savedThemeKey = runCatching {
             getAppWidgetState(context, PreferencesGlanceStateDefinition, id)[SkyPulseWidgetPreferences.THEME_KEY]
         }.getOrNull()
@@ -411,7 +415,8 @@ abstract class BaseSkyPulseFlightWidget(
                 context = context,
                 flight = nextFlight,
                 theme = theme,
-                formFactor = resolvedFormFactor
+                formFactor = resolvedFormFactor,
+                use24HourClock = use24HourClock
             )
         }
     }
@@ -483,6 +488,12 @@ class SkyPulseFlightWidget : BaseSkyPulseFlightWidget(WidgetFormFactor.SIZE_4X3)
             WidgetFormFactor.SIZE_4X3 -> SkyPulseFlightWidget()
         }
 
+        fun loadUse24HourClock(context: Context): Boolean = runCatching {
+            val file = File(context.filesDir, "skypulse_settings_v2.json")
+            if (!file.exists()) return@runCatching true
+            json.decodeFromString<AppSettings>(file.readText()).use24HourClock
+        }.getOrDefault(true)
+
         fun loadNextFlight(context: Context): Flight? = runCatching {
             val file = File(context.filesDir, "skypulse_flights_v2.json")
             if (!file.exists()) return@runCatching null
@@ -490,20 +501,21 @@ class SkyPulseFlightWidget : BaseSkyPulseFlightWidget(WidgetFormFactor.SIZE_4X3)
                 ?: return@runCatching null
             val now = System.currentTimeMillis()
             val resolved = saved.map { FlightClock.resolve(it, now) }
-            resolved.firstOrNull { !it.isPast } ?: resolved.firstOrNull()
+            FlightClock.pickDefaultUpcomingFlight(resolved, now)
         }.getOrNull()
 
         /** Updates every placed SkyPulse widget across all 4 receivers (`2x1`, `2x2`, `4x2`, `4x3`). */
         suspend fun updateAllWidgets(context: Context) {
             val manager = GlanceAppWidgetManager(context)
             val flight = loadNextFlight(context)
+            val use24h = loadUse24HourClock(context)
             for (widget in allWidgets()) {
                 val ids = runCatching { manager.getGlanceIds(widget.javaClass) }.getOrDefault(emptyList())
                 for (glanceId in ids) {
                     runCatching {
                         val prefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)
                         val theme = WidgetThemeResolver.fromStorageKey(prefs[SkyPulseWidgetPreferences.THEME_KEY])
-                        val nextSig = WidgetThemeResolver.computeSignature(flight, theme)
+                        val nextSig = WidgetThemeResolver.computeSignature(flight, theme, use24HourClock = use24h)
                         updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { cur ->
                             cur.toMutablePreferences().apply {
                                 this[SkyPulseWidgetPreferences.SIGNATURE_KEY] = nextSig
@@ -519,6 +531,7 @@ class SkyPulseFlightWidget : BaseSkyPulseFlightWidget(WidgetFormFactor.SIZE_4X3)
         suspend fun updateAllIfChanged(context: Context) {
             val manager = GlanceAppWidgetManager(context)
             val flight = loadNextFlight(context)
+            val use24h = loadUse24HourClock(context)
             for (widget in allWidgets()) {
                 val ids = runCatching { manager.getGlanceIds(widget.javaClass) }.getOrDefault(emptyList())
                 for (glanceId in ids) {
@@ -526,7 +539,7 @@ class SkyPulseFlightWidget : BaseSkyPulseFlightWidget(WidgetFormFactor.SIZE_4X3)
                         val prefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)
                         val theme = WidgetThemeResolver.fromStorageKey(prefs[SkyPulseWidgetPreferences.THEME_KEY])
                         val prevSig = prefs[SkyPulseWidgetPreferences.SIGNATURE_KEY]
-                        val nextSig = WidgetThemeResolver.computeSignature(flight, theme)
+                        val nextSig = WidgetThemeResolver.computeSignature(flight, theme, use24HourClock = use24h)
                         if (WidgetThemeResolver.shouldUpdateWidget(prevSig, nextSig)) {
                             updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { cur ->
                                 cur.toMutablePreferences().apply {
@@ -547,9 +560,10 @@ class SkyPulseFlightWidget : BaseSkyPulseFlightWidget(WidgetFormFactor.SIZE_4X3)
             formFactor: WidgetFormFactor = WidgetFormFactor.SIZE_4X3
         ) {
             val flight = loadNextFlight(context)
+            val use24h = loadUse24HourClock(context)
             val prefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)
             val theme = WidgetThemeResolver.fromStorageKey(prefs[SkyPulseWidgetPreferences.THEME_KEY])
-            val nextSig = WidgetThemeResolver.computeSignature(flight, theme)
+            val nextSig = WidgetThemeResolver.computeSignature(flight, theme, use24HourClock = use24h)
             updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { cur ->
                 cur.toMutablePreferences().apply {
                     this[SkyPulseWidgetPreferences.SIGNATURE_KEY] = nextSig
@@ -565,7 +579,8 @@ private fun WidgetContent(
     context: Context,
     flight: Flight?,
     theme: WidgetTheme,
-    formFactor: WidgetFormFactor
+    formFactor: WidgetFormFactor,
+    use24HourClock: Boolean = true
 ) {
     val widgetColors = GlanceWidgetColors.forTheme(theme)
     val systemIsDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
@@ -612,7 +627,8 @@ private fun WidgetContent(
                         context = context,
                         flight = flight,
                         widgetColors = widgetColors,
-                        palette = resolvedPalette
+                        palette = resolvedPalette,
+                        use24HourClock = use24HourClock
                     )
                 }
             }
@@ -643,27 +659,31 @@ private fun WidgetContent(
                     context = context,
                     flight = flight,
                     widgetColors = widgetColors,
-                    palette = resolvedPalette
+                    palette = resolvedPalette,
+                    use24HourClock = use24HourClock
                 )
                 WidgetFormFactor.SIZE_2X2 -> Compact2x2FlightBody(
                     context = context,
                     flight = flight,
                     widgetColors = widgetColors,
-                    palette = resolvedPalette
+                    palette = resolvedPalette,
+                    use24HourClock = use24HourClock
                 )
                 WidgetFormFactor.SIZE_4X2 -> Medium4x2FlightBody(
                     context = context,
                     flight = flight,
                     widgetColors = widgetColors,
                     palette = resolvedPalette,
-                    innerRadius = innerRadius
+                    innerRadius = innerRadius,
+                    use24HourClock = use24HourClock
                 )
                 WidgetFormFactor.SIZE_4X3 -> Expanded4x3FlightBody(
                     context = context,
                     flight = flight,
                     widgetColors = widgetColors,
                     palette = resolvedPalette,
-                    innerRadius = innerRadius
+                    innerRadius = innerRadius,
+                    use24HourClock = use24HourClock
                 )
             }
         }
@@ -745,7 +765,8 @@ private fun Pill2x1FlightBody(
     context: Context,
     flight: Flight,
     widgetColors: GlanceWidgetColors,
-    palette: WidgetPalette
+    palette: WidgetPalette,
+    use24HourClock: Boolean = true
 ) {
     val statusColor = widgetColors.statusColor(flight.status, flight.isOnTime)
     val statusColorArgb = WidgetThemeResolver.resolveStatusColorArgb(palette, flight.status, flight.isOnTime)
@@ -757,7 +778,7 @@ private fun Pill2x1FlightBody(
         activeColorArgb = statusColorArgb.toInt(),
         trackColorArgb = palette.trackRemainingArgb.toInt()
     )
-    val subline = WidgetThemeResolver.buildCompact2x1Subline(flight)
+    val subline = WidgetThemeResolver.buildCompact2x1Subline(flight, use24HourClock = use24HourClock)
 
     Column(
         modifier = GlanceModifier.fillMaxSize(),
@@ -825,7 +846,8 @@ private fun Compact2x2FlightBody(
     context: Context,
     flight: Flight,
     widgetColors: GlanceWidgetColors,
-    palette: WidgetPalette
+    palette: WidgetPalette,
+    use24HourClock: Boolean = true
 ) {
     val statusColor = widgetColors.statusColor(flight.status, flight.isOnTime)
     val statusColorArgb = WidgetThemeResolver.resolveStatusColorArgb(palette, flight.status, flight.isOnTime)
@@ -892,13 +914,13 @@ private fun Compact2x2FlightBody(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = flight.departureTime,
+                text = flight.formatDepartureTime(use24HourClock),
                 style = TextStyle(color = widgetColors.secondaryText, fontSize = 11.sp, fontWeight = FontWeight.Medium),
                 maxLines = 1
             )
             Spacer(GlanceModifier.defaultWeight())
             Text(
-                text = if (flight.gate.isNotBlank()) "Gate ${flight.gate}" else flight.arrivalTime,
+                text = if (flight.gate.isNotBlank()) "Gate ${flight.gate}" else FlightClock.formatArrivalTimeWithDayOffset(flight, use24HourClock),
                 style = TextStyle(color = widgetColors.mutedText, fontSize = 10.sp, fontWeight = FontWeight.Medium),
                 maxLines = 1
             )
@@ -912,7 +934,8 @@ private fun Medium4x2FlightBody(
     flight: Flight,
     widgetColors: GlanceWidgetColors,
     palette: WidgetPalette,
-    innerRadius: Dp
+    innerRadius: Dp,
+    use24HourClock: Boolean = true
 ) {
     val statusColor = widgetColors.statusColor(flight.status, flight.isOnTime)
     val statusColorArgb = WidgetThemeResolver.resolveStatusColorArgb(palette, flight.status, flight.isOnTime)
@@ -931,7 +954,7 @@ private fun Medium4x2FlightBody(
     ) {
         WidgetHeaderRow(flight = flight, widgetColors = widgetColors, statusColor = statusColor, innerRadius = innerRadius)
         Spacer(GlanceModifier.height(8.dp))
-        WidgetRouteRow(flight = flight, widgetColors = widgetColors, trackBmp = trackBmp, iataSizeSp = 22)
+        WidgetRouteRow(flight = flight, widgetColors = widgetColors, trackBmp = trackBmp, iataSizeSp = 22, use24HourClock = use24HourClock)
         Spacer(GlanceModifier.height(8.dp))
         WidgetBottomStrip(flight = flight, widgetColors = widgetColors)
     }
@@ -943,7 +966,8 @@ private fun Expanded4x3FlightBody(
     flight: Flight,
     widgetColors: GlanceWidgetColors,
     palette: WidgetPalette,
-    innerRadius: Dp
+    innerRadius: Dp,
+    use24HourClock: Boolean = true
 ) {
     val statusColor = widgetColors.statusColor(flight.status, flight.isOnTime)
     val statusColorArgb = WidgetThemeResolver.resolveStatusColorArgb(palette, flight.status, flight.isOnTime)
@@ -962,7 +986,7 @@ private fun Expanded4x3FlightBody(
     ) {
         WidgetHeaderRow(flight = flight, widgetColors = widgetColors, statusColor = statusColor, innerRadius = innerRadius)
         Spacer(GlanceModifier.height(10.dp))
-        WidgetRouteRow(flight = flight, widgetColors = widgetColors, trackBmp = trackBmp, iataSizeSp = 26)
+        WidgetRouteRow(flight = flight, widgetColors = widgetColors, trackBmp = trackBmp, iataSizeSp = 26, use24HourClock = use24HourClock)
         Spacer(GlanceModifier.height(6.dp))
         Row(modifier = GlanceModifier.fillMaxWidth()) {
             Text(
@@ -1089,7 +1113,8 @@ private fun WidgetRouteRow(
     flight: Flight,
     widgetColors: GlanceWidgetColors,
     trackBmp: Bitmap,
-    iataSizeSp: Int
+    iataSizeSp: Int,
+    use24HourClock: Boolean = true
 ) {
     Row(
         modifier = GlanceModifier.fillMaxWidth(),
@@ -1106,7 +1131,7 @@ private fun WidgetRouteRow(
                 maxLines = 1
             )
             Text(
-                text = flight.departureTime,
+                text = flight.formatDepartureTime(use24HourClock),
                 style = TextStyle(
                     color = widgetColors.secondaryText,
                     fontSize = 12.sp,
@@ -1134,7 +1159,7 @@ private fun WidgetRouteRow(
                 maxLines = 1
             )
             Text(
-                text = flight.arrivalTime,
+                text = FlightClock.formatArrivalTimeWithDayOffset(flight, use24HourClock),
                 style = TextStyle(
                     color = widgetColors.secondaryText,
                     fontSize = 12.sp,

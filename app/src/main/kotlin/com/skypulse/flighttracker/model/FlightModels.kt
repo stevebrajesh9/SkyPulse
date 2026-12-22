@@ -284,11 +284,28 @@ data class Flight(
 
     /** Local departure time at origin (including delay), 24h "HH:mm". */
     val departureTime: String
-        get() = TIME_FMT.format(Instant.ofEpochMilli(departureEpochMs + delayMinutes * 60_000L).atZone(origin.zone))
+        get() = formatDepartureTime(use24HourClock = true)
 
     /** Local arrival time at destination (including delay), 24h "HH:mm". */
     val arrivalTime: String
-        get() = TIME_FMT.format(Instant.ofEpochMilli(arrivalEpochMs + delayMinutes * 60_000L).atZone(destination.zone))
+        get() = formatArrivalTime(use24HourClock = true)
+
+    /** Formatted departure time at origin respecting [use24HourClock]. */
+    fun formatDepartureTime(use24HourClock: Boolean = true): String =
+        FlightClock.formatTime(FlightClock.effectiveDeparture(this), origin.zone, use24HourClock)
+
+    /** Formatted arrival time at destination respecting [use24HourClock]. */
+    fun formatArrivalTime(use24HourClock: Boolean = true): String =
+        FlightClock.formatTime(FlightClock.effectiveArrival(this), destination.zone, use24HourClock)
+
+    /** Formatted boarding time at origin respecting [use24HourClock]. */
+    fun formatBoardingTime(use24HourClock: Boolean = true): String {
+        if (boardingTimeOverride.isNotBlank()) {
+            return FlightClock.formatClockString(boardingTimeOverride, use24HourClock)
+        }
+        val boardingMs = FlightClock.effectiveDeparture(this) - FlightClock.BOARDING_WINDOW_MIN * 60_000L
+        return FlightClock.formatTime(boardingMs, origin.zone, use24HourClock)
+    }
 
     val remainingMinutes: Int get() = minutesToArrival.coerceAtLeast(0)
 
@@ -384,8 +401,28 @@ data class AppSettings(
     /** Explicit user opt-in via "Load Sample Flights" so Release never leaks Debug demo flights. */
     val demoFlightsOptIn: Boolean = false,
     /** Swaps heavy backdrop blur for lightweight translucent frosted scrims to save battery/GPU. */
-    val reducedBlur: Boolean = false
-)
+    val reducedBlur: Boolean = false,
+    /** Airline-standard 24-hour clock by default; switch off for 12-hour AM/PM display. */
+    val use24HourClock: Boolean = true,
+    /** Hours before departure when Auto Live Updates & telemetry tracking begin (`3`, `6`, `12`, or `24`). */
+    val autoLiveLeadHours: Int = DEFAULT_AUTO_LIVE_LEAD_HOURS
+) {
+    /** Clamped lead time guaranteed to be one of [AUTO_LIVE_LEAD_HOUR_OPTIONS]. */
+    val effectiveAutoLiveLeadHours: Int
+        get() = coerceLeadHours(autoLiveLeadHours)
+
+    companion object {
+        const val DEFAULT_AUTO_LIVE_LEAD_HOURS: Int = 3
+        val AUTO_LIVE_LEAD_HOUR_OPTIONS: List<Int> = listOf(3, 6, 12, 24)
+
+        /** Safely clamps any persisted or external lead-hour value onto [AUTO_LIVE_LEAD_HOUR_OPTIONS]. */
+        fun coerceLeadHours(hours: Int): Int {
+            if (hours in AUTO_LIVE_LEAD_HOUR_OPTIONS) return hours
+            val clamped = hours.coerceIn(AUTO_LIVE_LEAD_HOUR_OPTIONS.first(), AUTO_LIVE_LEAD_HOUR_OPTIONS.last())
+            return AUTO_LIVE_LEAD_HOUR_OPTIONS.minBy { kotlin.math.abs(it - clamped) }
+        }
+    }
+}
 
 @Immutable
 data class PassportStats(

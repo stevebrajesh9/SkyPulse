@@ -1,7 +1,38 @@
 package com.skypulse.flighttracker.model
 
 import com.skypulse.flighttracker.data.AirportDirectory
+import androidx.compose.runtime.Immutable
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 import kotlin.math.roundToInt
+
+/** Severity of a connection between two consecutive legs at the same transfer airport. */
+enum class LayoverSeverity { NORMAL, TIGHT, MISSED }
+
+/** Connection summary rendered as a slim chip between consecutive connecting legs. */
+@Immutable
+data class LayoverInfo(
+    val airportIata: String,
+    val durationMinutes: Long,
+    val severity: LayoverSeverity,
+    val fromTerminal: String?,
+    val toTerminal: String?
+) {
+    /** Compact single-line label, e.g. `DXB layover · 2h 50m`, `DXB tight · 55m · T3 → T1`. */
+    val label: String
+        get() {
+            val terminals = if (fromTerminal != null && toTerminal != null) " · $fromTerminal → $toTerminal" else ""
+            return when (severity) {
+                LayoverSeverity.MISSED -> "$airportIata missed connection"
+                LayoverSeverity.TIGHT -> "$airportIata tight · ${Flight.formatDuration(durationMinutes.toInt())}$terminals"
+                LayoverSeverity.NORMAL -> "$airportIata layover · ${Flight.formatDuration(durationMinutes.toInt())}$terminals"
+            }
+        }
+}
 
 /**
  * Derives status / progress / timers for a [Flight] from the clock and fresh live ADS-B telemetry.
@@ -21,6 +52,131 @@ object FlightClock {
     const val MAX_VALID_GROUND_SPEED_KTS = 750
     const val LANDING_PROXIMITY_KM = 35.0
     const val IMMINENT_SWITCH_WINDOW_MS = 3L * 3_600_000L
+    const val TIGHT_INTERNATIONAL_LAYOVER_MIN = 120L
+    const val TIGHT_DOMESTIC_LAYOVER_MIN = 75L
+    private const val MAX_LAYOVER_MIN = 24L * 60L
+    private const val MIN_LAYOVER_MIN = -6L * 60L
+
+    /**
+     * Computes the connection between [prev] and [next] when [next] departs from the airport where
+     * [prev] arrives. Returns null for cancelled legs, non-connecting legs, or gaps outside `[-6h, 24h]`.
+     * `MISSED` when the delay-adjusted gap is `<= 0m`; `TIGHT` below 120m (international) or
+     * 75m (domestic); otherwise `NORMAL`. Terminals are included only when both exist and differ.
+     */
+    fun computeLayoverInfo(prev: Flight, next: Flight): LayoverInfo? {
+        if (prev.cancelled || next.cancelled) return null
+        if (prev.status == FlightStatus.CANCELLED || next.status == FlightStatus.CANCELLED) return null
+        if (!prev.destination.iata.equals(next.origin.iata, ignoreCase = true)) return null
+        val gapMin = (effectiveDeparture(next) - effectiveArrival(prev)) / MINUTE
+        if (gapMin > MAX_LAYOVER_MIN || gapMin < MIN_LAYOVER_MIN) return null
+
+        val countries = listOf(prev.origin.country, prev.destination.country, next.destination.country)
+            .map { it.trim().lowercase(Locale.ROOT) }
+        val isDomestic = countries.all { it.isNotEmpty() } && countries.distinct().size == 1
+        val tightThreshold = if (isDomestic) TIGHT_DOMESTIC_LAYOVER_MIN else TIGHT_INTERNATIONAL_LAYOVER_MIN
+        val severity = when {
+            gapMin <= 0L -> LayoverSeverity.MISSED
+            gapMin < tightThreshold -> LayoverSeverity.TIGHT
+            else -> LayoverSeverity.NORMAL
+        }
+        val fromT = prev.arrivalTerminal.takeIf { it.isNotBlank() }?.let(::formatTerminalShort)?.takeIf { it != "—" }
+        val toT = next.terminal.takeIf { it.isNotBlank() }?.let(::formatTerminalShort)?.takeIf { it != "—" }
+        val showTerminals = fromT != null && toT != null && !fromT.equals(toT, ignoreCase = true)
+        return LayoverInfo(
+            airportIata = next.origin.iata.uppercase(Locale.ROOT),
+            durationMinutes = gapMin.coerceAtLeast(0L),
+            severity = severity,
+            fromTerminal = if (showTerminals) fromT else null,
+            toTerminal = if (showTerminals) toT else null
+        )
+    }
+
+    /** Order-agnostic helper for adjacent list items (works for ascending or descending lists). */
+    fun layoverBetweenAdjacent(a: Flight, b: Flight): LayoverInfo? =
+        if (effectiveDeparture(a) <= effectiveDeparture(b)) computeLayoverInfo(a, b) else computeLayoverInfo(b, a)
+
+    private val TIME_24H_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
+    private val TIME_12H_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
+    private val HHMM_REGEX = Regex("""^(\d{1,2}):(\d{2})$""")
+
+    /** Formats an epoch instant in [zone] using 24-hour (`14:30`) or 12-hour (`2:30 PM`) style. */
+    fun formatTime(epochMs: Long, zone: ZoneId, use24HourClock: Boolean = true): String {
+        val formatter = if (use24HourClock) TIME_24H_FMT else TIME_12H_FMT
+        return formatter.format(Instant.ofEpochMilli(epochMs).atZone(zone))
+    }
+
+    /** Formats a [LocalTime] using 24-hour (`14:30`) or 12-hour (`2:30 PM`) style. */
+    fun formatLocalTime(time: LocalTime, use24HourClock: Boolean = true): String =
+        (if (use24HourClock) TIME_24H_FMT else TIME_12H_FMT).format(time)
+
+    /** Formats a stored `"HH:mm"` clock string (e.g. boarding time override) for 24h or 12h display. */
+    fun formatClockString(hhmm: String, use24HourClock: Boolean = true): String {
+        val trimmed = hhmm.trim()
+        val m = HHMM_REGEX.matchEntire(trimmed) ?: return trimmed
+        val h = m.groupValues[1].toIntOrNull() ?: return trimmed
+        val min = m.groupValues[2].toIntOrNull() ?: return trimmed
+        val parsed = runCatching { LocalTime.of(h, min) }.getOrNull() ?: return trimmed
+        return formatLocalTime(parsed, use24HourClock)
+    }
+
+    private val SUPERSCRIPT_DIGITS = charArrayOf('⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹')
+
+    /**
+     * Timezone-aware calendar day difference between departure local date (at origin IANA zone)
+     * and arrival local date (at destination IANA zone), using delay-adjusted effective instants.
+     */
+    fun computeArrivalDayOffset(
+        flight: Flight,
+        arrEpochMs: Long = effectiveArrival(flight)
+    ): Int {
+        val depDate = Instant.ofEpochMilli(effectiveDeparture(flight)).atZone(flight.origin.zone).toLocalDate()
+        val arrDate = Instant.ofEpochMilli(arrEpochMs).atZone(flight.destination.zone).toLocalDate()
+        return ChronoUnit.DAYS.between(depDate, arrDate).toInt()
+    }
+
+    /** Formats a day offset as Unicode superscript (`""` for 0, `"⁺¹"` / `"⁺²"`, or `"⁻¹"`). */
+    fun formatArrivalDayOffsetSuperscript(dayOffset: Int): String {
+        if (dayOffset == 0) return ""
+        val sign = if (dayOffset > 0) "⁺" else "⁻"
+        val digits = kotlin.math.abs(dayOffset).toString().map { ch ->
+            SUPERSCRIPT_DIGITS[ch - '0']
+        }.joinToString("")
+        return "$sign$digits"
+    }
+
+    /** Formats arrival local time with timezone-aware day-offset superscript (e.g., `"02:40⁺¹"`). */
+    fun formatArrivalTimeWithDayOffset(
+        flight: Flight,
+        use24HourClock: Boolean = true,
+        arrEpochMs: Long = effectiveArrival(flight)
+    ): String {
+        val base = formatTime(arrEpochMs, flight.destination.zone, use24HourClock)
+        val suffix = formatArrivalDayOffsetSuperscript(computeArrivalDayOffset(flight, arrEpochMs))
+        return "$base$suffix"
+    }
+
+    /** Formats an airport's current local clock strictly from its bundled IANA [ZoneId] (100% offline). */
+    fun formatAirportLocalTime(
+        airport: Airport,
+        nowMs: Long = System.currentTimeMillis(),
+        use24HourClock: Boolean = true
+    ): String = formatTime(nowMs, airport.zone, use24HourClock)
+
+    /**
+     * Compact single-line label merging destination METAR temperature (when available) with the
+     * destination's live local clock: e.g. `"26°C · 12:39"` online or `"12:39 local"` offline.
+     */
+    fun formatDestinationWeatherTimeLabel(
+        airport: Airport,
+        weather: AirportWeather?,
+        nowMs: Long,
+        useMetricUnits: Boolean = true,
+        use24HourClock: Boolean = true
+    ): String {
+        val localClock = formatAirportLocalTime(airport, nowMs, use24HourClock)
+        val temp = weather?.formatTemperature(useMetricUnits)?.takeIf { it.isNotBlank() && it != "—" }
+        return if (temp != null) "$temp · $localClock" else "$localClock local"
+    }
 
     /** Passport badge tag for a resolved [Flight]. */
     enum class PassportTagKind {
@@ -36,19 +192,54 @@ object FlightClock {
     )
 
     /**
-     * Picks the default flight to display: the soonest upcoming or currently active non-cancelled
-     * flight (by effective departure ascending). Falls back to the most recent past/landed flight.
+     * True when [flight] is currently in an active/live phase (boarding, taxiing, airborne, or
+     * on approach) and not cancelled or landed before [nowMs].
+     */
+    fun isActivePhase(flight: Flight, nowMs: Long): Boolean {
+        if (flight.cancelled || isLandedBeforeNow(flight, nowMs)) return false
+        return flight.status == FlightStatus.BOARDING ||
+            flight.status == FlightStatus.DEPARTED ||
+            flight.status == FlightStatus.IN_FLIGHT ||
+            flight.status == FlightStatus.APPROACH
+    }
+
+    /**
+     * Canonical SkyPulse flight ordering shared across Map, Flights, Passport, and default selection:
+     *  1. Active / Live / In-Flight flights first (soonest arrival, tie-broken by departure).
+     *  2. Upcoming non-cancelled flights next (closest departure ascending).
+     *  3. Completed / Past / Cancelled flights last (most recently completed descending).
+     */
+    fun sortCanonical(flights: List<Flight>, nowMs: Long): List<Flight> {
+        if (flights.size <= 1) return flights
+        val active = ArrayList<Flight>()
+        val upcoming = ArrayList<Flight>()
+        val past = ArrayList<Flight>()
+        for (flight in flights) {
+            when {
+                flight.cancelled || isLandedBeforeNow(flight, nowMs) -> past.add(flight)
+                isActivePhase(flight, nowMs) -> active.add(flight)
+                else -> upcoming.add(flight)
+            }
+        }
+        active.sortWith(compareBy({ effectiveArrival(it) }, { effectiveDeparture(it) }))
+        upcoming.sortBy { effectiveDeparture(it) }
+        past.sortByDescending { effectiveArrival(it) }
+        return ArrayList<Flight>(flights.size).apply {
+            addAll(active)
+            addAll(upcoming)
+            addAll(past)
+        }
+    }
+
+    /**
+     * Picks the default flight to display: index 0 of [sortCanonical] (active first, then soonest
+     * upcoming non-cancelled flight; falls back to the most recent non-cancelled past flight).
      */
     fun pickDefaultUpcomingFlight(flights: List<Flight>, nowMs: Long): Flight? {
         if (flights.isEmpty()) return null
-        val upcoming = flights
-            .filter { !it.cancelled && !isLandedBeforeNow(it, nowMs) }
-            .minByOrNull { effectiveDeparture(it) }
-        if (upcoming != null) return upcoming
-        return flights
-            .filter { !it.cancelled }
-            .maxByOrNull { effectiveArrival(it) }
-            ?: flights.maxByOrNull { effectiveArrival(it) }
+        val ordered = sortCanonical(flights, nowMs)
+        val firstNonCancelled = ordered.firstOrNull { !it.cancelled }
+        return firstNonCancelled ?: ordered.first()
     }
 
     /**
@@ -64,11 +255,16 @@ object FlightClock {
     }
 
     /**
-     * Returns true when a non-cancelled, non-landed flight is about to start (inside T-3h) or is
-     * actively boarding/departed/in-flight/approaching.
+     * Returns true when a non-cancelled, non-landed flight is about to start (inside `T - leadHours`)
+     * or is actively boarding/departed/in-flight/approaching.
      */
-    fun isImminentOrActive(flight: Flight, nowMs: Long): Boolean {
+    fun isImminentOrActive(
+        flight: Flight,
+        nowMs: Long,
+        leadHours: Int = AppSettings.DEFAULT_AUTO_LIVE_LEAD_HOURS
+    ): Boolean {
         if (flight.cancelled || isLandedBeforeNow(flight, nowMs)) return false
+        val windowMs = AppSettings.coerceLeadHours(leadHours) * 3_600_000L
         return when (flight.status) {
             FlightStatus.BOARDING,
             FlightStatus.DEPARTED,
@@ -76,21 +272,18 @@ object FlightClock {
             FlightStatus.APPROACH -> true
             FlightStatus.LANDED,
             FlightStatus.CANCELLED -> false
-            else -> nowMs >= effectiveDeparture(flight) - IMMINENT_SWITCH_WINDOW_MS
+            else -> nowMs >= effectiveDeparture(flight) - windowMs
         }
     }
 
     /**
-     * Orders flights for Passport and MY FLIGHTS:
-     *  1. Active / upcoming flights first (soonest departure ascending).
-     *  2. Past / landed (and cancelled past) flights after (most recent arrival descending).
+     * Orders flights for Passport and MY FLIGHTS (delegates to [sortCanonical]):
+     *  1. Active / Live / In-Flight flights first.
+     *  2. Upcoming flights next (closest departure ascending).
+     *  3. Past / landed (and cancelled) flights after (most recent arrival descending).
      */
-    fun sortForPassport(flights: List<Flight>, nowMs: Long): List<Flight> {
-        val (upcoming, past) = flights.partition { !it.cancelled && !isLandedBeforeNow(it, nowMs) }
-        val sortedUpcoming = upcoming.sortedBy { effectiveDeparture(it) }
-        val sortedPast = past.sortedByDescending { effectiveArrival(it) }
-        return sortedUpcoming + sortedPast
-    }
+    fun sortForPassport(flights: List<Flight>, nowMs: Long): List<Flight> =
+        sortCanonical(flights, nowMs)
 
     /**
      * Computes the Passport badge tag:

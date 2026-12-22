@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,6 +55,8 @@ import androidx.compose.ui.unit.sp
 import com.skypulse.flighttracker.data.AirportDirectory
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.FlightClock
+import com.skypulse.flighttracker.model.LayoverInfo
+import com.skypulse.flighttracker.model.LayoverSeverity
 import com.skypulse.flighttracker.model.PassportStats
 import com.skypulse.flighttracker.ui.theme.SkyPulseMotion
 import com.skypulse.flighttracker.ui.theme.SkyPulseTheme
@@ -66,6 +70,7 @@ fun PassportScreen(
     flights: List<Flight>,
     stats: PassportStats,
     useMetricUnits: Boolean,
+    use24HourClock: Boolean = true,
     onSelectFlight: (String) -> Unit,
     onDeleteFlight: (String) -> Unit,
     onShareFlight: (Flight) -> Unit = {}
@@ -164,6 +169,7 @@ fun PassportScreen(
                         PassportSideSummaryCard(
                             visitedAirports = visitedAirports,
                             nextUpcomingFlight = nextUpcomingFlight,
+                            use24HourClock = use24HourClock,
                             onSelectFlight = onSelectFlight,
                             modifier = Modifier.weight(1f)
                         )
@@ -219,7 +225,7 @@ fun PassportScreen(
                     )
                     if (orderedFlights.isNotEmpty()) {
                         Text(
-                            text = "HOLD TO SHARE",
+                            text = "HOLD TO EDIT OR SHARE",
                             fontSize = 9.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.8.sp,
@@ -232,11 +238,15 @@ fun PassportScreen(
             if (layout.isTabletLandscape) {
                 val columns = layout.passportColumns
                 val rows = orderedFlights.chunked(columns)
-                items(
+                itemsIndexed(
                     items = rows,
-                    key = { row -> row.joinToString("|") { it.id } }
-                ) { rowFlights ->
-                    Row(
+                    key = { _, row -> row.joinToString("|") { it.id } }
+                ) { rowIdx, rowFlights ->
+                    val rowConnections = rowFlights.mapIndexedNotNull { colIdx, flight ->
+                        val globalIdx = rowIdx * columns + colIdx
+                        if (globalIdx > 0) FlightClock.layoverBetweenAdjacent(orderedFlights[globalIdx - 1], flight) else null
+                    }
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .animateItem(
@@ -244,49 +254,78 @@ fun PassportScreen(
                                 fadeOutSpec = SkyPulseMotion.effectSpring(),
                                 placementSpec = SkyPulseMotion.spatialSpring()
                             ),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        rowFlights.forEach { flight ->
-                            PassportFlightCard(
-                                flight = flight,
-                                nowMs = nowMs,
-                                useMetricUnits = useMetricUnits,
-                                compact = true,
-                                onClick = { onSelectFlight(flight.id) },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onShareFlight(flight)
-                                },
-                                onDeleteClick = { pendingDelete = flight },
-                                modifier = Modifier.weight(1f)
-                            )
+                        if (rowConnections.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                            ) {
+                                rowConnections.forEach { layover ->
+                                    PassportLayoverChip(layover = layover)
+                                }
+                            }
                         }
-                        repeat(columns - rowFlights.size) {
-                            Spacer(modifier = Modifier.weight(1f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            rowFlights.forEach { flight ->
+                                PassportFlightCard(
+                                    flight = flight,
+                                    nowMs = nowMs,
+                                    useMetricUnits = useMetricUnits,
+                                    compact = true,
+                                    onClick = { onSelectFlight(flight.id) },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onShareFlight(flight)
+                                    },
+                                    onDeleteClick = { pendingDelete = flight },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat(columns - rowFlights.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }
             } else {
-                items(orderedFlights, key = { it.id }) { flight ->
-                    PassportFlightCard(
-                        flight = flight,
-                        nowMs = nowMs,
-                        useMetricUnits = useMetricUnits,
-                        compact = false,
-                        onClick = { onSelectFlight(flight.id) },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onShareFlight(flight)
-                        },
-                        onDeleteClick = { pendingDelete = flight },
+                itemsIndexed(orderedFlights, key = { _, f -> f.id }) { index, flight ->
+                    val layover = if (index > 0) {
+                        FlightClock.layoverBetweenAdjacent(orderedFlights[index - 1], flight)
+                    } else null
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .animateItem(
                                 fadeInSpec = SkyPulseMotion.effectSpring(),
                                 fadeOutSpec = SkyPulseMotion.effectSpring(),
                                 placementSpec = SkyPulseMotion.spatialSpring()
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (layover != null) {
+                            PassportLayoverChip(
+                                layover = layover,
+                                modifier = Modifier.align(Alignment.CenterHorizontally)
                             )
-                    )
+                        }
+                        PassportFlightCard(
+                            flight = flight,
+                            nowMs = nowMs,
+                            useMetricUnits = useMetricUnits,
+                            compact = false,
+                            onClick = { onSelectFlight(flight.id) },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onShareFlight(flight)
+                            },
+                            onDeleteClick = { pendingDelete = flight },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
         }
@@ -449,6 +488,7 @@ private fun PassportHeroCard(
 private fun PassportSideSummaryCard(
     visitedAirports: List<String>,
     nextUpcomingFlight: Flight?,
+    use24HourClock: Boolean = true,
     onSelectFlight: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -507,7 +547,7 @@ private fun PassportSideSummaryCard(
                             )
                         }
                         Text(
-                            text = "${nextUpcomingFlight.flightDate} • Dep ${nextUpcomingFlight.departureTime}",
+                            text = "${nextUpcomingFlight.flightDate} • Dep ${nextUpcomingFlight.formatDepartureTime(use24HourClock)}",
                             fontSize = 12.sp,
                             color = colors.textSecondary
                         )
@@ -545,6 +585,36 @@ private fun PassportSideSummaryCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun PassportLayoverChip(
+    layover: LayoverInfo,
+    modifier: Modifier = Modifier
+) {
+    val colors = SkyPulseTheme.colors
+    val (bg, fg, border) = when (layover.severity) {
+        LayoverSeverity.MISSED -> Triple(colors.rose.copy(alpha = 0.14f), colors.rose, colors.rose.copy(alpha = 0.42f))
+        LayoverSeverity.TIGHT -> Triple(colors.amberDim, colors.amber, colors.amber.copy(alpha = 0.42f))
+        LayoverSeverity.NORMAL -> Triple(colors.cardElevated, colors.textSecondary, colors.cardBorder)
+    }
+    Surface(
+        color = bg,
+        shape = RoundedCornerShape(50),
+        border = BorderStroke(0.75.dp, border),
+        modifier = modifier
+    ) {
+        Text(
+            text = layover.label,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
+        )
     }
 }
 
@@ -602,7 +672,7 @@ private fun PassportFlightCard(
                 interactionSource = rowInteraction,
                 indication = null,
                 onClickLabel = "Open flight",
-                onLongClickLabel = "Share flight",
+                onLongClickLabel = "Trip actions",
                 onClick = onClick,
                 onLongClick = onLongClick
             )

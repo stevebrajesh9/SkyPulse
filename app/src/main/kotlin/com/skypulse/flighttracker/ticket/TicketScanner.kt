@@ -75,10 +75,30 @@ class TicketScanner(private val context: Context) {
                     val raw = barcode.rawValue ?: continue
                     if (raw.isNotBlank()) barcodePayloads.add(raw)
                 }
-                val visionText = runCatching { recognizer.process(inputImage).awaitResult().text }
-                    .getOrDefault("")
-                if (visionText.isNotBlank()) {
-                    ocrPages.add(visionText)
+                val visionText = runCatching { recognizer.process(inputImage).awaitResult() }.getOrNull()
+                if (visionText != null) {
+                    val lineBoxes = visionText.textBlocks.flatMap { block ->
+                        block.lines.mapNotNull { line ->
+                            val box = line.boundingBox
+                            if (box != null && line.text.isNotBlank()) {
+                                OcrLineBox(
+                                    text = line.text,
+                                    left = box.left,
+                                    top = box.top,
+                                    right = box.right,
+                                    bottom = box.bottom
+                                )
+                            } else null
+                        }
+                    }
+                    val pageText = if (lineBoxes.isNotEmpty()) {
+                        TicketTextExtractor.reconstructSpatialText(lineBoxes)
+                    } else {
+                        visionText.text
+                    }
+                    if (pageText.isNotBlank()) {
+                        ocrPages.add(pageText)
+                    }
                 }
             }
 

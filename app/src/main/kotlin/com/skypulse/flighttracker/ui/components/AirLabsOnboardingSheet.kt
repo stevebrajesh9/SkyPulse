@@ -218,6 +218,7 @@ fun AirLabsOnboardingSheet(
     var webProgress by remember { mutableIntStateOf(0) }
     var currentWebUrl by remember { mutableStateOf("") }
     var pendingAutoFillJs by remember { mutableStateOf<String?>(null) }
+    var isWaitlistDetected by remember { mutableStateOf(false) }
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var detectedClipboardKey by remember { mutableStateOf<String?>(null) }
@@ -267,8 +268,10 @@ fun AirLabsOnboardingSheet(
             pendingLoadUrl = null
             showManualSection = false
             pendingAutoFillJs = null
+            isWaitlistDetected = false
         } else {
             detectedClipboardKey = null
+            isWaitlistDetected = false
         }
     }
 
@@ -351,6 +354,13 @@ fun AirLabsOnboardingSheet(
                     showInlineWebView = true
                     statusMessage = "Continue in the embedded AirLabs view below, then tap Capture Key."
                     errorMessage = msg
+                }
+            },
+            onWaitlist = {
+                scope.launch {
+                    isWorking = false
+                    isWaitlistDetected = true
+                    errorMessage = null
                 }
             }
         )
@@ -496,6 +506,7 @@ fun AirLabsOnboardingSheet(
                                         val loadedUrl = url.orEmpty()
                                         currentWebUrl = loadedUrl
                                         if (loadedUrl.contains("/account")) {
+                                            isWaitlistDetected = false
                                             scope.launch {
                                                 delay(650L)
                                                 view?.evaluateJavascript(AirLabsOnboardingLogic.buildExtractApiKeyJs(), null)
@@ -508,6 +519,24 @@ fun AirLabsOnboardingSheet(
                                             scope.launch {
                                                 delay(450L)
                                                 view?.evaluateJavascript(js, null)
+                                            }
+                                        }
+                                        // Inspect visible page text for AirLabs' automated waiting-list notice
+                                        scope.launch {
+                                            delay(550L)
+                                            view?.evaluateJavascript(
+                                                "(function(){ return document.body ? (document.body.innerText || '').slice(0, 2000) : ''; })();"
+                                            ) { rawResult ->
+                                                val cleaned = rawResult
+                                                    ?.trim()
+                                                    ?.removeSurrounding("\"")
+                                                    ?.replace("\\n", "\n")
+                                                    .orEmpty()
+                                                if (AirLabsOnboardingLogic.isAirLabsWaitlistPage(cleaned)) {
+                                                    isWaitlistDetected = true
+                                                    isWorking = false
+                                                    errorMessage = null
+                                                }
                                             }
                                         }
                                     }
@@ -669,6 +698,12 @@ fun AirLabsOnboardingSheet(
                                         text = "By continuing, you agree to AirLabs' Terms of Service. SkyPulse automatically fills boilerplate personal-use details.",
                                         fontSize = 11.sp,
                                         color = colors.textMuted,
+                                        lineHeight = 15.sp
+                                    )
+                                    Text(
+                                        text = "Tip: If AirLabs says you're on a 'waiting list', don't worry — it's automated and usually auto-approves by email shortly.",
+                                        fontSize = 11.sp,
+                                        color = colors.textSecondary,
                                         lineHeight = 15.sp
                                     )
                                 }
@@ -838,6 +873,13 @@ fun AirLabsOnboardingSheet(
                                             color = colors.textSecondary,
                                             textAlign = TextAlign.Center
                                         )
+                                        Text(
+                                            text = "Tip: If AirLabs says you're on a 'waiting list', don't worry — it's automated and usually auto-approves by email shortly.",
+                                            fontSize = 11.sp,
+                                            color = colors.cyan,
+                                            textAlign = TextAlign.Center,
+                                            lineHeight = 15.sp
+                                        )
                                     }
                                 }
 
@@ -996,7 +1038,37 @@ fun AirLabsOnboardingSheet(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (statusMessage != null) {
+                        if (isWaitlistDetected) {
+                            Surface(
+                                color = colors.cyanDim,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, colors.cyan.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "AirLabs' waiting list auto-approves by email shortly — check your inbox, then log in or tap Paste Key.",
+                                        fontSize = 11.sp,
+                                        color = colors.textPrimary,
+                                        lineHeight = 15.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedButton(
+                                        onClick = { openEmailApp() },
+                                        shape = RoundedCornerShape(9.dp),
+                                        border = BorderStroke(1.dp, colors.cyan.copy(alpha = 0.55f)),
+                                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(30.dp)
+                                    ) {
+                                        Text("Open Email", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.cyan, maxLines = 1)
+                                    }
+                                }
+                            }
+                        } else if (statusMessage != null) {
                             Text(statusMessage.orEmpty(), fontSize = 11.sp, color = colors.textSecondary)
                         }
                         if (errorMessage != null) {
@@ -1120,7 +1192,8 @@ private class SkyPulseAuthJsBridge(
     private val onKeyCaptured: (String) -> Unit,
     private val onMissingKey: () -> Unit,
     private val onError: (String) -> Unit,
-    private val onUnexpected: (String) -> Unit
+    private val onUnexpected: (String) -> Unit,
+    private val onWaitlist: () -> Unit = {}
 ) {
     @JavascriptInterface
     fun onCaptchaRequired() = onCaptcha()
@@ -1139,4 +1212,7 @@ private class SkyPulseAuthJsBridge(
 
     @JavascriptInterface
     fun onUnexpectedDom(msg: String) = onUnexpected(msg)
+
+    @JavascriptInterface
+    fun onWaitlistDetected() = onWaitlist()
 }

@@ -1,5 +1,7 @@
 package com.skypulse.flighttracker.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Build
 import android.provider.CalendarContract
@@ -50,6 +52,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,12 +62,14 @@ import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.AirplanemodeActive
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.FlightLand
 import androidx.compose.material.icons.rounded.FlightTakeoff
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.WaterDrop
@@ -113,10 +118,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.skypulse.flighttracker.config.AppConfig
 import com.skypulse.flighttracker.live.LiveFlightNotificationManager
+import com.skypulse.flighttracker.model.Airport
 import com.skypulse.flighttracker.model.AirportWeather
+import com.skypulse.flighttracker.model.AppSettings
 import com.skypulse.flighttracker.model.Flight
 import com.skypulse.flighttracker.model.FlightClock
 import com.skypulse.flighttracker.model.FlightStatus
+import com.skypulse.flighttracker.model.LayoverInfo
+import com.skypulse.flighttracker.model.LayoverSeverity
 import com.skypulse.flighttracker.model.formatTerminalShort
 import com.skypulse.flighttracker.ui.components.AdaptiveFrostedCard
 import com.skypulse.flighttracker.ui.components.LiquidGlassCircleButton
@@ -151,18 +160,22 @@ fun FlightsScreen(
     hasAvailableUpdate: Boolean = false,
     hasApiKey: Boolean = true,
     useMetricUnits: Boolean = true,
+    use24HourClock: Boolean = true,
+    autoLiveLeadHours: Int = AppSettings.DEFAULT_AUTO_LIVE_LEAD_HOURS,
+    clockNowMs: Long = System.currentTimeMillis(),
     airportWeather: Map<String, AirportWeather> = emptyMap(),
     hazeState: HazeState? = null,
     onSelectFlight: (String) -> Unit,
     onExpandMap: () -> Unit,
     onOpenSettings: () -> Unit,
-    onSyncRadar: () -> Unit
+    onSyncRadar: () -> Unit,
+    onBookingRefCopied: (String) -> Unit = {}
 ) {
     val colors = SkyPulseTheme.colors
     val reducedMotion = LocalReducedMotion.current
     val cornerRadii = LocalDisplayCornerRadii.current
     val layout = rememberSkyPulseLayoutMetrics()
-    val nowMs = remember(flights) { System.currentTimeMillis() }
+    val nowMs = clockNowMs
     val orderedFlights = remember(flights, nowMs) {
         FlightClock.sortForPassport(flights, nowMs)
     }
@@ -184,6 +197,9 @@ fun FlightsScreen(
             hasAvailableUpdate = hasAvailableUpdate,
             hasApiKey = hasApiKey,
             useMetricUnits = useMetricUnits,
+            use24HourClock = use24HourClock,
+            autoLiveLeadHours = autoLiveLeadHours,
+            clockNowMs = nowMs,
             airportWeather = airportWeather,
             hazeState = hazeState,
             rightPaneWidth = layout.flightsRightPaneWidth,
@@ -193,7 +209,8 @@ fun FlightsScreen(
             onSelectFlight = onSelectFlight,
             onExpandMap = onExpandMap,
             onOpenSettings = onOpenSettings,
-            onSyncRadar = onSyncRadar
+            onSyncRadar = onSyncRadar,
+            onBookingRefCopied = onBookingRefCopied
         )
         return
     }
@@ -444,15 +461,20 @@ fun FlightsScreen(
                         isLiveActive = isThisLive,
                         isSyncingRadar = isSyncingRadar,
                         useMetricUnits = useMetricUnits,
+                        use24HourClock = use24HourClock,
+                        autoLiveLeadHours = autoLiveLeadHours,
+                        clockNowMs = nowMs,
                         originWeather = airportWeather[displayed.origin.iata.uppercase(Locale.ROOT)],
                         destinationWeather = airportWeather[displayed.destination.iata.uppercase(Locale.ROOT)],
                         isCompact = isCompact,
                         onSyncRadar = onSyncRadar,
+                        onBookingRefCopied = onBookingRefCopied,
                         modifier = Modifier.padding(horizontal = if (isCompact) 12.dp else 16.dp)
                     )
                 } else {
                     EmptyFlightsGuidanceBanner(
                         hasApiKey = hasApiKey,
+                        autoLiveLeadHours = autoLiveLeadHours,
                         isCompact = isCompact,
                         modifier = Modifier.padding(horizontal = if (isCompact) 12.dp else 16.dp)
                     )
@@ -474,18 +496,33 @@ fun FlightsScreen(
 
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    items(orderedFlights, key = { it.id }) { item ->
-                        TripSwitcherMiniCard(
-                            item = item,
-                            isSelected = item.id == selectedFlight?.id,
-                            isLive = item.id == activeLiveFlight?.id,
-                            onClick = { onSelectFlight(item.id) },
-                            modifier = Modifier
-                                .animateItem(placementSpec = SkyPulseMotion.spatialSpring())
-                                .width(168.dp)
-                        )
+                    itemsIndexed(orderedFlights, key = { _, item -> item.id }) { index, item ->
+                        val layover = if (index > 0) {
+                            val prev = orderedFlights[index - 1]
+                            val bothUpcoming = !prev.isPast && !item.isPast &&
+                                prev.status != FlightStatus.LANDED && item.status != FlightStatus.LANDED
+                            if (bothUpcoming) FlightClock.layoverBetweenAdjacent(prev, item) else null
+                        } else null
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.animateItem(placementSpec = SkyPulseMotion.spatialSpring())
+                        ) {
+                            if (layover != null) {
+                                TripConnectionChip(layover = layover)
+                            }
+                            TripSwitcherMiniCard(
+                                item = item,
+                                isSelected = item.id == selectedFlight?.id,
+                                isLive = item.id == activeLiveFlight?.id,
+                                use24HourClock = use24HourClock,
+                                onClick = { onSelectFlight(item.id) },
+                                modifier = Modifier.width(168.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -601,6 +638,7 @@ private fun TripSwitcherMiniCard(
     item: Flight,
     isSelected: Boolean,
     isLive: Boolean,
+    use24HourClock: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -683,7 +721,8 @@ private fun TripSwitcherMiniCard(
                 maxLines = 1
             )
             Text(
-                text = "${item.flightDate} • ${item.departureTime}",
+                text = "${item.flightDate} • ${item.formatDepartureTime(use24HourClock)}",
+                style = TextStyle(fontFeatureSettings = "tnum"),
                 fontSize = 11.sp,
                 color = colors.textSecondary,
                 maxLines = 1,
@@ -707,6 +746,9 @@ private fun TabletLandscapeFlightsScreen(
     hasAvailableUpdate: Boolean,
     hasApiKey: Boolean,
     useMetricUnits: Boolean,
+    use24HourClock: Boolean = true,
+    autoLiveLeadHours: Int = AppSettings.DEFAULT_AUTO_LIVE_LEAD_HOURS,
+    clockNowMs: Long = System.currentTimeMillis(),
     airportWeather: Map<String, AirportWeather>,
     hazeState: HazeState?,
     rightPaneWidth: androidx.compose.ui.unit.Dp,
@@ -716,7 +758,8 @@ private fun TabletLandscapeFlightsScreen(
     onSelectFlight: (String) -> Unit,
     onExpandMap: () -> Unit,
     onOpenSettings: () -> Unit,
-    onSyncRadar: () -> Unit
+    onSyncRadar: () -> Unit,
+    onBookingRefCopied: (String) -> Unit = {}
 ) {
     val colors = SkyPulseTheme.colors
     val reducedMotion = LocalReducedMotion.current
@@ -883,14 +926,19 @@ private fun TabletLandscapeFlightsScreen(
                             isLiveActive = isThisLive,
                             isSyncingRadar = isSyncingRadar,
                             useMetricUnits = useMetricUnits,
+                            use24HourClock = use24HourClock,
+                            autoLiveLeadHours = autoLiveLeadHours,
+                            clockNowMs = clockNowMs,
                             originWeather = airportWeather[displayed.origin.iata.uppercase(Locale.ROOT)],
                             destinationWeather = airportWeather[displayed.destination.iata.uppercase(Locale.ROOT)],
                             isCompact = true,
-                            onSyncRadar = onSyncRadar
+                            onSyncRadar = onSyncRadar,
+                            onBookingRefCopied = onBookingRefCopied
                         )
                     } else {
                         EmptyFlightsGuidanceBanner(
                             hasApiKey = hasApiKey,
+                            autoLiveLeadHours = autoLiveLeadHours,
                             isCompact = true
                         )
                     }
@@ -915,6 +963,7 @@ private fun TabletLandscapeFlightsScreen(
                                     item = item,
                                     isSelected = item.id == selectedFlight?.id,
                                     isLive = item.id == activeLiveFlight?.id,
+                                    use24HourClock = use24HourClock,
                                     onClick = { onSelectFlight(item.id) },
                                     modifier = Modifier.weight(1f)
                                 )
@@ -937,6 +986,7 @@ private fun TabletLandscapeFlightsScreen(
 @Composable
 private fun EmptyFlightsGuidanceBanner(
     hasApiKey: Boolean,
+    autoLiveLeadHours: Int = AppSettings.DEFAULT_AUTO_LIVE_LEAD_HOURS,
     isCompact: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -1079,7 +1129,7 @@ private fun EmptyFlightsGuidanceBanner(
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "Look up by flight number, route & date, or scan a boarding pass PDF. Live tracking activates automatically 3 hours before departure.",
+                        text = "Look up by flight number, route & date, or scan a boarding pass PDF. Live tracking activates automatically $autoLiveLeadHours hours before departure.",
                         fontSize = 12.sp,
                         color = colors.textSecondary,
                         textAlign = TextAlign.Center,
@@ -1155,10 +1205,14 @@ private fun ActiveFlightBoardingCard(
     isLiveActive: Boolean,
     isSyncingRadar: Boolean,
     useMetricUnits: Boolean,
+    use24HourClock: Boolean = true,
+    autoLiveLeadHours: Int = AppSettings.DEFAULT_AUTO_LIVE_LEAD_HOURS,
+    clockNowMs: Long = System.currentTimeMillis(),
     originWeather: AirportWeather?,
     destinationWeather: AirportWeather?,
     isCompact: Boolean,
     onSyncRadar: () -> Unit,
+    onBookingRefCopied: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = SkyPulseTheme.colors
@@ -1279,7 +1333,7 @@ private fun ActiveFlightBoardingCard(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = flight.departureTime,
+                            text = flight.formatDepartureTime(use24HourClock),
                             style = tnum,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1334,11 +1388,12 @@ private fun ActiveFlightBoardingCard(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = flight.arrivalTime,
+                            text = FlightClock.formatArrivalTimeWithDayOffset(flight, use24HourClock),
                             style = tnum,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = colors.textPrimary
+                            color = colors.textPrimary,
+                            maxLines = 1
                         )
                     }
                     Text(
@@ -1351,33 +1406,31 @@ private fun ActiveFlightBoardingCard(
                 }
             }
 
-            // Compact Origin & Destination METAR Weather Badges (shown cleanly when available)
-            if (originWeather != null || destinationWeather != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (originWeather != null) {
-                        AirportWeatherBadge(
-                            weather = originWeather,
-                            useMetricUnits = useMetricUnits,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                    } else {
-                        Spacer(Modifier.width(1.dp))
-                    }
-                    if (originWeather != null && destinationWeather != null) {
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    if (destinationWeather != null) {
-                        AirportWeatherBadge(
-                            weather = destinationWeather,
-                            useMetricUnits = useMetricUnits,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                    }
+            // Compact Origin METAR + Destination Weather & Live Local Clock Pills (100% offline-ready)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (originWeather != null) {
+                    AirportWeatherBadge(
+                        weather = originWeather,
+                        useMetricUnits = useMetricUnits,
+                        compact = isCompact,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                } else {
+                    Spacer(Modifier.width(1.dp))
                 }
+                Spacer(Modifier.width(8.dp))
+                DestinationWeatherTimeBadge(
+                    airport = flight.destination,
+                    weather = destinationWeather,
+                    nowMs = clockNowMs,
+                    useMetricUnits = useMetricUnits,
+                    use24HourClock = use24HourClock,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
             }
 
             // Terminal / Gate / Baggage / Seat + Boarding / Arr Gate / Duration / Aircraft 2x4 grid
@@ -1402,7 +1455,8 @@ private fun ActiveFlightBoardingCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    val boardingLabel = if (flight.hasExplicitBoardingTime) flight.boardingTime else "~${flight.boardingTime}"
+                    val formattedBoarding = flight.formatBoardingTime(use24HourClock)
+                    val boardingLabel = if (flight.hasExplicitBoardingTime) formattedBoarding else "~$formattedBoarding"
                     InfoSlot(
                         label = "BOARDING",
                         value = boardingLabel,
@@ -1493,13 +1547,51 @@ private fun ActiveFlightBoardingCard(
                         modifier = Modifier.weight(1f)
                     )
                     if (flight.bookingRef.isNotBlank()) {
+                        val pnr = flight.bookingRef.trim()
+                        val copyContext = LocalContext.current
+                        val copyHaptic = LocalHapticFeedback.current
+                        val copyInteraction = remember { MutableInteractionSource() }
                         Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "PNR ${flight.bookingRef}",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.textSecondary
-                        )
+                        Surface(
+                            color = colors.cardSurface,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(0.6.dp, colors.cardBorder),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .bouncyPress(copyInteraction, pressedScale = 0.94f)
+                                .clickable(
+                                    interactionSource = copyInteraction,
+                                    indication = null,
+                                    onClickLabel = "Copy booking ref $pnr"
+                                ) {
+                                    runCatching {
+                                        val cm = copyContext.getSystemService(ClipboardManager::class.java)
+                                        cm?.setPrimaryClip(ClipData.newPlainText("Booking Ref", pnr))
+                                    }
+                                    copyHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onBookingRefCopied(pnr)
+                                }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "PNR $pnr",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.textPrimary,
+                                    maxLines = 1
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = "Copy booking ref",
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1516,7 +1608,7 @@ private fun ActiveFlightBoardingCard(
                     text = when {
                         isLiveActive -> "Live tracking active in Now Bar"
                         flight.isPast -> "Flight completed"
-                        else -> "Live tracking starts 3h before departure"
+                        else -> "Live tracking starts ${autoLiveLeadHours}h before departure"
                     },
                     fontSize = 11.sp,
                     color = if (isLiveActive) colors.emerald else colors.textSecondary,
@@ -1749,6 +1841,7 @@ private fun InFlightRadarPingIndicator(
 private fun AirportWeatherBadge(
     weather: AirportWeather,
     useMetricUnits: Boolean,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val colors = SkyPulseTheme.colors
@@ -1767,7 +1860,7 @@ private fun AirportWeatherBadge(
     }
     val coreText = weather.compactBadgeText(useMetricUnits)
     val windText = weather.formatWind(useMetricUnits)
-    val label = if (windText.isNotBlank() && windText != "Calm") "$coreText · $windText" else coreText
+    val label = if (!compact && windText.isNotBlank() && windText != "Calm") "$coreText · $windText" else coreText
 
     Surface(
         color = colors.cardElevated,
@@ -1793,6 +1886,71 @@ private fun AirportWeatherBadge(
                 fontWeight = FontWeight.Medium,
                 color = colors.textSecondary,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun DestinationWeatherTimeBadge(
+    airport: Airport,
+    weather: AirportWeather?,
+    nowMs: Long,
+    useMetricUnits: Boolean,
+    use24HourClock: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = SkyPulseTheme.colors
+    val summaryLower = weather?.conditionSummary?.lowercase(Locale.ROOT).orEmpty()
+    val icon = when {
+        weather == null -> Icons.Rounded.Schedule
+        summaryLower.contains("storm") || summaryLower.contains("thunder") -> Icons.Rounded.Thunderstorm
+        summaryLower.contains("rain") || summaryLower.contains("drizzle") || summaryLower.contains("shower") -> Icons.Rounded.WaterDrop
+        summaryLower.contains("wind") || summaryLower.contains("gust") -> Icons.Rounded.Air
+        summaryLower.contains("cloud") || summaryLower.contains("overcast") || summaryLower.contains("fog") || summaryLower.contains("mist") -> Icons.Rounded.Cloud
+        else -> Icons.Rounded.WbSunny
+    }
+    val tint = when (icon) {
+        Icons.Rounded.Thunderstorm -> colors.rose
+        Icons.Rounded.WaterDrop -> colors.cyan
+        else -> colors.textSecondary
+    }
+    val label = remember(airport.zoneId, weather, nowMs / 15_000L, useMetricUnits, use24HourClock) {
+        FlightClock.formatDestinationWeatherTimeLabel(
+            airport = airport,
+            weather = weather,
+            nowMs = nowMs,
+            useMetricUnits = useMetricUnits,
+            use24HourClock = use24HourClock
+        )
+    }
+
+    Surface(
+        color = colors.cardElevated,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(0.5.dp, colors.cardBorder),
+        modifier = modifier
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(11.dp)
+            )
+            Text(
+                text = label,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.textSecondary,
+                maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -1842,5 +2000,64 @@ private fun InfoSlot(
                 Modifier
             }
         )
+    }
+}
+
+@Composable
+private fun TripConnectionChip(
+    layover: LayoverInfo,
+    modifier: Modifier = Modifier
+) {
+    val colors = SkyPulseTheme.colors
+    val (bg, fg, border) = when (layover.severity) {
+        LayoverSeverity.MISSED -> Triple(colors.rose.copy(alpha = 0.14f), colors.rose, colors.rose.copy(alpha = 0.42f))
+        LayoverSeverity.TIGHT -> Triple(colors.amberDim, colors.amber, colors.amber.copy(alpha = 0.42f))
+        LayoverSeverity.NORMAL -> Triple(colors.cardElevated, colors.textSecondary, colors.cardBorder)
+    }
+    val topLabel = when (layover.severity) {
+        LayoverSeverity.MISSED -> "MISSED"
+        LayoverSeverity.TIGHT -> "${layover.airportIata} TIGHT"
+        LayoverSeverity.NORMAL -> layover.airportIata
+    }
+    val subLabel = when (layover.severity) {
+        LayoverSeverity.MISSED -> layover.airportIata
+        else -> Flight.formatDuration(layover.durationMinutes.toInt())
+    }
+    Surface(
+        color = bg,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(0.75.dp, border),
+        modifier = modifier
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = topLabel,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.4.sp,
+                color = fg,
+                maxLines = 1
+            )
+            Text(
+                text = subLabel,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = fg,
+                maxLines = 1
+            )
+            if (layover.fromTerminal != null && layover.toTerminal != null) {
+                Text(
+                    text = "${layover.fromTerminal}→${layover.toTerminal}",
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = fg.copy(alpha = 0.85f),
+                    maxLines = 1
+                )
+            }
+        }
     }
 }

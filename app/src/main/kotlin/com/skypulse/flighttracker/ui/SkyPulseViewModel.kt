@@ -22,7 +22,11 @@ import com.skypulse.flighttracker.data.MultiFlightTicketResult
 import com.skypulse.flighttracker.data.ParsedFlightLeg
 import com.skypulse.flighttracker.data.SharedFlightPayload
 import com.skypulse.flighttracker.data.UpdateManifest
+import com.skypulse.flighttracker.data.applyQuickFlightEdits
+import com.skypulse.flighttracker.data.describeMergedFlightChanges
+import com.skypulse.flighttracker.ui.widget.SkyPulseFlightWidget
 import com.skypulse.flighttracker.ticket.TicketTextExtractor
+import com.skypulse.flighttracker.live.FlightLiveScheduler
 import com.skypulse.flighttracker.live.LiveFlightNotificationManager
 import com.skypulse.flighttracker.live.LiveFlightService
 import com.skypulse.flighttracker.model.Airport
@@ -166,6 +170,10 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
+    /** Shared 15-second live clock driving airport local times without spawning extra timers. */
+    val clockNowMs: StateFlow<Long> = clockTicker
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), System.currentTimeMillis())
+
     /**
      * Single source of truth: repository flights resolved against the current clock and any active
      * Now Bar simulation tick. Radar syncs update repository.flights and flow straight through here.
@@ -220,14 +228,16 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         }
-        // Automatically switch back once when a flight enters its pre-departure / live window (T-3h or active)
+        // Automatically switch back once when a flight enters its configured pre-departure / live window
         viewModelScope.launch {
-            flights.collect { list ->
+            combine(flights, settings) { list, curSettings ->
+                list to curSettings.effectiveAutoLiveLeadHours
+            }.collect { (list, leadHours) ->
                 val nowMs = System.currentTimeMillis()
                 val validIds = list.mapTo(mutableSetOf()) { it.id }
                 autoFocusedImminentIds.retainAll(validIds)
                 val imminent = list
-                    .filter { FlightClock.isImminentOrActive(it, nowMs) }
+                    .filter { FlightClock.isImminentOrActive(it, nowMs, leadHours) }
                     .minByOrNull { FlightClock.effectiveDeparture(it) }
                 if (imminent != null && autoFocusedImminentIds.add(imminent.id)) {
                     _selectedFlightId.value = imminent.id
@@ -364,6 +374,14 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
 
     fun dismissBanner() {
         _statusBanner.value = null
+    }
+
+    /** Shows a non-blocking status toast after copying a booking reference (PNR) from the boarding card. */
+    fun notifyBookingRefCopied(bookingRef: String) {
+        val clean = bookingRef.trim()
+        if (clean.isNotEmpty()) {
+            postBanner("Copied booking ref $clean")
+        }
     }
 
     fun clearParsedTicket() {
@@ -523,7 +541,8 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
                         passengerName = leg.passengerName.orEmpty(),
                         sourceNote = if (leg.parsedFromBarcode) "Boarding Pass Barcode" else sourceNote,
                         arrivalTerminal = leg.arrivalTerminal.orEmpty(),
-                        boardingTimeOverride = leg.boardingTime.orEmpty()
+                        boardingTimeOverride = leg.boardingTime.orEmpty(),
+                        aircraftType = leg.aircraftType.orEmpty()
                     )
                 }
             }
@@ -531,13 +550,22 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
                 postBanner("No valid routes found in selected legs.")
                 return@launch
             }
-            repository.addFlights(createdList)
-            _selectedFlightId.value = createdList.first().id
+            val upsert = repository.upsertFlights(createdList)
+            upsert.primaryFlightId?.let { _selectedFlightId.value = it }
             _parsedMultiTicket.value = null
-            postBanner(
-                if (createdList.size == 1) "Added 1 flight from ticket"
-                else "Added ${createdList.size} flights from ticket"
-            )
+            val bannerMsg = when {
+                upsert.added.isEmpty() && upsert.updated.size == 1 -> {
+                    val (before, after) = upsert.updated.first()
+                    val diff = describeMergedFlightChanges(before, after)
+                    if (diff.isNotBlank()) "Updated ${after.flightNumber} ($diff)"
+                    else "Updated ${after.flightNumber}"
+                }
+                upsert.added.isEmpty() -> "Updated ${upsert.updated.size} flights from ticket"
+                upsert.updated.isEmpty() && upsert.added.size == 1 -> "Added 1 flight from ticket"
+                upsert.updated.isEmpty() -> "Added ${upsert.added.size} flights from ticket"
+                else -> "Added ${upsert.added.size}, updated ${upsert.updated.size} flights from ticket"
+            }
+            postBanner(bannerMsg)
         }
     }
 
@@ -559,7 +587,8 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
         arrivalTerminal: String = "",
         arrivalGate: String = "",
         baggageBelt: String = "",
-        aircraftType: String = ""
+        aircraftType: String = "",
+        allowSmartMerge: Boolean = false
     ) {
         viewModelScope.launch {
             app.awaitReady()
@@ -582,12 +611,75 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
                 boardingTimeOverride = boardingTimeOverride,
                 aircraftType = aircraftType
             )
-            repository.addFlight(created)
+            if (allowSmartMerge) {
+                val upsert = repository.upsertFlights(listOf(created))
+                val updatedPair = upsert.updated.firstOrNull()
+                if (updatedPair != null) {
+                    val (before, after) = updatedPair
+                    _selectedFlightId.value = after.id
+                    val diff = describeMergedFlightChanges(before, after)
+                    postBanner(
+                        if (diff.isNotBlank()) "Updated ${after.flightNumber} ($diff)"
+                        else "Updated ${after.flightNumber}"
+                    )
+                    if (autoPinNowBar) {
+                        startLiveNowBar(after.id, after.flightNumber, simulate = false)
+                    }
+                    return@launch
+                }
+            } else {
+                repository.addFlight(created)
+            }
             _selectedFlightId.value = created.id
             postBanner("Added ${created.flightNumber} (${created.origin.iata} → ${created.destination.iata})")
             if (autoPinNowBar) {
                 startLiveNowBar(created.id, created.flightNumber, simulate = false)
             }
+        }
+    }
+
+    /** Persists inline edits made via Passport's long-press Trip Actions menu and re-syncs scheduler & widgets. */
+    fun saveEditedFlight(
+        flightId: String,
+        departureDate: LocalDate,
+        departureLocal: LocalTime,
+        arrivalLocal: LocalTime?,
+        terminal: String,
+        gate: String,
+        arrivalTerminal: String,
+        arrivalGate: String,
+        baggageBelt: String,
+        seat: String,
+        bookingRef: String,
+        aircraftType: String
+    ) {
+        viewModelScope.launch {
+            app.awaitReady()
+            val raw = repository.flights.value.firstOrNull { it.id == flightId } ?: return@launch
+            val updated = applyQuickFlightEdits(
+                existing = raw,
+                departureDate = departureDate,
+                departureLocal = departureLocal,
+                arrivalLocal = arrivalLocal,
+                terminal = terminal,
+                gate = gate,
+                arrivalTerminal = arrivalTerminal,
+                arrivalGate = arrivalGate,
+                baggageBelt = baggageBelt,
+                seat = seat,
+                bookingRef = bookingRef,
+                aircraftType = aircraftType
+            )
+            repository.updateFlight(updated)
+            val curSettings = repository.settings.value
+            FlightLiveScheduler.syncSchedule(
+                context = app,
+                flights = repository.flights.value,
+                enabled = curSettings.autoSyncLiveNotification,
+                leadHours = curSettings.effectiveAutoLiveLeadHours
+            )
+            runCatching { SkyPulseFlightWidget.updateAllWidgets(app) }
+            postBanner("Saved changes to ${updated.flightNumber}")
         }
     }
 
@@ -623,7 +715,7 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
             val isAirborne = resolved.status == FlightStatus.IN_FLIGHT || resolved.status == FlightStatus.APPROACH
             val result = if (isAirborne || settings.value.apiKey.isBlank()) {
                 // Route airborne refreshes strictly through Layer 1 keyless ADS-B to preserve AirLabs quota
-                telemetryService.syncAirbornePositionFree(raw)
+                telemetryService.syncAirbornePositionFree(raw, leadHours = settings.value.effectiveAutoLiveLeadHours)
             } else {
                 telemetryService.syncFlight(raw, settings.value)
             }
@@ -673,7 +765,16 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
 
     fun updateSettings(newSettings: AppSettings) {
         viewModelScope.launch {
-            repository.updateSettings(newSettings)
+            val normalized = newSettings.copy(
+                autoLiveLeadHours = AppSettings.coerceLeadHours(newSettings.autoLiveLeadHours)
+            )
+            repository.updateSettings(normalized)
+            FlightLiveScheduler.syncSchedule(
+                context = app,
+                flights = repository.flights.value,
+                enabled = normalized.autoSyncLiveNotification,
+                leadHours = normalized.effectiveAutoLiveLeadHours
+            )
             postBanner("Settings saved")
         }
     }
@@ -934,10 +1035,22 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
                 _pendingSharedFlight.value = null
                 return@launch
             }
-            repository.addFlight(flight)
-            _selectedFlightId.value = flight.id
-            _pendingSharedFlight.value = null
-            postBanner("Added ${flight.flightNumber} (${flight.origin.iata} → ${flight.destination.iata})")
+            val upsert = repository.upsertFlights(listOf(flight))
+            val updatedPair = upsert.updated.firstOrNull()
+            if (updatedPair != null) {
+                val (before, after) = updatedPair
+                _selectedFlightId.value = after.id
+                _pendingSharedFlight.value = null
+                val diff = describeMergedFlightChanges(before, after)
+                postBanner(
+                    if (diff.isNotBlank()) "Updated ${after.flightNumber} ($diff)"
+                    else "Updated ${after.flightNumber}"
+                )
+            } else {
+                _selectedFlightId.value = flight.id
+                _pendingSharedFlight.value = null
+                postBanner("Added ${flight.flightNumber} (${flight.origin.iata} → ${flight.destination.iata})")
+            }
         }
     }
 

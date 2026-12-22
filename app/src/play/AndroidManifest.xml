@@ -5,14 +5,8 @@
     <uses-permission
         android:name="android.permission.REQUEST_INSTALL_PACKAGES"
         tools:node="remove" />
-    <uses-permission
-        android:name="android.permission.SCHEDULE_EXACT_ALARM"
-        tools:node="remove" />
-    <uses-permission
-        android:name="android.permission.ACCESS_COARSE_LOCATION"
-        tools:node="remove" />
-    <uses-permission
-        android:name="android.permission.ACCESS_FINE_LOCATION"
-        tools:node="remove" />
+    <!-- SCHEDULE_EXACT_ALARM is intentionally kept as a strictly optional opt-in (denied by default on
+         Android 14+ Play installs). USE_EXACT_ALARM is never declared. -->
+    <!-- ACCESS_COARSE_LOCATION and ACCESS_FINE_LOCATION are stripped globally in src/main/AndroidManifest.xml. -->
 
 </manifest>

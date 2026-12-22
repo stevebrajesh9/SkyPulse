@@ -74,6 +74,17 @@ object AirLabsOnboardingLogic {
         UUID_KEY_REGEX.find(text)?.value?.lowercase()
 
     /**
+     * Returns true when AirLabs displays its automated post-signup waiting list message
+     * (which typically auto-approves by email shortly).
+     */
+    fun isAirLabsWaitlistPage(pageText: String): Boolean {
+        val lower = pageText.lowercase()
+        return lower.contains("added to the waiting list") ||
+            lower.contains("registration will resume") ||
+            (lower.contains("waiting list") && lower.contains("cannot give an exact time"))
+    }
+
+    /**
      * Safely quotes a string as a JavaScript string literal, escaping quotes, backslashes,
      * control chars, HTML angle brackets, and JS line separators so arbitrary passwords
      * (including `'`, `"`, `\`, `!`, etc.) never break injected scripts.
@@ -335,6 +346,12 @@ object AirLabsOnboardingLogic {
           }
 
           var bodyText = (document.body ? (document.body.innerText || '') : '').toLowerCase();
+          if (bodyText.indexOf('added to the waiting list') >= 0 || bodyText.indexOf('registration will resume') >= 0) {
+            if (window.SkyPulseAuthBridge && window.SkyPulseAuthBridge.onWaitlistDetected) {
+              window.SkyPulseAuthBridge.onWaitlistDetected();
+            }
+            return 'waitlist';
+          }
           if (bodyText.indexOf('confirm') >= 0 && (bodyText.indexOf('email') >= 0 || bodyText.indexOf('code') >= 0)) {
             if (window.SkyPulseAuthBridge) window.SkyPulseAuthBridge.onConfirmationNeeded();
             return 'confirmation_needed';

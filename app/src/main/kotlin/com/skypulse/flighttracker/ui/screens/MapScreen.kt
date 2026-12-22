@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -41,10 +43,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.skypulse.flighttracker.model.Flight
+import com.skypulse.flighttracker.model.FlightClock
 import com.skypulse.flighttracker.ui.components.LiquidGlassCircleButton
 import com.skypulse.flighttracker.ui.components.LiquidGlassSurface
 import com.skypulse.flighttracker.ui.components.LocalDisplayCornerRadii
@@ -66,6 +71,7 @@ fun MapScreen(
     flights: List<Flight>,
     selectedFlight: Flight?,
     showAllRoutes: Boolean,
+    clockNowMs: Long = System.currentTimeMillis(),
     activeTileSource: MapTileSource = MapTileSource.CARTO,
     hazeState: HazeState? = null,
     onToggleShowAllRoutes: () -> Unit,
@@ -203,9 +209,23 @@ fun MapScreen(
                 )
         )
 
-        // Bottom flight route pills (anchored BottomStart clear of compact nav pill on tablet landscape)
-        if (flights.isNotEmpty()) {
+        // Bottom flight route pills (canonical order: Active -> Upcoming asc -> Past desc)
+        val orderedFlights = remember(flights, clockNowMs) {
+            FlightClock.sortCanonical(flights, clockNowMs)
+        }
+        val stripListState = rememberLazyListState()
+        LaunchedEffect(showAllRoutes, selectedFlight?.id, orderedFlights) {
+            if (orderedFlights.isEmpty()) return@LaunchedEffect
+            val targetIdx = if (showAllRoutes) {
+                0
+            } else {
+                orderedFlights.indexOfFirst { it.id == selectedFlight?.id }.takeIf { it >= 0 } ?: 0
+            }
+            stripListState.animateScrollToItem(targetIdx)
+        }
+        if (orderedFlights.isNotEmpty()) {
             LazyRow(
+                state = stripListState,
                 modifier = Modifier
                     .align(if (isTabLand) Alignment.BottomStart else Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -219,7 +239,7 @@ fun MapScreen(
                 ),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(flights, key = { it.id }) { item ->
+                items(orderedFlights, key = { it.id }) { item ->
                     val active = !showAllRoutes && item.id == selectedFlight?.id
                     val borderColor by animateColorAsState(
                         targetValue = if (active) colors.cyan else colors.cardBorder,
@@ -251,12 +271,17 @@ fun MapScreen(
                                 text = "${item.origin.iata} → ${item.destination.iata}",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = colors.textPrimary
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "${item.flightNumber} • ${item.progressPercent}%",
+                                style = TextStyle(fontFeatureSettings = "tnum"),
                                 fontSize = 11.sp,
-                                color = if (item.isPast) colors.textSecondary else colors.emerald
+                                color = if (item.isPast) colors.textSecondary else colors.emerald,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

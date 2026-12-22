@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission
+        android:name="android.permission.REQUEST_INSTALL_PACKAGES"
+        tools:node="remove" />
+    <!-- SCHEDULE_EXACT_ALARM is intentionally kept as a strictly optional opt-in to mirror
+         Play Store runtime/permission parity. USE_EXACT_ALARM is never declared. -->
+    <!-- ACCESS_COARSE_LOCATION and ACCESS_FINE_LOCATION are stripped globally in src/main/AndroidManifest.xml. -->
+
+</manifest>

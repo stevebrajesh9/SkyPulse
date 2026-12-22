@@ -203,8 +203,8 @@ android {
     // compileSdk/targetSdk stay at 36; Android 17 runs API-36 packages unchanged.
     minSdk = 34
     targetSdk = 36
-    versionCode = 25
-    versionName = "4.3.5"
+    versionCode = 26
+    versionName = "4.3.6"
     buildConfigField("String", "DEFAULT_AIRLABS_API_KEY", "\"\"")
     buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
 
@@ -304,7 +304,7 @@ androidComponents {
       .withFlavor("distribution" to "github")
       .withBuildType("release")
   ) { variant ->
-    val releaseVersion = android.defaultConfig.versionName ?: "4.3.5"
+    val releaseVersion = android.defaultConfig.versionName ?: "4.3.6"
     val taskName = "rename${variant.name.replaceFirstChar { it.uppercase() }}Apk"
     val renameTask = tasks.register<RenameReleaseApkTask>(taskName) {
       targetFileName.set("SkyPulse-v$releaseVersion-arm64-v8a.apk")
@@ -351,7 +351,7 @@ androidComponents {
       .withFlavor("distribution" to "beta")
       .withBuildType("release")
   ) { variant ->
-    val releaseVersion = android.defaultConfig.versionName ?: "4.3.5"
+    val releaseVersion = android.defaultConfig.versionName ?: "4.3.6"
     val taskName = "rename${variant.name.replaceFirstChar { it.uppercase() }}Apk"
     val renameTask = tasks.register<RenameReleaseApkTask>(taskName) {
       targetFileName.set("SkyPulse-v$releaseVersion-beta-arm64-v8a.apk")
@@ -385,6 +385,8 @@ dependencies {
 
   // Arch Components
   implementation(libs.androidx.lifecycle.runtime.compose)
+    // Installs the bundled ART Baseline Profile (src/main/baseline-prof.txt) for faster startup & scrolling
+    implementation(libs.androidx.profileinstaller)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
 
   // Compose UI + Material 3 + Icons

@@ -5,6 +5,7 @@ androidxCoreSplashscreen = "1.2.0"
 androidxGlance = "1.1.1"
 androidxWork = "2.9.1"
 androidxLifecycle = "2.10.0"
+androidxProfileInstaller = "1.4.1"
 androidxActivity = "1.13.0"
 androidxComposeBom = "2026.03.01"
 androidxTest = "1.7.0"
@@ -23,6 +24,7 @@ okhttp = "4.12.0"
 playAppUpdate = "2.1.0"
 
 [libraries]
+androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "androidxProfileInstaller" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }
 androidx-core-splashscreen = { module = "androidx.core:core-splashscreen", version.ref = "androidxCoreSplashscreen" }
 androidx-glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "androidxGlance" }

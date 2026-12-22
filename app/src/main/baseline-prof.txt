@@ -1,0 +1,57 @@
+# ART Baseline Profile (Human-Readable Format) for SkyPulse. Merged by AGP and installed by androidx.profileinstaller.
+# H = hot, S = startup, P = post-startup. Wildcards follow the profgen HRF rules.
+
+# --- Application, activity & view model ---
+HSPLcom/skypulse/flighttracker/app/SkyPulseApplication;-><init>(**)**
+HSPLcom/skypulse/flighttracker/app/SkyPulseApplication;->**(**)**
+HSPLcom/skypulse/flighttracker/app/MainActivity;->**(**)**
+HSPLcom/skypulse/flighttracker/app/SkyPulseAppShellKt;->**(**)**
+HSPLcom/skypulse/flighttracker/app/SkyPulseTab;->**(**)**
+HSPLcom/skypulse/flighttracker/core/state/SkyPulseViewModel;->**(**)**
+HSPLcom/skypulse/flighttracker/core/state/SkyPulseViewModel$*;->**(**)**
+
+# --- Clock, models, formatters & pacing ---
+HSPLcom/skypulse/flighttracker/core/model/clock/FlightClock;->**(**)**
+HSPLcom/skypulse/flighttracker/core/model/flight/**;->**(**)**
+HSPLcom/skypulse/flighttracker/core/model/format/FlightFormatters;->**(**)**
+HSPLcom/skypulse/flighttracker/core/config/PerformancePolicy;->**(**)**
+HSPLcom/skypulse/flighttracker/core/config/AppConfig;->**(**)**
+HSPLcom/skypulse/flighttracker/core/directory/**;->**(**)**
+HSPLcom/skypulse/flighttracker/core/storage/flights/FlightRepository;->**(**)**
+
+# --- Hot screens: Flights, Map, Passport ---
+HSPLcom/skypulse/flighttracker/feature/flights/screen/**;->**(**)**
+HSPLcom/skypulse/flighttracker/feature/flights/card/**;->**(**)**
+HSPLcom/skypulse/flighttracker/feature/map/hud/**;->**(**)**
+HSPLcom/skypulse/flighttracker/feature/map/renderer/**;->**(**)**
+HSPLcom/skypulse/flighttracker/feature/map/geometry/**;->**(**)**
+HSPLcom/skypulse/flighttracker/feature/passport/screen/**;->**(**)**
+HSPLcom/skypulse/flighttracker/feature/passport/stats/**;->**(**)**
+
+# --- Design system, motion & launch overlay ---
+HSPLcom/skypulse/flighttracker/ui/animation/specs/**;->**(**)**
+HSPLcom/skypulse/flighttracker/ui/animation/launch/**;->**(**)**
+HSPLcom/skypulse/flighttracker/ui/design/**;->**(**)**
+
+# --- Classes (preloaded at startup) ---
+Lcom/skypulse/flighttracker/app/SkyPulseApplication;
+Lcom/skypulse/flighttracker/app/MainActivity;
+Lcom/skypulse/flighttracker/core/state/SkyPulseViewModel;
+Lcom/skypulse/flighttracker/core/model/clock/FlightClock;
+Lcom/skypulse/flighttracker/core/model/format/FlightFormatters;
+Lcom/skypulse/flighttracker/core/config/PerformancePolicy;
+Lcom/skypulse/flighttracker/feature/flights/screen/FlightsScreenKt;
+Lcom/skypulse/flighttracker/feature/map/hud/MapScreenKt;
+Lcom/skypulse/flighttracker/feature/passport/screen/PassportScreenKt;
+
+# --- Compose runtime & UI hot paths ---
+HSPLandroidx/compose/runtime/**;->**(**)**
+HSPLandroidx/compose/ui/**;->**(**)**
+HSPLandroidx/compose/foundation/**;->**(**)**
+HSPLandroidx/compose/animation/**;->**(**)**
+HSPLandroidx/compose/material3/**;->**(**)**
+HSPLandroidx/lifecycle/**;->**(**)**
+Landroidx/compose/runtime/ComposerImpl;
+Landroidx/compose/runtime/SlotTable;
+Landroidx/compose/ui/platform/AndroidComposeView;
+Landroidx/compose/foundation/lazy/LazyListState;

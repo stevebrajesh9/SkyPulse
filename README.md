@@ -7,6 +7,12 @@
 Live keyless ADS-B tracking · Aircraft & route metadata · NOAA airport weather · GPU vector maps with adaptive frosted glass · On-device multi-leg ticket & itinerary import · Zero-server flight sharing
 
 <p>
+  <strong>Join the Google Group:</strong> <a href="https://groups.google.com/g/skypulse-closed-test">https://groups.google.com/g/skypulse-closed-test</a><br />
+  <strong>Opt in on the web:</strong> <a href="https://play.google.com/apps/testing/com.skypulse.flighttracker">https://play.google.com/apps/testing/com.skypulse.flighttracker</a><br />
+  <strong>Install from PlayStore:</strong> <a href="https://play.google.com/apps/testing/com.skypulse.flighttracker">https://play.google.com/apps/testing/com.skypulse.flighttracker</a>
+</p>
+
+<p>
   <a href="https://github.com/stevebrajesh9/SkyPulse/releases/latest">
     <img src="https://img.shields.io/badge/Release-v4.3.3-0A84FF?style=for-the-badge&logo=github" alt="Release v4.3.3" />
   </a>

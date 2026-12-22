@@ -1,5 +1,7 @@
 package com.skypulse.flighttracker.feature.passport.actions
 
+import com.skypulse.flighttracker.core.model.format.FlightFormatters
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -291,7 +293,7 @@ internal fun PassportTripActionsSheet(
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = "${target.origin.iata} → ${target.destination.iata}",
+                                    text = FlightFormatters.routeLabel(target.origin.iata, target.destination.iata),
                                     fontSize = 20.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = colors.textPrimary

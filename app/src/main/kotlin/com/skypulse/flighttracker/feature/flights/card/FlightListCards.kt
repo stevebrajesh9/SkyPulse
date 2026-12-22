@@ -1,5 +1,7 @@
 package com.skypulse.flighttracker.feature.flights.card
 
+import com.skypulse.flighttracker.core.model.format.FlightFormatters
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -226,7 +228,7 @@ internal fun TripSwitcherMiniCard(
                 }
             }
             Text(
-                text = "${item.origin.iata} → ${item.destination.iata}",
+                text = FlightFormatters.routeLabel(item.origin.iata, item.destination.iata),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = colors.textPrimary,

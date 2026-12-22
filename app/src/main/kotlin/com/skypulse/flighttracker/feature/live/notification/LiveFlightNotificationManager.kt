@@ -1,6 +1,7 @@
 package com.skypulse.flighttracker.feature.live.notification
 
 import android.app.AlarmManager
+import com.skypulse.flighttracker.core.model.format.FlightFormatters
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -351,8 +352,8 @@ object LiveFlightNotificationManager {
                     val full = "Gate $depGate"
                     if (full.length <= MAX_CHIP_LEN) full else "G·$depGate"
                 }
-                flight.delayMinutes > 0 -> "+${flight.delayMinutes}m"
-                else -> formatChipDuration(flight.minutesToDeparture.coerceAtLeast(1))
+                flight.delayMinutes > 0 -> FlightFormatters.delayBadge(flight.delayMinutes).orEmpty()
+                else -> FlightFormatters.chipCountdown(flight.minutesToDeparture.coerceAtLeast(1))
             }
             FlightStatus.BOARDING -> when {
                 depGate != null -> "G·$depGate"
@@ -361,10 +362,10 @@ object LiveFlightNotificationManager {
             }
             FlightStatus.DEPARTED -> {
                 if (flight.altitudeFeet <= 0 || flight.progressPercent <= 18) "TAXI"
-                else formatChipDuration(flight.remainingMinutes.coerceAtLeast(1))
+                else FlightFormatters.chipCountdown(flight.remainingMinutes.coerceAtLeast(1))
             }
             FlightStatus.IN_FLIGHT, FlightStatus.APPROACH ->
-                formatChipDuration(flight.remainingMinutes.coerceAtLeast(1))
+                FlightFormatters.chipCountdown(flight.remainingMinutes.coerceAtLeast(1))
             FlightStatus.LANDED -> when {
                 belt != null -> {
                     val compact = belt.filter(Char::isLetterOrDigit)
@@ -378,20 +379,6 @@ object LiveFlightNotificationManager {
             FlightStatus.CANCELLED -> "CANCEL"
         }
         return raw.take(MAX_CHIP_LEN)
-    }
-
-    private fun formatChipDuration(totalMinutes: Int): String {
-        val mins = totalMinutes.coerceAtLeast(0)
-        val d = mins / (24 * 60)
-        val h = (mins % (24 * 60)) / 60
-        val m = mins % 60
-        return when {
-            d > 0 -> if (h > 0) "${d}d${h}h" else "${d}d"
-            h >= 10 -> "${h}h"
-            h > 0 && m == 0 -> "${h}h"
-            h > 0 -> "${h}h${m.toString().padStart(2, '0')}m"
-            else -> "${m}m"
-        }
     }
 
     /**
@@ -424,8 +411,8 @@ object LiveFlightNotificationManager {
         val org = flight.origin.iata
         val dst = flight.destination.iata
         val fn = flight.flightNumber.trim()
-        val depTermGate = formatTermGate(cleanTerminal(flight.terminal), cleanGate(flight.gate))
-        val arrTermGate = formatTermGate(cleanTerminal(flight.arrivalTerminal), cleanGate(flight.arrivalGate))
+        val depTermGate = FlightFormatters.terminalGate(cleanTerminal(flight.terminal), cleanGate(flight.gate))
+        val arrTermGate = FlightFormatters.terminalGate(cleanTerminal(flight.arrivalTerminal), cleanGate(flight.arrivalGate))
         val seatLabel = cleanSeat(flight.seat)?.let { "Seat $it" }
         val beltLabel = cleanBelt(flight.baggageBelt)?.let { "Baggage Belt $it" }
         val pnrLabel = cleanText(flight.bookingRef)?.uppercase(Locale.ROOT)?.let { "Ref $it" }
@@ -788,11 +775,6 @@ object LiveFlightNotificationManager {
     private fun cleanBelt(raw: String?): String? {
         val cleaned = cleanText(raw) ?: return null
         return cleanText(cleaned.replaceFirst(BELT_PREFIX_RE, ""))
-    }
-
-    private fun formatTermGate(terminal: String?, gate: String?): String? {
-        val joined = listOfNotNull(terminal, gate?.let { "Gate $it" }).joinToString(" ")
-        return joined.ifBlank { null }
     }
 
     private fun formatDestMetar(

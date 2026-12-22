@@ -1,5 +1,7 @@
 package com.skypulse.flighttracker.feature.widget.theme
 
+import com.skypulse.flighttracker.core.model.format.FlightFormatters
+
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -259,25 +261,13 @@ object WidgetThemeResolver {
             .takeIf { it.isNotBlank() }
             ?.let { gate -> if ("Gate $gate".length <= 7) "Gate $gate" else "G·$gate".take(7) }
             ?: "BOARD"
-        FlightStatus.DELAYED -> if (flight.delayMinutes > 0) "+${flight.delayMinutes}m" else "DELAY"
+        FlightStatus.DELAYED -> FlightFormatters.delayBadge(flight.delayMinutes) ?: "DELAY"
         FlightStatus.DEPARTED -> "TAXI"
         FlightStatus.IN_FLIGHT, FlightStatus.APPROACH ->
-            compactPillDuration(flight.remainingMinutes.coerceAtLeast(1))
+            FlightFormatters.pillCountdown(flight.remainingMinutes.coerceAtLeast(1))
         FlightStatus.SCHEDULED ->
-            if (flight.delayMinutes > 0) "+${flight.delayMinutes}m"
-            else compactPillDuration(flight.minutesToDeparture.coerceAtLeast(1))
-    }
-
-    private fun compactPillDuration(totalMinutes: Int): String {
-        val mins = totalMinutes.coerceAtLeast(0)
-        val d = mins / (24 * 60)
-        val h = (mins % (24 * 60)) / 60
-        val m = mins % 60
-        return when {
-            d > 0 -> "${d}d${h}h"
-            h > 0 -> "${h}h${m.toString().padStart(2, '0')}m"
-            else -> "${m}m"
-        }
+            FlightFormatters.delayBadge(flight.delayMinutes)
+                ?: FlightFormatters.pillCountdown(flight.minutesToDeparture.coerceAtLeast(1))
     }
 
     /** Pure-Kotlin phase-aware Row 3 info line for the sleek `2×1` pill (zero placeholders). */

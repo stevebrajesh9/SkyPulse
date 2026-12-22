@@ -1,5 +1,7 @@
 package com.skypulse.flighttracker.feature.passport.screen
 
+import com.skypulse.flighttracker.core.model.format.FlightFormatters
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -166,7 +168,7 @@ internal fun PassportFlightCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "${flight.origin.iata} → ${flight.destination.iata}",
+                        text = FlightFormatters.routeLabel(flight.origin.iata, flight.destination.iata),
                         fontSize = if (compact) 16.sp else 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary,

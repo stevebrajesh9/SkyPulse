@@ -126,8 +126,6 @@ object FlightClock {
         return formatLocalTime(parsed, use24HourClock)
     }
 
-    private val SUPERSCRIPT_DIGITS = charArrayOf('⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹')
-
     /**
      * Timezone-aware calendar day difference between departure local date (at origin IANA zone)
      * and arrival local date (at destination IANA zone), using delay-adjusted effective instants.
@@ -142,14 +140,8 @@ object FlightClock {
     }
 
     /** Formats a day offset as Unicode superscript (`""` for 0, `"⁺¹"` / `"⁺²"`, or `"⁻¹"`). */
-    fun formatArrivalDayOffsetSuperscript(dayOffset: Int): String {
-        if (dayOffset == 0) return ""
-        val sign = if (dayOffset > 0) "⁺" else "⁻"
-        val digits = kotlin.math.abs(dayOffset).toString().map { ch ->
-            SUPERSCRIPT_DIGITS[ch - '0']
-        }.joinToString("")
-        return "$sign$digits"
-    }
+    fun formatArrivalDayOffsetSuperscript(dayOffset: Int): String =
+        com.skypulse.flighttracker.core.model.format.FlightFormatters.arrivalDayOffsetSuperscript(dayOffset)
 
     /** Formats arrival local time with timezone-aware day-offset superscript (e.g., `"02:40⁺¹"`). */
     fun formatArrivalTimeWithDayOffset(

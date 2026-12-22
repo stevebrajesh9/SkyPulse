@@ -1,5 +1,7 @@
 package com.skypulse.flighttracker.feature.map.hud
 
+import com.skypulse.flighttracker.core.model.format.FlightFormatters
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -268,7 +270,7 @@ fun MapScreen(
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                             Text(
-                                text = "${item.origin.iata} → ${item.destination.iata}",
+                                text = FlightFormatters.routeLabel(item.origin.iata, item.destination.iata),
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.textPrimary,

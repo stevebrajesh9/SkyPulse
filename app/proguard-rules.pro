@@ -90,3 +90,10 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# pdfbox-android digital PDF text extraction (lazy IO init)
+-keep class com.tom_roush.pdfbox.** { *; }
+-dontwarn com.tom_roush.pdfbox.**
+-dontwarn com.tom_roush.fontbox.**
+-dontwarn com.tom_roush.harmony.**
+-dontwarn java.awt.**

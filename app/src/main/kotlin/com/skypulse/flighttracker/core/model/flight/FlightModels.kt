@@ -114,7 +114,8 @@ data class RouteMetadata(
     val destinationIata: String,
     val originIcao: String? = null,
     val destinationIcao: String? = null,
-    val source: String = ""
+    val source: String = "",
+    val hasScheduleTimes: Boolean = false
 )
 
 /** Keyless Layer 3 airport METAR weather snapshot from NOAA/FAA AviationWeather.gov. */
@@ -168,6 +169,16 @@ data class AirportWeather(
     }
 }
 
+/** A single recorded airborne ADS-B breadcrumb coordinate for the actual flown track. */
+@Immutable
+@Serializable
+data class TrackPoint(
+    val lat: Double,
+    val lon: Double,
+    val altFt: Int? = null,
+    val atEpochMs: Long
+)
+
 /**
  * A tracked flight. Only schedule/identity/telemetry facts are persisted.
  * Everything marked [Transient] is derived from the clock by [resolve] and is never stored.
@@ -206,6 +217,14 @@ data class Flight(
     val inboundAircraftNote: String = "",
     val sourceNote: String = "Manual",
     val isDemo: Boolean = false,
+    val hasEstimatedTimes: Boolean = false,
+    val dataSource: String? = null,
+    val lastUpdatedEpochMs: Long? = null,
+    val inboundDelayMinutes: Int? = null,
+    val inboundOriginIata: String? = null,
+    val bcbpRaw: String? = null,
+    val bcbpFormat: String? = null,
+    val flownTrack: List<TrackPoint> = emptyList(),
 
     // ---- Derived by Flight.resolve(now); never persisted ----
     @Transient val status: FlightStatus = FlightStatus.SCHEDULED,
@@ -405,6 +424,12 @@ data class AppSettings(
     val providerMode: DataProviderMode = DataProviderMode.OPENSKY,
     /** Held in the Android Keystore-encrypted store, never written to the settings JSON. */
     @Transient val apiKey: String = "",
+    /** Optional secondary AirLabs backup key for automatic HTTP 429 / quota failover (`skypulse_key_airlabs_secondary_v1.bin`). */
+    @Transient val secondaryAirLabsApiKey: String = "",
+    /** Optional OAG Flight Info API key held in Android Keystore (`skypulse_key_oag_v1.bin`). */
+    @Transient val oagApiKey: String = "",
+    /** Hidden power-user flag unlocked by tapping Version 5x in Settings -> About. */
+    val powerUserMode: Boolean = false,
     val useMetricUnits: Boolean = true,
     /** While a flight is pinned, refresh telemetry from the free provider at a safe interval. */
     val autoSyncLiveNotification: Boolean = true,
@@ -427,8 +452,12 @@ data class AppSettings(
     val batterySaver: Boolean = false,
     /** Airline-standard 24-hour clock by default; switch off for 12-hour AM/PM display. */
     val use24HourClock: Boolean = true,
+    /** Opt-in stronger card edges and brighter/deeper secondary labels. Defaults off for old JSON. */
+    val extraContrast: Boolean = false,
     /** Hours before departure when Auto Live Updates & telemetry tracking begin (`3`, `6`, `12`, or `24`). */
-    val autoLiveLeadHours: Int = DEFAULT_AUTO_LIVE_LEAD_HOURS
+    val autoLiveLeadHours: Int = DEFAULT_AUTO_LIVE_LEAD_HOURS,
+    /** Currently selected flight id synced from FlightsScreen so home-screen widgets match the user's focus. */
+    val selectedFlightId: String? = null
 ) {
     /** Clamped lead time guaranteed to be one of [AUTO_LIVE_LEAD_HOUR_OPTIONS]. */
     val effectiveAutoLiveLeadHours: Int

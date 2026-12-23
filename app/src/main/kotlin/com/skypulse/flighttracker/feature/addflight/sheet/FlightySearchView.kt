@@ -100,6 +100,7 @@ import com.skypulse.flighttracker.feature.importexport.calendar.CalendarDetected
 import com.skypulse.flighttracker.feature.importexport.calendar.CalendarFlightScanner
 import com.skypulse.flighttracker.feature.importexport.csv.CsvFlightRow
 import com.skypulse.flighttracker.feature.importexport.csv.FlightCsvImporter
+import com.skypulse.flighttracker.feature.addflight.search.CategorizedSearchHelper
 import com.skypulse.flighttracker.feature.addflight.search.FlightFactory
 import com.skypulse.flighttracker.feature.addflight.search.FlightQueryParser
 import com.skypulse.flighttracker.core.telemetry.providers.FlightSearchCandidate
@@ -158,11 +159,13 @@ internal fun FlightySearchView(
     val smartParsedQuery = remember(searchQuery) {
         if (searchQuery.trim().length >= 4) FlightQueryParser.parse(searchQuery) else null
     }
-    val matchingAirports = remember(searchQuery, looksLikeFlightNum, smartParsedQuery) {
+    val categorizedResults = remember(searchQuery, looksLikeFlightNum, smartParsedQuery) {
         if (searchQuery.trim().length >= 2 && looksLikeFlightNum == null && smartParsedQuery !is ParsedFlightQuery.RouteQuery) {
-            AirportDirectory.search(searchQuery, limit = 6)
-        } else emptyList()
+            CategorizedSearchHelper.categorizedSearch(searchQuery)
+        } else null
     }
+    val matchingAirlines = categorizedResults?.airlines.orEmpty()
+    val matchingAirports = categorizedResults?.airports.orEmpty()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -434,19 +437,133 @@ internal fun FlightySearchView(
             }
         }
 
-        // Matching airports from 7,913-airport directory
-        if (matchingAirports.isNotEmpty()) {
+        // Dual-section Airlines + Airports (byAir-style simultaneous search)
+        if (matchingAirlines.isNotEmpty()) {
             item {
                 Text(
-                    text = "AIRPORTS (TAP TO SEARCH ROUTE)",
+                    text = "AIRLINES",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp,
                     color = colors.textSecondary
                 )
             }
-            items(matchingAirports, key = { it.iata }) { ap ->
-                AirportResultRow(airport = ap, onClick = { onPickAirportForRoute(ap) })
+            items(matchingAirlines, key = { "al_${it.airline.iata}" }) { hit ->
+                val rec = hit.airline
+                val badgeColor = remember(rec.iata) { Color(CategorizedSearchHelper.airlineBrandColorHex(rec.iata)) }
+                val badgeTextColor = if (rec.iata == "TR") Color.Black else Color.White
+                val interaction = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = { onQueryChange("${rec.iata} ") },
+                    interactionSource = interaction,
+                    color = colors.cardSurface,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, colors.cardBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bouncyPress(interaction, pressedScale = 0.98f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(badgeColor),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = rec.iata,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = badgeTextColor
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = rec.name,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${rec.iata} · ${rec.icao}",
+                                fontSize = 11.sp,
+                                color = colors.textSecondary
+                            )
+                        }
+                        Text(
+                            text = "→",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textMuted
+                        )
+                    }
+                }
+            }
+        }
+
+        // Matching airports from 7,913-airport directory (with country flag emojis)
+        if (matchingAirports.isNotEmpty()) {
+            item {
+                Text(
+                    text = "AIRPORTS",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                    color = colors.textSecondary
+                )
+            }
+            items(matchingAirports, key = { "ap_${it.airport.iata}" }) { hit ->
+                val ap = hit.airport
+                val flag = remember(ap.country) { CategorizedSearchHelper.countryFlagEmoji(ap.country) }
+                val interaction = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = { onPickAirportForRoute(ap) },
+                    interactionSource = interaction,
+                    color = colors.cardSurface,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, colors.cardBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bouncyPress(interaction, pressedScale = 0.98f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(text = flag, fontSize = 20.sp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = ap.name,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${ap.iata} · ${ap.city}, ${ap.country}",
+                                fontSize = 11.sp,
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            text = "→",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textMuted
+                        )
+                    }
+                }
             }
         }
 

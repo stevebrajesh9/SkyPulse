@@ -460,4 +460,38 @@ object FlightClock {
             liveEtaEpochMs = null
         )
     }
+
+    /**
+     * Pure-Kotlin Haversine great-circle ETA math from a fresh airborne [LiveFix].
+     * Returns `null` if the fix is stale, on ground, or below 100 kts.
+     */
+    fun computeLiveGreatCircleEtaMs(
+        live: LiveFix?,
+        destination: Airport,
+        nowMs: Long,
+        maxStaleMs: Long = 2L * 3_600_000L
+    ): Long? {
+        if (live == null || live.onGround || live.speedKnots < 100) return null
+        if (nowMs - live.atEpochMs > maxStaleMs || live.atEpochMs > nowMs + 5 * MINUTE) return null
+        val remainingKm = greatCircleKm(live.lat, live.lon, destination.lat, destination.lon)
+        val remainingNm = remainingKm / KM_PER_NM
+        val approachBufferMin = when {
+            remainingNm <= 30.0 -> 0.0
+            remainingNm >= 180.0 -> 12.0
+            else -> ((remainingNm - 30.0) / 150.0) * 12.0
+        }
+        val remainingMinutes = ((remainingNm / live.speedKnots.toDouble()) * 60.0 + approachBufferMin)
+            .coerceIn(1.0, 24.0 * 60.0)
+        return live.atEpochMs + (remainingMinutes * MINUTE).toLong()
+    }
+
+    private fun greatCircleKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val r = 6371.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = kotlin.math.sin(dLat / 2) * kotlin.math.sin(dLat / 2) +
+            kotlin.math.cos(Math.toRadians(lat1)) * kotlin.math.cos(Math.toRadians(lat2)) *
+            kotlin.math.sin(dLon / 2) * kotlin.math.sin(dLon / 2)
+        return r * 2.0 * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1.0 - a))
+    }
 }

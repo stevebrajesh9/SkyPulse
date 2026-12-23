@@ -121,10 +121,16 @@ fun resolveIsDarkTheme(themeMode: ThemeMode): Boolean = when (themeMode) {
 @Composable
 fun SkyPulseTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
+    extraContrast: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val isDark = resolveIsDarkTheme(themeMode)
-    val palette = if (isDark) DarkSkyPulseColors else LightSkyPulseColors
+    val palette = when {
+        isDark && extraContrast -> DarkExtraContrastSkyPulseColors
+        isDark -> DarkSkyPulseColors
+        extraContrast -> LightExtraContrastSkyPulseColors
+        else -> LightSkyPulseColors
+    }
     val colorScheme = if (isDark) SkyPulseDarkColorScheme else SkyPulseLightColorScheme
 
     CompositionLocalProvider(LocalSkyPulseColors provides palette) {

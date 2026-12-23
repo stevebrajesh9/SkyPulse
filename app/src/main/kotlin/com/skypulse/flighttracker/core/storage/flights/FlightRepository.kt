@@ -24,6 +24,7 @@ import java.time.YearMonth
 import java.time.ZoneOffset
 import java.util.Locale
 import com.skypulse.flighttracker.core.directory.airports.AirportDirectory
+import com.skypulse.flighttracker.core.storage.secrets.InMemorySecretStore
 import com.skypulse.flighttracker.core.storage.secrets.SecretStore
 import com.skypulse.flighttracker.core.telemetry.providers.AirLabsQuotaSnapshot
 
@@ -41,6 +42,8 @@ class FlightRepository(
     private val secrets: SecretStore,
     private val defaultApiKey: String = "",
     private val seedDemoOnFirstLaunch: Boolean = false,
+    private val secondaryAirLabsSecrets: SecretStore = InMemorySecretStore(),
+    private val oagSecrets: SecretStore = InMemorySecretStore(),
     private val nowMs: () -> Long = { System.currentTimeMillis() }
 ) {
 
@@ -94,7 +97,11 @@ class FlightRepository(
                 )
                 writeAtomically(settingsFile, json.encodeToString(resolvedSettings))
             }
-            _settings.value = resolvedSettings.copy(apiKey = secretKey)
+            _settings.value = resolvedSettings.copy(
+                apiKey = secretKey,
+                secondaryAirLabsApiKey = secondaryAirLabsSecrets.read(),
+                oagApiKey = oagSecrets.read()
+            )
 
             when (val result = readFlightsFile()) {
                 is ReadResult.Ok -> {
@@ -227,11 +234,31 @@ class FlightRepository(
         }
     }
 
+    /** Removes ONLY sample/demo flights (`isDemo == true`), preserving 100% of real user flights. */
+    suspend fun deleteDemoFlights(): Int {
+        var removedCount = 0
+        mutex.withLock {
+            val current = _flights.value
+            val remaining = current.filterNot { it.isDemo || it.id.startsWith("demo-") }
+            removedCount = current.size - remaining.size
+            _flights.value = remaining
+            val updatedSettings = _settings.value.copy(demoFlightsOptIn = false)
+            _settings.value = updatedSettings
+            withContext(Dispatchers.IO) {
+                writeAtomically(flightsFile, json.encodeToString(remaining))
+                writeAtomically(settingsFile, json.encodeToString(updatedSettings))
+            }
+        }
+        return removedCount
+    }
+
     suspend fun updateSettings(newSettings: AppSettings) {
         mutex.withLock {
             _settings.value = newSettings
             withContext(Dispatchers.IO) {
                 secrets.write(newSettings.apiKey)
+                secondaryAirLabsSecrets.write(newSettings.secondaryAirLabsApiKey)
+                oagSecrets.write(newSettings.oagApiKey)
                 writeAtomically(settingsFile, json.encodeToString(newSettings))
             }
         }

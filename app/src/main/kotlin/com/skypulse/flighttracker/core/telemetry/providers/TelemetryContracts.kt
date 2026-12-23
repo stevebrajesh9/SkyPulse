@@ -117,7 +117,11 @@ data class FlightSearchCandidate(
     val aircraftType: String = "",
     val durationMinutes: Int = 0,
     val delayMinutes: Int = 0,
-    val statusLabel: String = "Scheduled"
+    val statusLabel: String = "Scheduled",
+    val csFlightIata: String = "",
+    val csAirlineIata: String = "",
+    val codeshareFlights: List<String> = emptyList(),
+    val hasScheduleTimes: Boolean = true
 )
 
 // ------------------------------------------------------------------ Modular Provider Interfaces

@@ -203,8 +203,8 @@ android {
     // compileSdk/targetSdk stay at 36; Android 17 runs API-36 packages unchanged.
     minSdk = 34
     targetSdk = 36
-    versionCode = 26
-    versionName = "4.3.6"
+    versionCode = 27
+    versionName = "4.4.0"
     buildConfigField("String", "DEFAULT_AIRLABS_API_KEY", "\"\"")
     buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
 
@@ -286,6 +286,11 @@ android {
     }
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
+      excludes += "/META-INF/DEPENDENCIES"
+      excludes += "/META-INF/LICENSE*"
+      excludes += "/META-INF/NOTICE*"
+      excludes += "/META-INF/*.kotlin_module"
+      excludes += "/META-INF/BCKEY.*"
     }
   }
 
@@ -418,6 +423,14 @@ dependencies {
   // On-device Ticket OCR & Boarding Pass Barcode Scanning (IATA BCBP)
   implementation(libs.mlkit.text.recognition)
   implementation(libs.mlkit.barcode.scanning)
+
+  // Digital PDF text extraction (initialized lazily on Dispatchers.IO, falls back to PdfRenderer + ML Kit OCR)
+  implementation(libs.pdfbox.android)
+
+  // Aircraft photo caching (Coil 3) & offline boarding pass barcode rendering (ZXing Core)
+  implementation(libs.coil.compose)
+  implementation(libs.coil.network.okhttp)
+  implementation(libs.zxing.core)
 
   // Local tests
   testImplementation(libs.junit)

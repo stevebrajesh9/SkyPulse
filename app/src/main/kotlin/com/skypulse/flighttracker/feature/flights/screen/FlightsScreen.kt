@@ -178,6 +178,9 @@ fun FlightsScreen(
     onOpenSettings: () -> Unit,
     onSyncRadar: () -> Unit,
     onBookingRefCopied: (String) -> Unit = {},
+    onOpenYourPlane: (Flight) -> Unit = {},
+    onOpenGatePass: (Flight) -> Unit = {},
+    onOpenWeatherDetail: (Airport, AirportWeather?) -> Unit = { _, _ -> },
     onPullToMapOffsetChange: (Float) -> Unit = {}
 ) {
     val colors = SkyPulseTheme.colors
@@ -219,7 +222,10 @@ fun FlightsScreen(
             onExpandMap = onExpandMap,
             onOpenSettings = onOpenSettings,
             onSyncRadar = onSyncRadar,
-            onBookingRefCopied = onBookingRefCopied
+            onBookingRefCopied = onBookingRefCopied,
+            onOpenYourPlane = onOpenYourPlane,
+            onOpenGatePass = onOpenGatePass,
+            onOpenWeatherDetail = onOpenWeatherDetail
         )
         return
     }
@@ -488,6 +494,9 @@ fun FlightsScreen(
                         isCompact = isCompact,
                         onSyncRadar = onSyncRadar,
                         onBookingRefCopied = onBookingRefCopied,
+                        onOpenYourPlane = onOpenYourPlane,
+                        onOpenGatePass = onOpenGatePass,
+                        onOpenWeatherDetail = onOpenWeatherDetail,
                         modifier = Modifier.padding(horizontal = if (isCompact) 12.dp else 16.dp)
                     )
                 } else {

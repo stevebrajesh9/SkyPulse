@@ -29,8 +29,11 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.net.URLEncoder
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -39,6 +42,7 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import com.skypulse.flighttracker.core.directory.airlines.AirlineDirectory
 import com.skypulse.flighttracker.core.directory.airports.AirportDirectory
+import com.skypulse.flighttracker.core.telemetry.cache.TelemetryMetadataCache
 import com.skypulse.flighttracker.core.telemetry.providers.AdsbDbMetadataProvider
 import com.skypulse.flighttracker.core.telemetry.providers.AdsbFiProvider
 import com.skypulse.flighttracker.core.telemetry.providers.AdsbLolProvider
@@ -51,6 +55,7 @@ import com.skypulse.flighttracker.core.telemetry.providers.HexDbMetadataProvider
 import com.skypulse.flighttracker.core.telemetry.providers.LiveAdsBProvider
 import com.skypulse.flighttracker.core.telemetry.providers.LiveTelemetrySyncResult
 import com.skypulse.flighttracker.core.telemetry.providers.MetadataProvider
+import com.skypulse.flighttracker.core.telemetry.providers.OagScheduleProvider
 import com.skypulse.flighttracker.core.telemetry.providers.HttpFetcher
 import com.skypulse.flighttracker.core.telemetry.providers.OkHttpFetcher
 import com.skypulse.flighttracker.core.telemetry.providers.dblOrNull
@@ -92,13 +97,28 @@ class FlightTelemetryService(
         AdsbLolRoutesetProvider(httpFetcher),
         HexDbMetadataProvider(httpFetcher)
     ),
-    private val weatherProvider: WeatherProvider = AviationWeatherProvider(httpFetcher)
+    private val weatherProvider: WeatherProvider = AviationWeatherProvider(httpFetcher),
+    private val metadataCache: TelemetryMetadataCache? = null,
+    private val oagProvider: OagScheduleProvider = OagScheduleProvider(
+        httpFetcher = httpFetcher,
+        metadataCache = metadataCache,
+        nowMs = nowMs
+    )
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
     @Volatile
     private var airLabsBlockedUntil = 0L
+
+    @Volatile
+    private var secondaryAirLabsBlockedUntil = 0L
+
+    /** Clears cached route/schedule metadata and in-memory weather without touching saved flights or keys. */
+    fun clearTelemetryCaches() {
+        metadataCache?.clear()
+        (weatherProvider as? AviationWeatherProvider)?.clearCache()
+    }
 
     /** True when a live radar/status lookup is worthwhile (`[-leadHours, +1h]`). */
     fun isInTrackingWindow(
@@ -133,10 +153,27 @@ class FlightTelemetryService(
                 )
             }
             try {
-                val key = settings.apiKey.trim()
-                if (key.isNotBlank() && now >= airLabsBlockedUntil) {
-                    val primary = syncWithAirLabs(flight, key, now)
+                val activeKey = resolveActiveAirLabsKey(
+                    primaryKey = settings.apiKey,
+                    secondaryKey = settings.secondaryAirLabsApiKey,
+                    primaryCooldownUntilMs = airLabsBlockedUntil,
+                    secondaryCooldownUntilMs = secondaryAirLabsBlockedUntil,
+                    nowMs = now
+                )
+                if (activeKey != null) {
+                    val primary = syncWithAirLabs(flight, activeKey, now)
                     if (primary.liveMatchFound) return@withContext primary
+                    val fallbackKey = resolveActiveAirLabsKey(
+                        primaryKey = settings.apiKey,
+                        secondaryKey = settings.secondaryAirLabsApiKey,
+                        primaryCooldownUntilMs = if (activeKey == settings.apiKey.trim()) Long.MAX_VALUE else airLabsBlockedUntil,
+                        secondaryCooldownUntilMs = if (activeKey == settings.secondaryAirLabsApiKey.trim()) Long.MAX_VALUE else secondaryAirLabsBlockedUntil,
+                        nowMs = now
+                    )
+                    if (fallbackKey != null && fallbackKey != activeKey) {
+                        val secondary = syncWithAirLabs(flight, fallbackKey, now)
+                        if (secondary.liveMatchFound) return@withContext secondary
+                    }
                     val fallback = syncAirborneChain(flight, now)
                     return@withContext if (fallback.liveMatchFound) fallback else primary
                 }
@@ -269,6 +306,7 @@ class FlightTelemetryService(
                     )
                     val updated = enriched.copy(
                         live = fix,
+                        flownTrack = FlownTrackHelper.appendFix(enriched.flownTrack, fix),
                         sourceNote = "Live ADS-B (${sample.providerName} · $callsign)"
                     )
                     val summary = if (sample.onGround) {
@@ -365,80 +403,333 @@ class FlightTelemetryService(
     suspend fun searchByFlightNumber(
         rawFlightNumber: String,
         date: LocalDate,
-        apiKey: String
+        apiKey: String,
+        oagApiKey: String = ""
     ): Result<List<FlightSearchCandidate>> = withContext(Dispatchers.IO) {
         runCatching {
             val normalized = FlightFactory.normalizeFlightNumber(rawFlightNumber)
                 ?: error("Enter a valid flight number (e.g. SQ 509 or 6E 1457).")
             val iataCompact = normalized.replace(" ", "").uppercase(Locale.ROOT)
+            val icaoCallsign = AirlineDirectory.toIcaoCallsign(normalized)
+                .takeIf { it.isNotBlank() && it != iataCompact }
             val key = apiKey.trim()
-            if (key.isBlank()) error("Flight search requires a configured AirLabs key.")
+            val oagKey = oagApiKey.trim()
+            val now = nowMs()
+            val targetDayEndMs = date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
-            val results = mutableListOf<FlightSearchCandidate>()
-            if (abs(java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), date)) <= 1L) {
-                fetchAirLabsObject(airLabsFlightBase, mapOf("flight_iata" to iataCompact, "api_key" to key), key)
-                    ?.let { obj -> parseCandidate(obj, date)?.let(results::add) }
-            }
-            if (results.isEmpty()) {
-                val list = fetchAirLabsArray(
-                    airLabsRoutesBase,
-                    mapOf("flight_iata" to iataCompact, "limit" to "15", "api_key" to key),
-                    key
-                )
-                for (el in list) {
-                    (el as? JsonObject)?.let { parseCandidate(it, date) }?.let(results::add)
+            // Power-user OAG Flight Info API: runs FIRST for tomorrow & future dates when configured
+            if (oagKey.isNotBlank() && targetDayEndMs > now + 8 * HOUR && !oagProvider.isInCooldown(now)) {
+                val parts = normalized.split(' ')
+                if (parts.size == 2) {
+                    val oagResults = runCatching {
+                        oagProvider.searchByFlightNumber(parts[0], parts[1], date, oagKey)
+                    }.getOrDefault(emptyList())
+                    if (oagResults.isNotEmpty()) return@runCatching oagResults
                 }
             }
-            deduplicateAndSort(results)
+            if (key.isBlank()) {
+                val keyless = lookupRouteKeyless(normalized).getOrNull()
+                if (keyless != null) {
+                    val orig = AirportDirectory.findByIata(keyless.originIata)
+                    val dest = AirportDirectory.findByIata(keyless.destinationIata)
+                    if (orig != null && dest != null) {
+                        val airlineCode = normalized.substringBefore(' ')
+                        return@runCatching listOf(
+                            FlightSearchCandidate(
+                                flightNumber = normalized,
+                                airlineCode = airlineCode,
+                                airlineName = keyless.airlineName
+                                    ?: AirlineDirectory.airlineNameFor(airlineCode)
+                                    ?: AirportDirectory.airlineNameFor(airlineCode),
+                                origin = orig,
+                                destination = dest,
+                                date = date,
+                                departureLocal = LocalTime.of(9, 0),
+                                arrivalLocal = null,
+                                durationMinutes = AirportDirectory.estimateDurationMinutes(orig, dest),
+                                statusLabel = "Route Only",
+                                hasScheduleTimes = false
+                            )
+                        )
+                    }
+                }
+                error("Flight search requires a configured AirLabs or OAG key.")
+            }
+
+            val liveMatches = mutableListOf<FlightSearchCandidate>()
+            // Use UTC envelope to decide whether to probe live /schedules & /flight;
+            // exact date matching below always uses each flight's departure airport local zone.
+            val windowStartMs = date.atStartOfDay(ZoneOffset.UTC).minusHours(14).toInstant().toEpochMilli()
+            val windowEndMs = date.plusDays(1).atStartOfDay(ZoneOffset.UTC).plusHours(14).toInstant().toEpochMilli()
+            val overlapsLiveWindow = windowEndMs >= now - 2 * HOUR && windowStartMs <= now + 10 * HOUR
+
+            if (overlapsLiveWindow) {
+                val schedList = runCatching {
+                    fetchAirLabsArray(
+                        airLabsSchedulesBase,
+                        mapOf("flight_iata" to iataCompact, "limit" to "$AIRLABS_PAGE_LIMIT", "api_key" to key),
+                        key
+                    )
+                }.getOrDefault(JsonArray(emptyList()))
+                for (el in schedList) {
+                    val obj = el as? JsonObject ?: continue
+                    if (!matchesFlightNumber(obj, normalized, icaoCallsign)) continue
+                    if (!matchesAirportLocalDate(obj, date)) continue
+                    parseCandidate(obj, date)?.let(liveMatches::add)
+                }
+
+                if (liveMatches.isEmpty()) {
+                    fetchAirLabsObject(airLabsFlightBase, mapOf("flight_iata" to iataCompact, "api_key" to key), key)
+                        ?.let { obj ->
+                            if (matchesFlightNumber(obj, normalized, icaoCallsign) &&
+                                matchesAirportLocalDate(obj, date)
+                            ) {
+                                parseCandidate(obj, date)?.let(liveMatches::add)
+                            }
+                        }
+                }
+            }
+
+            if (liveMatches.isNotEmpty()) {
+                return@runCatching mergeScheduleAndRouteCandidates(liveMatches, emptyList())
+            }
+
+            // Mandatory full-day fallback to /api/v9/routes (7-day cached)
+            var routeObjs = fetchAirLabsRoutesPaginated(
+                cacheKey = "ROUTES_FLIGHT_$iataCompact",
+                baseParams = mapOf("flight_iata" to iataCompact),
+                apiKey = key
+            )
+            if (routeObjs.isEmpty() && icaoCallsign != null) {
+                routeObjs = fetchAirLabsRoutesPaginated(
+                    cacheKey = "ROUTES_FLIGHT_ICAO_$icaoCallsign",
+                    baseParams = mapOf("flight_icao" to icaoCallsign),
+                    apiKey = key
+                )
+            }
+            val routeMatches = routeObjs.mapNotNull { obj ->
+                if (!operatesOnDay(obj, date)) return@mapNotNull null
+                if (!matchesFlightNumber(obj, normalized, icaoCallsign)) return@mapNotNull null
+                parseCandidate(obj, date)
+            }
+
+            if (routeMatches.isNotEmpty()) {
+                return@runCatching mergeScheduleAndRouteCandidates(emptyList(), routeMatches)
+            }
+
+            // Keyless Layer 2 fallback so the user gets a pre-filled manual entry instead of a dead end.
+            val keyless = lookupRouteKeyless(normalized).getOrNull()
+            if (keyless != null) {
+                val orig = AirportDirectory.findByIata(keyless.originIata)
+                val dest = AirportDirectory.findByIata(keyless.destinationIata)
+                if (orig != null && dest != null) {
+                    val airlineCode = normalized.substringBefore(' ')
+                    return@runCatching listOf(
+                        FlightSearchCandidate(
+                            flightNumber = normalized,
+                            airlineCode = airlineCode,
+                            airlineName = keyless.airlineName
+                                ?: AirlineDirectory.airlineNameFor(airlineCode)
+                                ?: AirportDirectory.airlineNameFor(airlineCode),
+                            origin = orig,
+                            destination = dest,
+                            date = date,
+                            departureLocal = LocalTime.of(9, 0),
+                            arrivalLocal = null,
+                            durationMinutes = AirportDirectory.estimateDurationMinutes(orig, dest),
+                            statusLabel = "Route Only",
+                            hasScheduleTimes = false
+                        )
+                    )
+                }
+            }
+            emptyList()
         }
     }
 
-    /** Searches flights between [origin] and [destination] for [date] using AirLabs /schedules & /routes. */
+    /** Searches flights between [origin] and [destination] for [date] using OAG (future-date primary) -> AirLabs. */
     suspend fun searchByRoute(
         origin: Airport,
         destination: Airport,
         date: LocalDate,
-        apiKey: String
+        apiKey: String,
+        oagApiKey: String = ""
     ): Result<List<FlightSearchCandidate>> = withContext(Dispatchers.IO) {
         runCatching {
             val key = apiKey.trim()
-            if (key.isBlank()) error("Route search requires a configured AirLabs key.")
+            val oagKey = oagApiKey.trim()
 
-            val results = mutableListOf<FlightSearchCandidate>()
-            val nearToday = abs(java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), date)) <= 1L
+            val now = nowMs()
+            val originZone = safeZoneId(origin.zoneId)
+            val targetDayStartMs = date.atStartOfDay(originZone).toInstant().toEpochMilli()
+            val targetDayEndMs = date.plusDays(1).atStartOfDay(originZone).toInstant().toEpochMilli()
 
-            if (nearToday) {
-                val sched = fetchAirLabsArray(
-                    airLabsSchedulesBase,
-                    mapOf(
-                        "dep_iata" to origin.iata,
-                        "arr_iata" to destination.iata,
-                        "limit" to "35",
-                        "api_key" to key
-                    ),
-                    key
-                )
+            // Power-user OAG Flight Info API: runs FIRST for tomorrow & future dates when configured
+            if (oagKey.isNotBlank() && targetDayEndMs > now + 8 * HOUR && !oagProvider.isInCooldown(now)) {
+                val oagResults = runCatching {
+                    oagProvider.searchByRoute(origin, destination, date, oagKey)
+                }.getOrDefault(emptyList())
+                if (oagResults.isNotEmpty()) return@runCatching oagResults
+            }
+
+            if (key.isBlank()) error("Route search requires a configured AirLabs or OAG key.")
+
+            val scheduleCandidates = mutableListOf<FlightSearchCandidate>()
+            if (targetDayEndMs >= now - 2 * HOUR && targetDayStartMs <= now + 10 * HOUR) {
+                val sched = runCatching {
+                    fetchAirLabsArray(
+                        airLabsSchedulesBase,
+                        mapOf(
+                            "dep_iata" to origin.iata,
+                            "arr_iata" to destination.iata,
+                            "limit" to "$AIRLABS_PAGE_LIMIT",
+                            "api_key" to key
+                        ),
+                        key
+                    )
+                }.getOrDefault(JsonArray(emptyList()))
                 for (el in sched) {
-                    (el as? JsonObject)?.let { parseCandidate(it, date, origin, destination) }?.let(results::add)
+                    val obj = el as? JsonObject ?: continue
+                    if (!matchesAirportLocalDate(obj, date, origin)) continue
+                    parseCandidate(obj, date, origin, destination)?.let(scheduleCandidates::add)
                 }
             }
-            if (results.isEmpty()) {
-                val routes = fetchAirLabsArray(
-                    airLabsRoutesBase,
-                    mapOf(
+
+            // Always ALSO fetch /api/v9/routes whenever targetDayEndMs exceeds the live schedules horizon
+            // (so tomorrow & today's afternoon/evening departures are never truncated).
+            val routeCandidates = mutableListOf<FlightSearchCandidate>()
+            if (targetDayEndMs > now + 8 * HOUR || scheduleCandidates.isEmpty()) {
+                val routeObjs = fetchAirLabsRoutesPaginated(
+                    cacheKey = "ROUTES_${origin.iata}_${destination.iata}",
+                    baseParams = mapOf(
                         "dep_iata" to origin.iata,
-                        "arr_iata" to destination.iata,
-                        "limit" to "35",
-                        "api_key" to key
+                        "arr_iata" to destination.iata
                     ),
-                    key
+                    apiKey = key
                 )
-                for (el in routes) {
-                    (el as? JsonObject)?.let { parseCandidate(it, date, origin, destination) }?.let(results::add)
+                for (obj in routeObjs) {
+                    if (!operatesOnDay(obj, date)) continue
+                    parseCandidate(obj, date, origin, destination)?.let(routeCandidates::add)
                 }
             }
-            deduplicateAndSort(results)
+
+            mergeScheduleAndRouteCandidates(scheduleCandidates, routeCandidates)
         }
+    }
+
+    /**
+     * Searches flights operated by [airlineIata] on [date], optionally filtered by departure airport.
+     * Uses OAG first when configured for future dates, then falls back to AirLabs /schedules + /routes.
+     */
+    suspend fun searchByAirline(
+        airlineIata: String,
+        date: LocalDate,
+        apiKey: String,
+        oagApiKey: String = "",
+        airportFilterIata: String? = null
+    ): Result<List<FlightSearchCandidate>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val carrier = airlineIata.trim().uppercase(Locale.ROOT)
+            val filterAirport = airportFilterIata?.trim()?.uppercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
+            val key = apiKey.trim()
+            val oagKey = oagApiKey.trim()
+            val now = nowMs()
+            val targetDayEndMs = date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+            if (oagKey.isNotBlank() && targetDayEndMs > now + 8 * HOUR && !oagProvider.isInCooldown(now)) {
+                val oagResults = runCatching {
+                    oagProvider.searchByAirline(carrier, date, oagKey, filterAirport)
+                }.getOrDefault(emptyList())
+                if (oagResults.isNotEmpty()) return@runCatching oagResults
+            }
+
+            if (key.isBlank()) error("Airline search requires a configured AirLabs or OAG key.")
+
+            val schedParams = buildMap {
+                put("airline_iata", carrier)
+                if (filterAirport != null) put("dep_iata", filterAirport)
+                put("limit", "$AIRLABS_PAGE_LIMIT")
+                put("api_key", key)
+            }
+            val sched = runCatching {
+                fetchAirLabsArray(airLabsSchedulesBase, schedParams, key)
+            }.getOrDefault(JsonArray(emptyList()))
+            val scheduleCandidates = sched.mapNotNull { el ->
+                val obj = el as? JsonObject ?: return@mapNotNull null
+                if (!matchesAirportLocalDate(obj, date)) return@mapNotNull null
+                parseCandidate(obj, date)
+            }
+
+            val routeParams = buildMap {
+                put("airline_iata", carrier)
+                if (filterAirport != null) put("dep_iata", filterAirport)
+            }
+            val routeObjs = fetchAirLabsRoutesPaginated(
+                cacheKey = "ROUTES_AL_${carrier}_${filterAirport.orEmpty()}",
+                baseParams = routeParams,
+                apiKey = key
+            )
+            val routeCandidates = routeObjs.mapNotNull { obj ->
+                if (!operatesOnDay(obj, date)) return@mapNotNull null
+                parseCandidate(obj, date)
+            }
+
+            mergeScheduleAndRouteCandidates(scheduleCandidates, routeCandidates)
+        }
+    }
+
+    /**
+     * Fetches paginated `/api/v9/routes` entries (up to [MAX_ROUTE_PAGES] pages × 50 rows = 150 max)
+     * and caches the combined JSON array in [metadataCache] for 7 days.
+     */
+    internal suspend fun fetchAirLabsRoutesPaginated(
+        cacheKey: String,
+        baseParams: Map<String, String>,
+        apiKey: String
+    ): List<JsonObject> {
+        metadataCache?.getAirLabsRoute(cacheKey)?.let { cachedJson ->
+            runCatching {
+                json.parseToJsonElement(cachedJson).jsonArray.mapNotNull { it as? JsonObject }
+            }.getOrNull()?.let { return it }
+        }
+
+        val combined = fetchPaginatedPages(maxPages = MAX_ROUTE_PAGES) { offset ->
+            val params = baseParams.toMutableMap().apply {
+                put("limit", "$AIRLABS_PAGE_LIMIT")
+                if (offset > 0) put("offset", "$offset")
+                put("api_key", apiKey)
+            }
+            val (arr, hasMore) = fetchAirLabsArrayWithMeta(airLabsRoutesBase, params, apiKey)
+            val objs = arr.mapNotNull { it as? JsonObject }
+            objs to hasMore
+        }
+
+        if (combined.isNotEmpty() && metadataCache != null) {
+            runCatching {
+                metadataCache?.putAirLabsRoute(cacheKey, JsonArray(combined).toString())
+            }
+        }
+        return combined
+    }
+
+    /**
+     * Pure pagination loop capped at [maxPages] (3 pages × 50 = 150 rows max).
+     * Advances `offset` by [pageSize] while `hasMore` is true or the page was full.
+     */
+    internal fun <T> fetchPaginatedPages(
+        maxPages: Int = MAX_ROUTE_PAGES,
+        pageSize: Int = AIRLABS_PAGE_LIMIT,
+        fetchPage: (offset: Int) -> Pair<List<T>, Boolean>
+    ): List<T> {
+        val all = mutableListOf<T>()
+        for (page in 0 until maxPages) {
+            val offset = page * pageSize
+            val (rows, hasMore) = fetchPage(offset)
+            if (rows.isEmpty()) break
+            all.addAll(rows)
+            if (!hasMore && rows.size < pageSize) break
+        }
+        return all
     }
 
     private fun fetchAirLabsObject(base: String, params: Map<String, String>, secret: String): JsonObject? {
@@ -459,7 +750,14 @@ class FlightTelemetryService(
         }
     }
 
-    private fun fetchAirLabsArray(base: String, params: Map<String, String>, secret: String): JsonArray {
+    private fun fetchAirLabsArray(base: String, params: Map<String, String>, secret: String): JsonArray =
+        fetchAirLabsArrayWithMeta(base, params, secret).first
+
+    private fun fetchAirLabsArrayWithMeta(
+        base: String,
+        params: Map<String, String>,
+        secret: String
+    ): Pair<JsonArray, Boolean> {
         val url = base.toHttpUrl().newBuilder().apply { params.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
         val request = Request.Builder().url(url).header("User-Agent", AppConfig.USER_AGENT).build()
         client.newCall(request).execute().use { resp ->
@@ -477,7 +775,10 @@ class FlightTelemetryService(
                 val msg = err.strOrNull("message") ?: "Search error"
                 error(redact(msg, secret) ?: "Search error")
             }
-            return root["response"] as? JsonArray ?: JsonArray(emptyList())
+            val arr = root["response"] as? JsonArray ?: JsonArray(emptyList())
+            val reqObj = root["request"] as? JsonObject
+            val hasMore = (reqObj?.get("has_more") as? JsonPrimitive)?.contentOrNull?.equals("true", true) == true
+            return arr to hasMore
         }
     }
 
@@ -498,7 +799,9 @@ class FlightTelemetryService(
         val origin = AirportDirectory.findByIata(obj.strOrNull("dep_iata")) ?: fallbackOrigin ?: return null
         val dest = AirportDirectory.findByIata(obj.strOrNull("arr_iata")) ?: fallbackDest ?: return null
 
-        val depLocal = parseClockTime(obj.strOrNull("dep_time")) ?: LocalTime.of(9, 0)
+        val depRaw = obj.strOrNull("dep_time")
+        val hasDepTime = !depRaw.isNullOrBlank() && parseClockTime(depRaw) != null
+        val depLocal = parseClockTime(depRaw) ?: LocalTime.of(9, 0)
         val arrLocal = parseClockTime(obj.strOrNull("arr_time"))
         val duration = obj.intOrNull("duration") ?: AirportDirectory.estimateDurationMinutes(origin, dest)
         val delay = obj.intOrNull("dep_delayed") ?: obj.intOrNull("delayed") ?: 0
@@ -530,8 +833,84 @@ class FlightTelemetryService(
             aircraftType = obj.strOrNull("aircraft_icao").orEmpty(),
             durationMinutes = duration,
             delayMinutes = delay.coerceAtLeast(0),
-            statusLabel = statusLabel
+            statusLabel = statusLabel,
+            csFlightIata = obj.strOrNull("cs_flight_iata").orEmpty().trim().uppercase(Locale.ROOT),
+            csAirlineIata = obj.strOrNull("cs_airline_iata").orEmpty().trim().uppercase(Locale.ROOT),
+            hasScheduleTimes = hasDepTime
         )
+    }
+
+    internal fun operatesOnDay(obj: JsonObject, date: LocalDate): Boolean {
+        val daysArr = obj["days"] as? JsonArray ?: return true
+        if (daysArr.isEmpty()) return true
+        val targetDayName = date.dayOfWeek.name.take(3).lowercase(Locale.ROOT)
+        val targetDayIso = date.dayOfWeek.value // 1=Mon .. 7=Sun
+        return daysArr.any { el ->
+            val prim = el as? JsonPrimitive ?: return@any false
+            val intVal = prim.intOrNull
+            if (intVal != null) return@any intVal == targetDayIso
+            val raw = prim.contentOrNull?.trim()?.lowercase(Locale.ROOT) ?: return@any false
+            raw.toIntOrNull()?.let { return@any it == targetDayIso }
+            raw.take(3) == targetDayName
+        }
+    }
+
+    /**
+     * Checks whether a live AirLabs `/schedules` or `/flight` entry belongs to [targetDate]
+     * in the **departure airport's local timezone** (NOT UTC and NOT device local time).
+     * If `dep_time` lacks a calendar date prefix, returns `true` (caller already scoped query).
+     */
+    internal fun matchesAirportLocalDate(
+        obj: JsonObject,
+        targetDate: LocalDate,
+        fallbackOrigin: Airport? = null
+    ): Boolean {
+        val depRaw = obj.strOrNull("dep_time")?.trim()
+        if (!depRaw.isNullOrBlank()) {
+            val datePrefix = Regex("^(\\d{4}-\\d{2}-\\d{2})").find(depRaw)?.groupValues?.get(1)
+            if (datePrefix != null) {
+                return runCatching { LocalDate.parse(datePrefix) == targetDate }.getOrDefault(false)
+            }
+        }
+        val depTs = obj.longOrNull("dep_time_ts")
+        if (depTs != null && depTs > 0L) {
+            val originZone = safeZoneId(
+                AirportDirectory.findByIata(obj.strOrNull("dep_iata"))?.zoneId ?: fallbackOrigin?.zoneId
+            )
+            val localDate = Instant.ofEpochSecond(depTs).atZone(originZone).toLocalDate()
+            return localDate == targetDate
+        }
+        return true
+    }
+
+    internal fun safeZoneId(zoneId: String?): ZoneId =
+        zoneId?.takeIf { it.isNotBlank() }?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+            ?: ZoneOffset.UTC
+
+    internal fun matchesFlightNumber(
+        obj: JsonObject,
+        normalizedQuery: String,
+        icaoQuery: String? = null
+    ): Boolean {
+        val targetCompact = normalizedQuery.replace(" ", "").uppercase(Locale.ROOT)
+        val rawNum = obj.strOrNull("flight_iata")
+            ?: run {
+                val al = obj.strOrNull("airline_iata")
+                val num = obj.strOrNull("flight_number")
+                if (al != null && num != null) "$al$num" else null
+            }
+        val numCompact = rawNum?.let { FlightFactory.normalizeFlightNumber(it) }
+            ?.replace(" ", "")?.uppercase(Locale.ROOT)
+        val csCompact = obj.strOrNull("cs_flight_iata")
+            ?.let { FlightFactory.normalizeFlightNumber(it) }
+            ?.replace(" ", "")?.uppercase(Locale.ROOT)
+        if (numCompact == targetCompact || csCompact == targetCompact) return true
+        if (!icaoQuery.isNullOrBlank()) {
+            val objIcao = obj.strOrNull("flight_icao")?.replace(" ", "")?.uppercase(Locale.ROOT)
+            val csIcao = obj.strOrNull("cs_flight_icao")?.replace(" ", "")?.uppercase(Locale.ROOT)
+            if (objIcao == icaoQuery || csIcao == icaoQuery) return true
+        }
+        return false
     }
 
     private fun parseClockTime(raw: String?): LocalTime? {
@@ -542,9 +921,67 @@ class FlightTelemetryService(
         return runCatching { LocalTime.of(h, min) }.getOrNull()
     }
 
-    private fun deduplicateAndSort(list: List<FlightSearchCandidate>): List<FlightSearchCandidate> =
-        list.distinctBy { "${it.flightNumber}|${it.origin.iata}|${it.destination.iata}|${it.departureLocal}" }
-            .sortedBy { it.departureLocal }
+    /**
+     * Merges live `/schedules` candidates with full-day `/routes` candidates:
+     *  - Keeps the live `/schedules` entry when both exist (preserving live gate/terminal/delay/status),
+     *    backfilling `aircraftType` from `/routes` when blank.
+     *  - Deduplicates by operating flight (`flightNumber`) OR same `(origin, dest, dep_time within +-20 min)`.
+     *  - Collects codeshare flight numbers on the operating carrier.
+     *  - Sorts chronologically by `departureLocal`.
+     */
+    internal fun mergeScheduleAndRouteCandidates(
+        scheduleCandidates: List<FlightSearchCandidate>,
+        routeCandidates: List<FlightSearchCandidate>
+    ): List<FlightSearchCandidate> {
+        val mergedSched = deduplicateAndSort(scheduleCandidates)
+        val mergedRoutes = deduplicateAndSort(routeCandidates)
+        val result = mergedSched.toMutableList()
+
+        for (route in mergedRoutes) {
+            val matchIdx = result.indexOfFirst { live ->
+                live.origin.iata == route.origin.iata &&
+                    live.destination.iata == route.destination.iata &&
+                    (live.flightNumber == route.flightNumber ||
+                        withinMinutes(live.departureLocal, route.departureLocal, 20))
+            }
+            if (matchIdx >= 0) {
+                val live = result[matchIdx]
+                val backfilledAircraft = live.aircraftType.ifBlank { route.aircraftType }
+                val mergedCodeshares = (live.codeshareFlights + route.codeshareFlights +
+                    listOfNotNull(route.flightNumber.takeIf { it != live.flightNumber }))
+                    .distinct()
+                result[matchIdx] = live.copy(
+                    aircraftType = backfilledAircraft,
+                    codeshareFlights = mergedCodeshares
+                )
+            } else {
+                result.add(route)
+            }
+        }
+        return result.sortedBy { it.departureLocal }
+    }
+
+    private fun withinMinutes(a: LocalTime, b: LocalTime, toleranceMinutes: Int): Boolean {
+        val diff = abs(a.toSecondOfDay() - b.toSecondOfDay()) / 60
+        return diff <= toleranceMinutes || (1440 - diff) <= toleranceMinutes
+    }
+
+    internal fun deduplicateAndSort(list: List<FlightSearchCandidate>): List<FlightSearchCandidate> {
+        val grouped = list.groupBy { "${it.origin.iata}|${it.destination.iata}|${it.departureLocal}" }
+        return grouped.values.map { group ->
+            val operating = group.firstOrNull { it.csFlightIata.isBlank() && it.csAirlineIata.isBlank() }
+                ?: group.first()
+            val others = group
+                .filter { it.flightNumber != operating.flightNumber }
+                .map { it.flightNumber }
+                .distinct()
+            if (others.isNotEmpty()) {
+                operating.copy(codeshareFlights = others)
+            } else {
+                operating
+            }
+        }.sortedBy { it.departureLocal }
+    }
 
     // ------------------------------------------------------------------ AirLabs live sync
 
@@ -616,6 +1053,7 @@ class FlightTelemetryService(
                 delayMinutes = delay.coerceAtLeast(0),
                 cancelled = status == "cancelled",
                 live = fix,
+                flownTrack = if (fix != null && airborne) FlownTrackHelper.appendFix(flight.flownTrack, fix) else flight.flownTrack,
                 sourceNote = "Live Flight Feed"
             )
             return LiveTelemetrySyncResult(updated, "Synced $iataNum live status.", true)
@@ -634,8 +1072,29 @@ class FlightTelemetryService(
     private fun redact(text: String?, secret: String): String? =
         if (text == null || secret.isBlank()) text else text.replace(secret, "***")
 
-    private companion object {
-        const val HOUR = 3_600_000L
+    companion object {
+        private const val HOUR = 3_600_000L
+        private const val AIRLABS_PAGE_LIMIT = 50
+        private const val MAX_ROUTE_PAGES = 3
+
+        /**
+         * Pure-Kotlin AirLabs API key selection & failover helper.
+         * Prefers [primaryKey] when present and not in cooldown; switches to [secondaryKey] when
+         * the primary key is blank, rate-limited (HTTP 429), or quota-exhausted.
+         */
+        fun resolveActiveAirLabsKey(
+            primaryKey: String,
+            secondaryKey: String,
+            primaryCooldownUntilMs: Long,
+            secondaryCooldownUntilMs: Long,
+            nowMs: Long
+        ): String? {
+            val primary = primaryKey.trim()
+            if (primary.isNotBlank() && nowMs >= primaryCooldownUntilMs) return primary
+            val secondary = secondaryKey.trim()
+            if (secondary.isNotBlank() && nowMs >= secondaryCooldownUntilMs) return secondary
+            return null
+        }
     }
 
     internal fun parseAirLabsQuota(root: JsonObject): AirLabsQuotaSnapshot {

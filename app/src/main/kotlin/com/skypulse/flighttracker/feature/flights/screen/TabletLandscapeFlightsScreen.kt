@@ -177,7 +177,10 @@ internal fun TabletLandscapeFlightsScreen(
     onExpandMap: () -> Unit,
     onOpenSettings: () -> Unit,
     onSyncRadar: () -> Unit,
-    onBookingRefCopied: (String) -> Unit = {}
+    onBookingRefCopied: (String) -> Unit = {},
+    onOpenYourPlane: (Flight) -> Unit = {},
+    onOpenGatePass: (Flight) -> Unit = {},
+    onOpenWeatherDetail: (Airport, AirportWeather?) -> Unit = { _, _ -> }
 ) {
     val colors = SkyPulseTheme.colors
     val reducedMotion = LocalReducedMotion.current
@@ -351,7 +354,10 @@ internal fun TabletLandscapeFlightsScreen(
                             destinationWeather = airportWeather[displayed.destination.iata.uppercase(Locale.ROOT)],
                             isCompact = true,
                             onSyncRadar = onSyncRadar,
-                            onBookingRefCopied = onBookingRefCopied
+                            onBookingRefCopied = onBookingRefCopied,
+                            onOpenYourPlane = onOpenYourPlane,
+                            onOpenGatePass = onOpenGatePass,
+                            onOpenWeatherDetail = onOpenWeatherDetail
                         )
                     } else {
                         EmptyFlightsGuidanceBanner(

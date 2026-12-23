@@ -169,6 +169,11 @@ fun SettingsScreen(
     onSimulateLive: (Flight) -> Unit = {},
     onStopLive: () -> Unit = {},
     onResetDemo: () -> Unit,
+    demoFlightCount: Int = 0,
+    onDeleteDemo: () -> Unit = {},
+    onSaveSecondaryAirLabsKey: (String) -> Unit = {},
+    onClearSecondaryAirLabsKey: () -> Unit = {},
+    onClearTelemetryCaches: () -> Unit = {},
     onRequestNotificationPermission: () -> Unit,
     onOpenAirLabsAuth: () -> Unit = {},
     onOpenAttributions: () -> Unit = {},
@@ -206,6 +211,7 @@ fun SettingsScreen(
     var permissionsExpanded by remember { mutableStateOf(false) }
     var airLabsExpanded by remember { mutableStateOf(false) }
     var previewToolsExpanded by remember { mutableStateOf(false) }
+    var powerUserExpanded by remember { mutableStateOf(false) }
     var exportExpanded by remember { mutableStateOf(false) }
     var closedTestingExpanded by remember { mutableStateOf(false) }
     var showLanguagePicker by remember { mutableStateOf(false) }
@@ -215,6 +221,12 @@ fun SettingsScreen(
 
     var apiKeyDraft by remember(settings.apiKey) { mutableStateOf(settings.apiKey) }
     var showApiKey by remember { mutableStateOf(false) }
+    var secondaryAirLabsKeyDraft by remember(settings.secondaryAirLabsApiKey) { mutableStateOf(settings.secondaryAirLabsApiKey) }
+    var showSecondaryAirLabsKey by remember { mutableStateOf(false) }
+    var oagKeyDraft by remember(settings.oagApiKey) { mutableStateOf(settings.oagApiKey) }
+    var showOagKey by remember { mutableStateOf(false) }
+    var versionTapCount by remember { mutableStateOf(0) }
+    var versionFirstTapMs by remember { mutableStateOf(0L) }
 
     val exportCsvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
@@ -799,152 +811,387 @@ fun SettingsScreen(
                     }
                 }
 
-                // ── 5. PREVIEW & DEMO TOOLS (COLLAPSED BY DEFAULT) ───────────────
-                SettingsSectionBlock(stringResource(R.string.settings_section_preview)) {
-                    val isLive = activeLiveFlight != null
-                    SettingsCard {
-                        SettingsDisclosureRow(
-                            title = stringResource(R.string.settings_preview_title),
-                            subtitle = stringResource(R.string.settings_preview_sub),
-                            trailingText = when {
-                                isSimulating -> stringResource(R.string.status_simulating)
-                                isLive -> stringResource(R.string.status_live)
-                                else -> null
-                            },
-                            trailingColor = colors.emerald,
-                            statusDotColor = if (isLive || isSimulating) colors.emerald else null,
-                            expanded = previewToolsExpanded,
-                            onClick = { previewToolsExpanded = !previewToolsExpanded }
-                        )
+                // ── 5. COLLAPSIBLE POWER-USER TOOLS (5x Version Tap Unlock) ──────
+                if (settings.powerUserMode) {
+                    SettingsSectionBlock("POWER-USER TOOLS") {
+                        val hasSecondaryKey = settings.secondaryAirLabsApiKey.isNotBlank()
+                        val hasOagKey = settings.oagApiKey.isNotBlank()
+                        val isLive = activeLiveFlight != null
+                        SettingsCard {
+                            SettingsDisclosureRow(
+                                title = "Power-User Tools",
+                                subtitle = "OAG · Backup Key · Demo Tools",
+                                trailingText = if (hasOagKey || hasSecondaryKey) "Active" else null,
+                                trailingColor = colors.emerald,
+                                statusDotColor = if (hasOagKey || hasSecondaryKey) colors.emerald else null,
+                                expanded = powerUserExpanded,
+                                onClick = { powerUserExpanded = !powerUserExpanded }
+                            )
 
-                        AnimatedVisibility(
-                            visible = previewToolsExpanded,
-                            enter = expandEnter,
-                            exit = expandExit
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(colors.cardElevated.copy(alpha = 0.45f))
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            AnimatedVisibility(
+                                visible = powerUserExpanded,
+                                enter = expandEnter,
+                                exit = expandExit
                             ) {
-                                val pinInteraction = remember { MutableInteractionSource() }
-                                Surface(
-                                    onClick = {
-                                        if (isLive && !isSimulating) onStopLive()
-                                        else selectedFlight?.let(onPinNowBar)
-                                    },
-                                    enabled = isLive || selectedFlight != null,
-                                    interactionSource = pinInteraction,
-                                    color = if (isLive && !isSimulating) colors.inverseSurface else colors.cardSurface,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, colors.cardBorder),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(38.dp)
-                                        .bouncyPress(pinInteraction, pressedScale = 0.95f)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    SettingsRowDivider()
+
+                                    // 1. Secondary AirLabs Key (Auto-Failover)
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = if (isLive && !isSimulating) Icons.Rounded.NotificationsOff else Icons.Rounded.NotificationsActive,
-                                            contentDescription = null,
-                                            tint = if (isLive && !isSimulating) colors.inverseOnSurface else colors.textPrimary,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(Modifier.width(5.dp))
-                                        Text(
-                                            text = when {
-                                                isLive && !isSimulating -> stringResource(R.string.btn_end_live)
-                                                isSamsung && supportsPromoted -> stringResource(R.string.btn_now_bar)
-                                                else -> stringResource(R.string.btn_live_test)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Secondary AirLabs Key (Auto-Failover)",
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = colors.textPrimary
+                                                )
+                                                Text(
+                                                    text = "Backup free AirLabs key (+1,000 req/mo) used automatically if your primary key hits quota.",
+                                                    fontSize = 11.sp,
+                                                    color = colors.textSecondary,
+                                                    lineHeight = 14.sp
+                                                )
+                                            }
+                                            if (hasSecondaryKey) {
+                                                Surface(
+                                                    color = colors.emerald.copy(alpha = 0.14f),
+                                                    shape = RoundedCornerShape(999.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "Connected",
+                                                        color = colors.emerald,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        OutlinedTextField(
+                                            value = secondaryAirLabsKeyDraft,
+                                            onValueChange = { secondaryAirLabsKeyDraft = it },
+                                            placeholder = {
+                                                Text("Backup AirLabs API Key", fontSize = 12.sp, color = colors.textMuted)
                                             },
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isLive && !isSimulating) colors.inverseOnSurface else colors.textPrimary,
-                                            maxLines = 1,
-                                            softWrap = false
+                                            singleLine = true,
+                                            textStyle = TextStyle(fontSize = 13.sp, color = colors.textPrimary),
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Ascii,
+                                                autoCorrectEnabled = false
+                                            ),
+                                            visualTransformation = if (showSecondaryAirLabsKey) VisualTransformation.None else PasswordVisualTransformation(),
+                                            trailingIcon = {
+                                                IconButton(onClick = { showSecondaryAirLabsKey = !showSecondaryAirLabsKey }) {
+                                                    Icon(
+                                                        imageVector = if (showSecondaryAirLabsKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                        contentDescription = null,
+                                                        tint = colors.textSecondary,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            },
+                                            colors = skyPulseTextFieldColors(),
+                                            modifier = Modifier.fillMaxWidth()
                                         )
-                                    }
-                                }
 
-                                val simInteraction = remember { MutableInteractionSource() }
-                                Surface(
-                                    onClick = {
-                                        if (isSimulating) onStopLive()
-                                        else selectedFlight?.let(onSimulateLive)
-                                    },
-                                    enabled = isSimulating || selectedFlight != null,
-                                    interactionSource = simInteraction,
-                                    color = if (isSimulating) colors.inverseSurface else colors.cardSurface,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, colors.cardBorder),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(38.dp)
-                                        .bouncyPress(simInteraction, pressedScale = 0.95f)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isSimulating) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                            contentDescription = null,
-                                            tint = if (isSimulating) colors.inverseOnSurface else colors.textPrimary,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(Modifier.width(5.dp))
-                                        Text(
-                                            text = if (isSimulating) stringResource(R.string.btn_stop_sim) else stringResource(R.string.btn_sim_live),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isSimulating) colors.inverseOnSurface else colors.textPrimary,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            CompactSettingsPillButton(
+                                                label = if (hasSecondaryKey) "Update" else "Save",
+                                                onClick = { onSaveSecondaryAirLabsKey(secondaryAirLabsKeyDraft.trim()) },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (hasSecondaryKey) {
+                                                CompactSettingsPillButton(
+                                                    label = "Clear",
+                                                    onClick = {
+                                                        secondaryAirLabsKeyDraft = ""
+                                                        onClearSecondaryAirLabsKey()
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                        }
                                     }
-                                }
 
-                                val samplesInteraction = remember { MutableInteractionSource() }
-                                Surface(
-                                    onClick = onResetDemo,
-                                    interactionSource = samplesInteraction,
-                                    color = Color.Transparent,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, colors.cardBorder),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(38.dp)
-                                        .bouncyPress(samplesInteraction, pressedScale = 0.95f)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically
+                                    SettingsRowDivider()
+
+                                    // 2. OAG Flight Info API (Future Dates Primary)
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Restore,
-                                            contentDescription = null,
-                                            tint = colors.textPrimary,
-                                            modifier = Modifier.size(14.dp)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "OAG Flight Info API",
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = colors.textPrimary
+                                                )
+                                                Text(
+                                                    text = "1,000 free calls/mo · Used first for tomorrow & future dates, then falls back to AirLabs.",
+                                                    fontSize = 11.sp,
+                                                    color = colors.textSecondary,
+                                                    lineHeight = 14.sp
+                                                )
+                                            }
+                                            if (hasOagKey) {
+                                                Surface(
+                                                    color = colors.emerald.copy(alpha = 0.14f),
+                                                    shape = RoundedCornerShape(999.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "Connected",
+                                                        color = colors.emerald,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Button(
+                                            onClick = { openExternalUrl("https://developers.oag.com/") },
+                                            shape = RoundedCornerShape(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = colors.cyan.copy(alpha = 0.16f),
+                                                contentColor = colors.cyan
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(36.dp)
+                                        ) {
+                                            Text(
+                                                text = "Sign Up / Login on OAG Portal",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Spacer(Modifier.width(5.dp))
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+
+                                        OutlinedTextField(
+                                            value = oagKeyDraft,
+                                            onValueChange = { oagKeyDraft = it },
+                                            placeholder = {
+                                                Text("OAG Subscription-Key", fontSize = 12.sp, color = colors.textMuted)
+                                            },
+                                            singleLine = true,
+                                            textStyle = TextStyle(fontSize = 13.sp, color = colors.textPrimary),
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Ascii,
+                                                autoCorrectEnabled = false
+                                            ),
+                                            visualTransformation = if (showOagKey) VisualTransformation.None else PasswordVisualTransformation(),
+                                            trailingIcon = {
+                                                IconButton(onClick = { showOagKey = !showOagKey }) {
+                                                    Icon(
+                                                        imageVector = if (showOagKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                        contentDescription = null,
+                                                        tint = colors.textSecondary,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            },
+                                            colors = skyPulseTextFieldColors(),
+                                            modifier = Modifier.fillMaxWidth()
                                         )
-                                        Spacer(Modifier.width(4.dp))
+
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            CompactSettingsPillButton(
+                                                label = if (hasOagKey) "Update Key" else "Save Key",
+                                                onClick = {
+                                                    onUpdateSettings(settings.copy(oagApiKey = oagKeyDraft.trim()))
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (hasOagKey) {
+                                                CompactSettingsPillButton(
+                                                    label = "Clear",
+                                                    onClick = {
+                                                        oagKeyDraft = ""
+                                                        onUpdateSettings(settings.copy(oagApiKey = ""))
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    SettingsRowDivider()
+
+                                    // 3. Preview & Demo Tools (Moved inside Power-User Tools)
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
                                         Text(
-                                            text = stringResource(R.string.btn_samples),
-                                            fontSize = 11.sp,
+                                            text = "Preview & Demo Tools",
+                                            fontSize = 14.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = colors.textPrimary,
-                                            maxLines = 1,
-                                            softWrap = false
+                                            color = colors.textPrimary
                                         )
+                                        Text(
+                                            text = "Adds upcoming + 2024–2026 history to preview Passport & live tracking",
+                                            fontSize = 11.sp,
+                                            color = colors.textSecondary,
+                                            lineHeight = 14.sp
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            val pinInteraction = remember { MutableInteractionSource() }
+                                            Surface(
+                                                onClick = {
+                                                    if (isLive && !isSimulating) onStopLive()
+                                                    else selectedFlight?.let(onPinNowBar)
+                                                },
+                                                enabled = isLive || selectedFlight != null,
+                                                interactionSource = pinInteraction,
+                                                color = if (isLive && !isSimulating) colors.inverseSurface else colors.cardElevated,
+                                                shape = RoundedCornerShape(10.dp),
+                                                border = BorderStroke(1.dp, colors.cardBorder),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(36.dp)
+                                                    .bouncyPress(pinInteraction, pressedScale = 0.95f)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                                                    horizontalArrangement = Arrangement.Center,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (isLive && !isSimulating) Icons.Rounded.NotificationsOff else Icons.Rounded.NotificationsActive,
+                                                        contentDescription = null,
+                                                        tint = if (isLive && !isSimulating) colors.inverseOnSurface else colors.textPrimary,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text(
+                                                        text = when {
+                                                            isLive && !isSimulating -> stringResource(R.string.btn_end_live)
+                                                            isSamsung && supportsPromoted -> stringResource(R.string.btn_now_bar)
+                                                            else -> stringResource(R.string.btn_live_test)
+                                                        },
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (isLive && !isSimulating) colors.inverseOnSurface else colors.textPrimary,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                }
+                                            }
+
+                                            val simInteraction = remember { MutableInteractionSource() }
+                                            Surface(
+                                                onClick = {
+                                                    if (isSimulating) onStopLive()
+                                                    else selectedFlight?.let(onSimulateLive)
+                                                },
+                                                enabled = isSimulating || selectedFlight != null,
+                                                interactionSource = simInteraction,
+                                                color = if (isSimulating) colors.inverseSurface else colors.cardElevated,
+                                                shape = RoundedCornerShape(10.dp),
+                                                border = BorderStroke(1.dp, colors.cardBorder),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(36.dp)
+                                                    .bouncyPress(simInteraction, pressedScale = 0.95f)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                                                    horizontalArrangement = Arrangement.Center,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (isSimulating) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                                        contentDescription = null,
+                                                        tint = if (isSimulating) colors.inverseOnSurface else colors.textPrimary,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text(
+                                                        text = if (isSimulating) stringResource(R.string.btn_stop_sim) else stringResource(R.string.btn_sim_live),
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (isSimulating) colors.inverseOnSurface else colors.textPrimary,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            CompactSettingsPillButton(
+                                                label = "Load Sample Flights",
+                                                onClick = onResetDemo,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            CompactSettingsPillButton(
+                                                label = if (demoFlightCount > 0) "Delete Samples ($demoFlightCount)" else "Delete Samples",
+                                                onClick = onDeleteDemo,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        if (demoFlightCount > 0) {
+                                            Text(
+                                                text = "Remove $demoFlightCount sample flight${if (demoFlightCount == 1) "" else "s"} · Keeps your real flights safe",
+                                                fontSize = 10.sp,
+                                                color = colors.textMuted
+                                            )
+                                        }
                                     }
+
+                                    SettingsRowDivider()
+
+                                    // 4. Cache & Visibility Utilities
+                                    SettingsDisclosureRow(
+                                        title = "Clear Route & Weather Cache",
+                                        subtitle = "Force fresh schedule & METAR lookups without deleting flights",
+                                        onClick = onClearTelemetryCaches
+                                    )
+
+                                    SettingsRowDivider()
+
+                                    SettingsDisclosureRow(
+                                        title = "Hide Power-User Tools",
+                                        subtitle = "Keeps any saved keys intact until cleared",
+                                        onClick = {
+                                            onUpdateSettings(settings.copy(powerUserMode = false))
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -954,6 +1201,39 @@ fun SettingsScreen(
                 // ── 6. ABOUT, LICENSE & FUTURE PROJECTS (INCLUDES APP UPDATES) ───
                 SettingsSectionBlock(stringResource(R.string.settings_section_about)) {
                     SettingsCard {
+                        // Hidden 5x-tap Version row unlocks Power-User Tools (OAG, Backup Key, Demo Tools)
+                        SettingsDisclosureRow(
+                            title = "Version",
+                            subtitle = if (settings.powerUserMode) {
+                                "Build ${BuildConfig.VERSION_CODE} · Power-User Tools unlocked"
+                            } else {
+                                "Build ${BuildConfig.VERSION_CODE} · Tap 5 times to unlock Power-User Tools"
+                            },
+                            trailingText = "v${BuildConfig.VERSION_NAME}",
+                            trailingColor = colors.textSecondary,
+                            onClick = {
+                                val now = System.currentTimeMillis()
+                                if (now - versionFirstTapMs > 3_000L) {
+                                    versionFirstTapMs = now
+                                    versionTapCount = 1
+                                } else {
+                                    versionTapCount += 1
+                                }
+                                if (versionTapCount >= 5) {
+                                    versionTapCount = 0
+                                    if (!settings.powerUserMode) {
+                                        onUpdateSettings(settings.copy(powerUserMode = true))
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "Power-user tools unlocked",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            }
+                        )
+
+                        SettingsRowDivider()
                         // Unified Check for Updates row (GitHub OTA on github flavor; Play In-App Updates on play flavor)
                         val updateStatusText = if (updaterEnabled) {
                             when (val st = updateState) {

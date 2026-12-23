@@ -121,6 +121,12 @@ private val TelemetryAttributions = listOf(
         credit = "Optional user-provided free API key for schedules, gates & delays.",
         badge = "Optional",
         url = "https://airlabs.co"
+    ),
+    AttributionEntry(
+        name = "OAG Flight Info API",
+        credit = "Optional power-user future-date schedule API (1,000 free calls/month).",
+        badge = "Optional",
+        url = "https://developers.oag.com"
     )
 )
 

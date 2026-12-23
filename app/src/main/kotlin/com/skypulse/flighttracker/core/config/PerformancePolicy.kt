@@ -57,4 +57,32 @@ object PerformancePolicy {
     ): Boolean = isMapLive(isMapTabActive, pullToMapOffsetDp) &&
         hasMovingAirborneFlights &&
         !reducedMotion
+
+    /**
+     * Unified adaptive polling schedule protecting AirLabs' 1,000 req/month quota and device battery.
+     * Returns `null` when polling should stop (e.g. landed/cancelled, or keyless ADS-B days out).
+     */
+    fun resolveAdaptivePollIntervalMs(
+        phase: String,
+        msUntilDeparture: Long,
+        isBatterySaver: Boolean,
+        isAirLabs: Boolean
+    ): Long? {
+        val minute = 60_000L
+        val hour = 60L * minute
+        val scale = if (isBatterySaver) BATTERY_SAVER_REFRESH_MULTIPLIER else 1L
+
+        return when (phase.uppercase()) {
+            "LANDED", "CANCELLED" -> null
+            "APPROACH" -> if (isAirLabs) null else 2L * minute * scale
+            "IN_FLIGHT", "DEPARTED" -> if (isAirLabs) null else 3L * minute * scale
+            else -> when {
+                msUntilDeparture > 24L * hour -> if (isAirLabs) 6L * hour * scale else null
+                msUntilDeparture > 6L * hour -> if (isAirLabs) 2L * hour * scale else null
+                msUntilDeparture > 3L * hour -> if (isAirLabs) 60L * minute * scale else null
+                msUntilDeparture > 1L * hour -> if (isAirLabs) 30L * minute * scale else 15L * minute * scale
+                else -> if (isAirLabs) 15L * minute * scale else 5L * minute * scale
+            }
+        }
+    }
 }

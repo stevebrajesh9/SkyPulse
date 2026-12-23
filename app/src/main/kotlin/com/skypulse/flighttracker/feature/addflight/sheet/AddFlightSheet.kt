@@ -413,8 +413,19 @@ fun AddFlightBottomSheet(
                             onSearchRoute(orig, dest, selectedDate)
                         },
                         onSelectCandidate = { cand ->
-                            onSelectSearchCandidate(cand)
-                            requestClose()
+                            if (!cand.hasScheduleTimes) {
+                                flightNumber = cand.flightNumber
+                                originQuery = cand.origin.iata
+                                destQuery = cand.destination.iata
+                                flightDateText = cand.date.format(DISPLAY_DATE_FMT)
+                                depTimeText = ""
+                                arrTimeText = ""
+                                sourceNote = "Route found offline — enter departure time, share your booking email, or connect a free AirLabs key for automatic times."
+                                modeName = AddSheetMode.MANUAL.name
+                            } else {
+                                onSelectSearchCandidate(cand)
+                                requestClose()
+                            }
                         },
                         onOpenRouteMode = {
                             onClearSearch()
@@ -472,8 +483,19 @@ fun AddFlightBottomSheet(
                         searchError = searchError,
                         onRunRouteSearch = { o, d -> onSearchRoute(o, d, selectedDate) },
                         onSelectCandidate = { cand ->
-                            onSelectSearchCandidate(cand)
-                            requestClose()
+                            if (!cand.hasScheduleTimes) {
+                                flightNumber = cand.flightNumber
+                                originQuery = cand.origin.iata
+                                destQuery = cand.destination.iata
+                                flightDateText = cand.date.format(DISPLAY_DATE_FMT)
+                                depTimeText = ""
+                                arrTimeText = ""
+                                sourceNote = "Route found offline — enter departure time, share your booking email, or connect a free AirLabs key for automatic times."
+                                modeName = AddSheetMode.MANUAL.name
+                            } else {
+                                onSelectSearchCandidate(cand)
+                                requestClose()
+                            }
                         }
                     )
 

@@ -121,6 +121,29 @@ object AirlineDirectory {
         return byIcao[key] ?: builtInAirlinesByIcao[key]
     }
 
+    /** Offline substring search across bundled airlines (IATA, ICAO, or name). */
+    fun searchAirlines(query: String, limit: Int = 4): List<AirlineRecord> {
+        val q = query.trim().lowercase(Locale.ROOT)
+        if (q.length < 2) return emptyList()
+        val source = if (byIata.isNotEmpty()) byIata.values else builtInAirlines.values
+        return source.asSequence()
+            .filter {
+                it.iata.lowercase(Locale.ROOT).startsWith(q) ||
+                    it.icao.lowercase(Locale.ROOT).startsWith(q) ||
+                    it.name.lowercase(Locale.ROOT).contains(q)
+            }
+            .sortedWith(
+                compareBy(
+                    { !it.iata.lowercase(Locale.ROOT).equals(q) && !it.icao.lowercase(Locale.ROOT).equals(q) },
+                    { !it.name.lowercase(Locale.ROOT).startsWith(q) },
+                    { it.name.length },
+                    { it.name }
+                )
+            )
+            .take(limit)
+            .toList()
+    }
+
     /** Returns all loaded airlines (or built-in major carriers before assets are loaded). */
     fun allAirlines(): Collection<AirlineRecord> =
         if (byIata.isNotEmpty()) byIata.values else builtInAirlines.values

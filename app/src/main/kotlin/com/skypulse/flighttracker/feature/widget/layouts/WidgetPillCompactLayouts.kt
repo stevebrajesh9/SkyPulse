@@ -97,37 +97,30 @@ internal fun WidgetContent(
     }
 
     if (formFactor == WidgetFormFactor.SIZE_2X1) {
-        // Sleek ~62dp pill visually centered inside the 168×76.9dp One UI 2×1 cell
-        Box(
+        // Full-height 2×1 stadium pill matching One UI native 2×1 pill widgets
+        Column(
             modifier = GlanceModifier
                 .fillMaxSize()
+                .cornerRadius(999.dp)
+                .background(ImageProvider(bgRes))
+                .padding(horizontal = 20.dp, vertical = 10.dp)
                 .clickable(actionStartActivity(openIntent)),
-            contentAlignment = Alignment.Center
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
-                modifier = GlanceModifier
-                    .fillMaxWidth()
-                    .height(62.dp)
-                    .cornerRadius(999.dp)
-                    .background(ImageProvider(bgRes))
-                    .padding(horizontal = 18.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (flight == null) {
-                    EmptyWidgetBody(
-                        widgetColors = widgetColors,
-                        formFactor = formFactor,
-                        innerRadius = innerRadius
-                    )
-                } else {
-                    Pill2x1FlightBody(
-                        context = context,
-                        flight = flight,
-                        widgetColors = widgetColors,
-                        palette = resolvedPalette,
-                        use24HourClock = use24HourClock
-                    )
-                }
+            if (flight == null) {
+                EmptyWidgetBody(
+                    widgetColors = widgetColors,
+                    formFactor = formFactor,
+                    innerRadius = innerRadius
+                )
+            } else {
+                Pill2x1FlightBody(
+                    context = context,
+                    flight = flight,
+                    widgetColors = widgetColors,
+                    palette = resolvedPalette,
+                    use24HourClock = use24HourClock
+                )
             }
         }
         return
@@ -413,22 +406,66 @@ internal fun Compact2x2FlightBody(
             contentScale = ContentScale.Fit,
             modifier = GlanceModifier.fillMaxWidth().height(16.dp)
         )
+        Spacer(GlanceModifier.height(4.dp))
+        Text(
+            text = WidgetThemeResolver.buildCompact2x2PhaseLine(flight, use24HourClock),
+            style = TextStyle(color = widgetColors.secondaryText, fontSize = 10.sp, fontWeight = FontWeight.Medium),
+            maxLines = 1
+        )
         Spacer(GlanceModifier.height(6.dp))
-        Row(
-            modifier = GlanceModifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = flight.formatDepartureTime(use24HourClock),
-                style = TextStyle(color = widgetColors.secondaryText, fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                maxLines = 1
-            )
-            Spacer(GlanceModifier.defaultWeight())
-            Text(
-                text = if (flight.gate.isNotBlank()) "Gate ${flight.gate}" else FlightClock.formatArrivalTimeWithDayOffset(flight, use24HourClock),
-                style = TextStyle(color = widgetColors.mutedText, fontSize = 10.sp, fontWeight = FontWeight.Medium),
-                maxLines = 1
-            )
+        val termBadge = flight.shortTerminal.takeIf { it != "—" && it.isNotBlank() }
+        val gateOrBelt = when {
+            flight.status == FlightStatus.LANDED && flight.baggageBelt.isNotBlank() -> "Belt ${flight.baggageBelt}"
+            flight.gate.isNotBlank() -> "Gate ${flight.gate}"
+            else -> null
+        }
+        if (termBadge != null || gateOrBelt != null) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (termBadge != null) {
+                    Text(
+                        text = termBadge,
+                        style = TextStyle(color = widgetColors.onAmber, fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                        modifier = GlanceModifier
+                            .background(widgetColors.amber)
+                            .cornerRadius(6.dp)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        maxLines = 1
+                    )
+                    Spacer(GlanceModifier.width(5.dp))
+                }
+                if (gateOrBelt != null) {
+                    Text(
+                        text = gateOrBelt,
+                        style = TextStyle(color = widgetColors.onAmber, fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                        modifier = GlanceModifier
+                            .background(widgetColors.amber)
+                            .cornerRadius(6.dp)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        maxLines = 1
+                    )
+                }
+                Spacer(GlanceModifier.defaultWeight())
+            }
+        } else {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = flight.formatDepartureTime(use24HourClock),
+                    style = TextStyle(color = widgetColors.secondaryText, fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                    maxLines = 1
+                )
+                Spacer(GlanceModifier.defaultWeight())
+                Text(
+                    text = FlightClock.formatArrivalTimeWithDayOffset(flight, use24HourClock),
+                    style = TextStyle(color = widgetColors.mutedText, fontSize = 10.sp, fontWeight = FontWeight.Medium),
+                    maxLines = 1
+                )
+            }
         }
     }
 }

@@ -16,7 +16,10 @@ interface SecretStore {
 }
 
 /** AES-256-GCM encrypted with a non-exportable Android Keystore key. Excluded from backups. */
-class KeystoreSecretStore(private val file: File) : SecretStore {
+class KeystoreSecretStore(
+    private val file: File,
+    private val alias: String = ALIAS
+) : SecretStore {
 
     override fun read(): String {
         if (!file.exists()) return ""
@@ -49,10 +52,10 @@ class KeystoreSecretStore(private val file: File) : SecretStore {
 
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        (ks.getKey(alias, null) as? SecretKey)?.let { return it }
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         gen.init(
-            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(256)

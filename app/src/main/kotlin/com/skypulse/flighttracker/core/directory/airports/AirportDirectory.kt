@@ -80,10 +80,50 @@ object AirportDirectory {
         val q = query.trim().uppercase(Locale.ROOT)
         if (q.length < 2) return emptyList()
         return byIata.values.asSequence()
-            .filter { it.iata.startsWith(q) || it.city.uppercase(Locale.ROOT).startsWith(q) }
-            .sortedBy { it.iata }
+            .filter {
+                it.iata.startsWith(q) ||
+                    it.city.uppercase(Locale.ROOT).contains(q) ||
+                    it.name.uppercase(Locale.ROOT).contains(q)
+            }
+            .sortedWith(
+                compareBy(
+                    { it.iata != q },
+                    { !it.iata.startsWith(q) },
+                    { !it.city.uppercase(Locale.ROOT).startsWith(q) },
+                    { it.iata }
+                )
+            )
             .take(limit)
             .toList()
+    }
+
+    private val countryNameToIso: Map<String, String> by lazy {
+        Locale.getISOCountries().associateBy { iso ->
+            Locale.Builder().setRegion(iso).build().getDisplayCountry(Locale.ENGLISH).lowercase(Locale.ROOT)
+        }
+    }
+
+    /** Pure-Kotlin ISO-2 or English country name -> regional-indicator flag emoji (safe 🌐 fallback). */
+    fun countryFlagEmoji(country: String?): String {
+        val raw = country?.trim().orEmpty()
+        if (raw.isEmpty()) return "\uD83C\uDF10"
+        val iso = when {
+            raw.length == 2 && raw.all { it.isLetter() } -> raw.uppercase(Locale.ROOT)
+            else -> when (raw.lowercase(Locale.ROOT)) {
+                "usa", "united states of america" -> "US"
+                "uk", "great britain", "england" -> "GB"
+                "uae" -> "AE"
+                "south korea" -> "KR"
+                "russia" -> "RU"
+                "vietnam" -> "VN"
+                "taiwan" -> "TW"
+                else -> countryNameToIso[raw.lowercase(Locale.ROOT)]
+            }
+        } ?: return "\uD83C\uDF10"
+        if (iso.length != 2) return "\uD83C\uDF10"
+        val first = Character.toChars(0x1F1E6 + (iso[0] - 'A'))
+        val second = Character.toChars(0x1F1E6 + (iso[1] - 'A'))
+        return String(first) + String(second)
     }
 
     // ---------------------------------------------------------------- airlines

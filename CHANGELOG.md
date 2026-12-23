@@ -12,6 +12,23 @@ Newest entries are at the top. Format: **what changed** — *why*.
 
 ---
 
+## [4.3.7] – 2026-12-24
+
+> **Google Play Closed Testing (Join First for Play Store Updates)**
+> - **Google Group (Join Tester Group):** https://groups.google.com/g/skypulse-closed-test
+> - **Opt In (Web):** https://play.google.com/apps/testing/com.skypulse.flighttracker
+> - **Google Play Store Listing:** https://play.google.com/store/apps/details?id=com.skypulse.flighttracker
+
+### Early Access Feedback Fixes & Full-Day Tomorrow Flight Search
+- **Full-day `/schedules` + `/routes` merge & pagination** (`core/telemetry/FlightTelemetryService.kt`, `FullDaySearchMergeTests.kt`):
+  - *Fixes tomorrow afternoon/evening missing flights:* route searches no longer skip `/api/v9/routes` when `/api/v9/schedules` returns morning-only flights within AirLabs' ~10h window. Both sources are merged, deduplicated (operating carrier preferred, codeshares preserved, ±20 min match), live gate/terminal/delay/status retained, `aircraftType` backfilled from `/routes`, and sorted chronologically.
+  - *Free-key 50-row pagination safeguard:* `/api/v9/routes` now paginates via `offset` up to `MAX_ROUTE_PAGES = 3` (150 rows max) and caches the combined result in `TelemetryMetadataCache` for 7 days.
+  - *Resilient weekday & airport-local date matching:* `operatesOnDay` accepts string names (`"mon"`..`"sun"`), integer arrays (`1..7`), and omitted/empty `days`. `matchesAirportLocalDate` matches `dep_time` / `dep_time_ts` against the departure airport's local IANA `ZoneId` (never UTC or device local time).
+  - *Flight-number search fallback:* checks `/schedules` & `/flight` inside the live window with airport-local date matching, always falls back to 7-day-cached `/routes` (with `flight_icao` retry), and finally falls back to keyless Layer 2 (`hasScheduleTimes = false`) for pre-filled Manual Entry.
+- **Verification & Release Artifacts (`versionCode = 27`):** `120` JVM unit tests passing across `github`, `play`, and `beta`, `0` lint errors, and signed `arm64-v8a` / `.aab` release artifacts.
+
+---
+
 ## [4.3.6] – 2026-12-23
 
 > **Google Play Closed Testing (Join First for Play Store Updates)**

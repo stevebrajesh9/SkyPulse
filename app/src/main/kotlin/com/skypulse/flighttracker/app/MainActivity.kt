@@ -214,7 +214,7 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
-            SkyPulseTheme(themeMode = settings.themeMode) {
+            SkyPulseTheme(themeMode = settings.themeMode, extraContrast = settings.extraContrast) {
                 val isDark = SkyPulseTheme.colors.isDark
                 SideEffect {
                     applySkyPulseSystemBarAppearance(this@MainActivity, isDark)

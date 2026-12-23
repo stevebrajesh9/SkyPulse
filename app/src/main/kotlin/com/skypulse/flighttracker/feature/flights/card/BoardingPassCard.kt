@@ -69,6 +69,7 @@ import androidx.compose.material.icons.rounded.FlightTakeoff
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Thunderstorm
@@ -159,8 +160,13 @@ internal fun ActiveFlightBoardingCard(
     originWeather: AirportWeather?,
     destinationWeather: AirportWeather?,
     isCompact: Boolean,
+    hasAirLabsKey: Boolean = true,
+    onOpenAirLabsOnboarding: () -> Unit = {},
     onSyncRadar: () -> Unit,
     onBookingRefCopied: (String) -> Unit = {},
+    onOpenYourPlane: (Flight) -> Unit = {},
+    onOpenGatePass: (Flight) -> Unit = {},
+    onOpenWeatherDetail: (Airport, AirportWeather?) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val colors = SkyPulseTheme.colors
@@ -354,22 +360,21 @@ internal fun ActiveFlightBoardingCard(
                 }
             }
 
-            // Compact Origin METAR + Destination Weather & Live Local Clock Pills (100% offline-ready)
+            // Symmetric Origin & Destination Weather + Live Local Clock Pills (100% offline-ready)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (originWeather != null) {
-                    AirportWeatherBadge(
-                        weather = originWeather,
-                        useMetricUnits = useMetricUnits,
-                        compact = isCompact,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                } else {
-                    Spacer(Modifier.width(1.dp))
-                }
+                DestinationWeatherTimeBadge(
+                    airport = flight.origin,
+                    weather = originWeather,
+                    nowMs = clockNowMs,
+                    useMetricUnits = useMetricUnits,
+                    use24HourClock = use24HourClock,
+                    onClick = { onOpenWeatherDetail(flight.origin, originWeather) },
+                    modifier = Modifier.weight(1f, fill = false)
+                )
                 Spacer(Modifier.width(8.dp))
                 DestinationWeatherTimeBadge(
                     airport = flight.destination,
@@ -377,6 +382,7 @@ internal fun ActiveFlightBoardingCard(
                     nowMs = clockNowMs,
                     useMetricUnits = useMetricUnits,
                     use24HourClock = use24HourClock,
+                    onClick = { onOpenWeatherDetail(flight.destination, destinationWeather) },
                     modifier = Modifier.weight(1f, fill = false)
                 )
             }
@@ -419,11 +425,26 @@ internal fun ActiveFlightBoardingCard(
                     }
                     InfoSlot(arrSlotLabel, arrSlotValue, modifier = Modifier.weight(1f))
                     InfoSlot("DURATION", flight.formattedDuration, useTabularNums = true, modifier = Modifier.weight(1f))
+                    val hasAircraftInfo = flight.aircraftType.isNotBlank() ||
+                        flight.tailNumber.isNotBlank() ||
+                        !flight.aircraftRegistration.isNullOrBlank() ||
+                        !flight.icao24Hex.isNullOrBlank()
+                    val planeHaptic = LocalHapticFeedback.current
                     InfoSlot(
-                        label = stringResource(R.string.card_aircraft),
+                        label = if (hasAircraftInfo) "${stringResource(R.string.card_aircraft)} ›" else stringResource(R.string.card_aircraft),
                         value = flight.aircraftType.ifBlank { flight.displayRegistration.ifBlank { "—" } },
                         enableMarquee = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(6.dp))
+                            .then(
+                                if (hasAircraftInfo) {
+                                    Modifier.clickable {
+                                        planeHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onOpenYourPlane(flight)
+                                    }
+                                } else Modifier
+                            )
                     )
                 }
             }
@@ -546,17 +567,56 @@ internal fun ActiveFlightBoardingCard(
 
             HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.7f))
 
+            val inboundDelay = flight.inboundDelayMinutes
+            if (inboundDelay != null && inboundDelay > 0 && !flight.isPast &&
+                (flight.status == FlightStatus.SCHEDULED || flight.status == FlightStatus.BOARDING || flight.status == FlightStatus.DELAYED)
+            ) {
+                Surface(
+                    color = colors.amber.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, colors.amber.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Inbound plane running ~${inboundDelay}m late",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.amber,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
+            if (!hasAirLabsKey && !flight.isPast) {
+                Text(
+                    text = "Connect a free AirLabs key for live gates, schedules & tracking ›",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.cyan,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenAirLabsOnboarding() }
+                        .padding(vertical = 2.dp)
+                )
+            }
+
             // Clean production footer: auto live-tracking status + subtle Radar Refresh button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val updatedAgoText = flight.lastUpdatedEpochMs?.let { updatedMs ->
+                    val minsAgo = ((clockNowMs - updatedMs) / 60_000L).coerceAtLeast(0L)
+                    if (minsAgo >= 15L) " · Updated ${minsAgo}m ago" else ""
+                }.orEmpty()
                 Text(
                     text = when {
-                        isLiveActive -> "Live tracking active in Now Bar"
+                        isLiveActive -> "Live tracking active in Now Bar$updatedAgoText"
                         flight.isPast -> "Flight completed"
-                        else -> "Live tracking starts ${autoLiveLeadHours}h before departure"
+                        else -> "Live tracking starts ${autoLiveLeadHours}h before departure$updatedAgoText"
                     },
                     fontSize = 11.sp,
                     color = if (isLiveActive) colors.emerald else colors.textSecondary,
@@ -567,6 +627,34 @@ internal fun ActiveFlightBoardingCard(
                 val context = LocalContext.current
                 val calInteraction = remember { MutableInteractionSource() }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!flight.bcbpRaw.isNullOrBlank()) {
+                        val barcodeInteraction = remember { MutableInteractionSource() }
+                        val barcodeHaptic = LocalHapticFeedback.current
+                        Surface(
+                            onClick = {
+                                barcodeHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenGatePass(flight)
+                            },
+                            interactionSource = barcodeInteraction,
+                            color = colors.cardElevated,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, colors.cardBorder),
+                            modifier = Modifier.bouncyPress(barcodeInteraction, pressedScale = 0.94f)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.QrCode2,
+                                    contentDescription = "Gate Pass Barcode",
+                                    tint = colors.emerald,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    }
+
                     // Opt-in Calendar write-back via ACTION_INSERT (zero WRITE_CALENDAR permission)
                     Surface(
                         onClick = {

@@ -1,6 +1,7 @@
 package com.skypulse.flighttracker.feature.importexport.csv
 
 import com.skypulse.flighttracker.core.model.flight.Airport
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -22,12 +23,18 @@ data class CsvFlightRow(
     val seat: String = "",
     val bookingRef: String = "",
     val aircraftType: String = "",
-    val sourceFormat: String = "CSV Import"
+    val sourceFormat: String = "CSV Import",
+    val departureEpochMs: Long? = null,
+    val arrivalEpochMs: Long? = null,
+    val delayMinutes: Int = 0,
+    val seatClass: String = "",
+    val notes: String = "",
+    val defaultSelected: Boolean = true
 )
 
 /**
- * Modular, 100% offline RFC-4180 CSV importer supporting Flighty, myFlightradar24, and standard
- * trip log CSV exports with zero network calls and zero extra permissions.
+ * Modular, 100% offline RFC-4180 CSV importer supporting Flighty, byAir, myFlightradar24, and
+ * standard trip log CSV exports with zero network calls and zero extra permissions.
  */
 object FlightCsvImporter {
 
@@ -39,6 +46,8 @@ object FlightCsvImporter {
         DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH),
         DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
     )
+
+    private val BYAIR_DATE_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ENGLISH)
 
     private val TIME_REGEX = Regex("""(\d{1,2}):(\d{2})""")
 
@@ -53,6 +62,10 @@ object FlightCsvImporter {
 
         fun col(vararg aliases: String): Int =
             headers.indexOfFirst { h -> aliases.any { h == it || h.contains(it) } }
+
+        if (sourceFormat == "byAir CSV") {
+            return parseByAirRows(rows, headers, sourceFormat)
+        }
 
         val idxDate = col("date", "flight date", "dep date")
         val idxFlight = col("flight number", "flight", "flight_number", "flightno")
@@ -117,7 +130,92 @@ object FlightCsvImporter {
         return results
     }
 
+    private fun parseByAirRows(
+        rows: List<List<String>>,
+        headers: List<String>,
+        sourceFormat: String
+    ): List<CsvFlightRow> {
+        fun exactCol(name: String): Int = headers.indexOfFirst { it == name }
+        val idxFlight = exactCol("flight code").takeIf { it >= 0 }
+            ?: headers.indexOfFirst { it.contains("flight code") }
+        val idxFrom = exactCol("departure airport code").takeIf { it >= 0 }
+            ?: headers.indexOfFirst { it.contains("departure airport") }
+        val idxTo = exactCol("arrival airport code").takeIf { it >= 0 }
+            ?: headers.indexOfFirst { it.contains("arrival airport") }
+        val idxSchedDep = exactCol("scheduled departure")
+        val idxSchedArr = exactCol("scheduled arrival")
+        val idxActDep = exactCol("actual departure")
+        val idxBooking = exactCol("booking code")
+        val idxSeat = exactCol("seat number")
+        val idxSeatClass = exactCol("seat class")
+        val idxNotes = exactCol("notes")
+        val idxOwnership = exactCol("ownership")
+
+        if (idxFrom < 0 || idxTo < 0 || idxSchedDep < 0) return emptyList()
+
+        val results = mutableListOf<CsvFlightRow>()
+        for (i in 1 until rows.size) {
+            val r = rows[i]
+            if (r.all { it.isBlank() }) continue
+
+            val origin = resolveAirport(r.getOrNull(idxFrom)) ?: continue
+            val dest = resolveAirport(r.getOrNull(idxTo)) ?: continue
+            if (origin.iata == dest.iata) continue
+
+            val schedDepLocal = parseByAirDateTime(r.getOrNull(idxSchedDep)) ?: continue
+            val schedDepZoned = schedDepLocal.atZone(origin.zone)
+            val schedDepEpochMs = schedDepZoned.toInstant().toEpochMilli()
+
+            val schedArrLocal = parseByAirDateTime(r.getOrNull(idxSchedArr))
+            val schedArrEpochMs = schedArrLocal?.atZone(dest.zone)?.toInstant()?.toEpochMilli()
+
+            val actDepLocal = parseByAirDateTime(r.getOrNull(idxActDep))
+            val delayMinutes = if (actDepLocal != null) {
+                Duration.between(schedDepZoned.toInstant(), actDepLocal.atZone(origin.zone).toInstant())
+                    .toMinutes().toInt()
+            } else 0
+
+            val rawFlight = r.getOrNull(idxFlight).orEmpty().trim()
+            val normalizedFlight = FlightFactory.normalizeFlightNumber(rawFlight)
+                ?: rawFlight.ifBlank { "${origin.iata} ${dest.iata}" }
+
+            val ownership = r.getOrNull(idxOwnership).orEmpty().trim()
+            val defaultSelected = ownership.isBlank() || ownership.equals("mine", ignoreCase = true)
+
+            results.add(
+                CsvFlightRow(
+                    rowIndex = i,
+                    flightNumber = normalizedFlight,
+                    origin = origin,
+                    destination = dest,
+                    date = schedDepLocal.toLocalDate(),
+                    departureLocal = schedDepLocal.toLocalTime(),
+                    arrivalLocal = schedArrLocal?.toLocalTime(),
+                    seat = r.getOrNull(idxSeat).orEmpty().trim().uppercase(Locale.ENGLISH),
+                    bookingRef = r.getOrNull(idxBooking).orEmpty().trim().uppercase(Locale.ENGLISH),
+                    sourceFormat = sourceFormat,
+                    departureEpochMs = schedDepEpochMs,
+                    arrivalEpochMs = schedArrEpochMs,
+                    delayMinutes = delayMinutes,
+                    seatClass = r.getOrNull(idxSeatClass).orEmpty().trim(),
+                    notes = r.getOrNull(idxNotes).orEmpty().trim(),
+                    defaultSelected = defaultSelected
+                )
+            )
+        }
+        return results
+    }
+
+    private fun parseByAirDateTime(raw: String?): LocalDateTime? {
+        val cleaned = raw?.trim().orEmpty()
+        if (cleaned.isEmpty()) return null
+        return runCatching { LocalDateTime.parse(cleaned, BYAIR_DATE_TIME_FMT) }.getOrNull()
+            ?: runCatching { LocalDateTime.parse(cleaned.replace(' ', 'T')) }.getOrNull()
+    }
+
     private fun detectFormat(headers: List<String>): String = when {
+        (headers.any { it.contains("departure airport code") } && headers.any { it.contains("scheduled departure") }) ||
+            headers.any { it.contains("byair flight id") } -> "byAir CSV"
         headers.any { it.contains("dep terminal") || it.contains("dep gate") || it.contains("canceled") } -> "Flighty CSV"
         headers.any { it.contains("flight number") } &&
             headers.any { it.contains("dep time") } &&

@@ -65,8 +65,14 @@ import com.skypulse.flighttracker.ui.design.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.animation.specs.bouncyPress
 import com.skypulse.flighttracker.ui.design.theme.rememberSkyPulseLayoutMetrics
 import java.util.Locale
+import com.skypulse.flighttracker.feature.passport.stats.PassportBreakdownSection
+import com.skypulse.flighttracker.feature.passport.stats.PassportFilter
+import com.skypulse.flighttracker.feature.passport.stats.PassportFilterStats
+import com.skypulse.flighttracker.feature.passport.stats.PassportFilterStrip
 import com.skypulse.flighttracker.feature.passport.stats.PassportHeroCard
 import com.skypulse.flighttracker.feature.passport.stats.PassportSideSummaryCard
+import com.skypulse.flighttracker.ui.design.sheets.AppleSheetOverlay
+import com.skypulse.flighttracker.ui.design.controls.SheetHeader
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -83,24 +89,46 @@ fun PassportScreen(
     val layout = rememberSkyPulseLayoutMetrics()
     val haptic = LocalHapticFeedback.current
     var pendingDelete by remember { mutableStateOf<Flight?>(null) }
+    var showStatsSheet by remember { mutableStateOf(false) }
 
     val nowMs = remember(flights) { System.currentTimeMillis() }
-    val orderedFlights = remember(flights, nowMs) {
-        FlightClock.sortForPassport(flights, nowMs)
+    val allCompletedFlights = remember(flights, nowMs) {
+        flights.filter { (FlightClock.isLandedBeforeNow(it, nowMs) || it.isPast) && !it.cancelled }
+    }
+    var activeFilter by remember { mutableStateOf(PassportFilter()) }
+    val availableYears = remember(allCompletedFlights) { PassportFilterStats.availableYears(allCompletedFlights) }
+    val availableAirlines = remember(allCompletedFlights) { PassportFilterStats.availableAirlines(allCompletedFlights) }
+    val availableAircraft = remember(allCompletedFlights) { PassportFilterStats.availableAircraft(allCompletedFlights) }
+    val availableAirports = remember(allCompletedFlights) { PassportFilterStats.availableAirports(allCompletedFlights) }
+
+    val filteredCompleted = remember(allCompletedFlights, activeFilter) {
+        PassportFilterStats.filterFlights(allCompletedFlights, activeFilter)
+    }
+    val effectiveStats = remember(filteredCompleted, activeFilter, stats) {
+        if (!activeFilter.isActive) stats
+        else PassportFilterStats.computeStats(filteredCompleted, upcomingFlights = 0)
+    }
+    val breakdown = remember(filteredCompleted) {
+        PassportFilterStats.computeBreakdown(filteredCompleted)
+    }
+
+    val orderedFlights = remember(flights, activeFilter, nowMs) {
+        val base = FlightClock.sortForPassport(flights, nowMs)
+        if (!activeFilter.isActive) base else PassportFilterStats.filterFlights(base, activeFilter)
     }
 
     val animatedDistanceKm by animateFloatAsState(
-        targetValue = stats.totalDistanceKm.toFloat(),
+        targetValue = effectiveStats.totalDistanceKm.toFloat(),
         animationSpec = SkyPulseMotion.gentleSpring(),
         label = "passport_dist"
     )
     val animatedHours by animateFloatAsState(
-        targetValue = stats.totalHours.toFloat(),
+        targetValue = effectiveStats.totalHours.toFloat(),
         animationSpec = SkyPulseMotion.gentleSpring(),
         label = "passport_hours"
     )
     val animatedOrbits by animateFloatAsState(
-        targetValue = stats.earthOrbits.toFloat(),
+        targetValue = effectiveStats.earthOrbits.toFloat(),
         animationSpec = SkyPulseMotion.gentleSpring(),
         label = "passport_orbits"
     )
@@ -154,6 +182,19 @@ fun PassportScreen(
                 )
             }
 
+            if (allCompletedFlights.isNotEmpty()) {
+                item {
+                    PassportFilterStrip(
+                        years = availableYears,
+                        airlines = availableAirlines,
+                        aircraft = availableAircraft,
+                        airports = availableAirports,
+                        activeFilter = activeFilter,
+                        onFilterChange = { activeFilter = it }
+                    )
+                }
+            }
+
             if (layout.isTabletLandscape) {
                 // Tablet Landscape: Hero Passport card + Stamps / Next Upcoming card side by side
                 item {
@@ -163,12 +204,13 @@ fun PassportScreen(
                         verticalAlignment = Alignment.Top
                     ) {
                         PassportHeroCard(
-                            stats = stats,
+                            stats = effectiveStats,
                             animatedDistanceKm = animatedDistanceKm,
                             animatedHours = animatedHours,
                             animatedOrbits = animatedOrbits,
                             useMetricUnits = useMetricUnits,
-                            modifier = Modifier.weight(1.35f)
+                            modifier = Modifier.weight(1.35f),
+                            onClick = if (filteredCompleted.isNotEmpty()) ({ showStatsSheet = true }) else null
                         )
                         PassportSideSummaryCard(
                             visitedAirports = visitedAirports,
@@ -183,12 +225,13 @@ fun PassportScreen(
                 // Portrait (Phone & Tablet Portrait): unchanged stacked Android look
                 item {
                     PassportHeroCard(
-                        stats = stats,
+                        stats = effectiveStats,
                         animatedDistanceKm = animatedDistanceKm,
                         animatedHours = animatedHours,
                         animatedOrbits = animatedOrbits,
                         useMetricUnits = useMetricUnits,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = if (filteredCompleted.isNotEmpty()) ({ showStatsSheet = true }) else null
                     )
                 }
 
@@ -358,6 +401,53 @@ fun PassportScreen(
             )
         }
     }
+
+    AppleSheetOverlay(
+        visible = showStatsSheet,
+        onDismiss = { showStatsSheet = false },
+        heightFraction = 0.85f
+    ) { requestDismiss ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+            ) {
+                SheetHeader(
+                    title = "Passport Stats",
+                    onClose = requestDismiss
+                )
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        PassportBreakdownSection(
+                            breakdown = breakdown,
+                            useMetricUnits = useMetricUnits,
+                            onSelectAirport = { iata ->
+                                activeFilter = activeFilter.copy(
+                                    airportIata = if (activeFilter.airportIata == iata) null else iata
+                                )
+                                requestDismiss()
+                            },
+                            onSelectAirline = { al ->
+                                activeFilter = activeFilter.copy(
+                                    airline = if (activeFilter.airline == al) null else al
+                                )
+                                requestDismiss()
+                            },
+                            onSelectAircraft = { ac ->
+                                activeFilter = activeFilter.copy(
+                                    aircraft = if (activeFilter.aircraft == ac) null else ac
+                                )
+                                requestDismiss()
+                            }
+                        )
+                    }
+                }
+            }
+        }
 
     pendingDelete?.let { target ->
         AlertDialog(

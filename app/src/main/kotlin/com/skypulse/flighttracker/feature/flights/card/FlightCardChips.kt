@@ -324,9 +324,11 @@ internal fun DestinationWeatherTimeBadge(
     nowMs: Long,
     useMetricUnits: Boolean,
     use24HourClock: Boolean,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = SkyPulseTheme.colors
+    val haptic = LocalHapticFeedback.current
     val summaryLower = weather?.conditionSummary?.lowercase(Locale.ROOT).orEmpty()
     val icon = when {
         weather == null -> Icons.Rounded.Schedule
@@ -356,6 +358,15 @@ internal fun DestinationWeatherTimeBadge(
         shape = RoundedCornerShape(8.dp),
         border = BorderStroke(0.5.dp, colors.cardBorder),
         modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    }
+                } else Modifier
+            )
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

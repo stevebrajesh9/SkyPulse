@@ -153,6 +153,9 @@ import com.skypulse.flighttracker.ui.design.controls.SheetHeader
 import com.skypulse.flighttracker.feature.map.renderer.SkyPulseMapView
 import com.skypulse.flighttracker.ui.design.controls.skyPulseTextFieldColors
 import com.skypulse.flighttracker.feature.flights.screen.FlightsScreen
+import com.skypulse.flighttracker.feature.flights.sheets.GatePassBarcodeSheet
+import com.skypulse.flighttracker.feature.flights.sheets.WeatherDetailSheet
+import com.skypulse.flighttracker.feature.flights.sheets.YourPlaneSheet
 import com.skypulse.flighttracker.feature.map.hud.MapScreen
 import com.skypulse.flighttracker.feature.passport.screen.PassportScreen
 import com.skypulse.flighttracker.feature.settings.screen.SettingsScreen
@@ -221,6 +224,9 @@ fun SkyPulseApp(
     val ticketError by vm.ticketError.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var shareTargetFlight by remember { mutableStateOf<Flight?>(null) }
+    var yourPlaneTargetFlight by remember { mutableStateOf<Flight?>(null) }
+    var gatePassTargetFlight by remember { mutableStateOf<Flight?>(null) }
+    var weatherDetailTarget by remember { mutableStateOf<Pair<com.skypulse.flighttracker.core.model.flight.Airport, com.skypulse.flighttracker.core.model.flight.AirportWeather?>?>(null) }
     val isSearchingFlights by vm.isSearchingFlights.collectAsStateWithLifecycle()
     val searchResults by vm.searchResults.collectAsStateWithLifecycle()
     val searchError by vm.searchError.collectAsStateWithLifecycle()
@@ -328,13 +334,19 @@ fun SkyPulseApp(
     var attributionsSheetFraction by remember { mutableFloatStateOf(0f) }
     var shareSheetFraction by remember { mutableFloatStateOf(0f) }
     var importSheetFraction by remember { mutableFloatStateOf(0f) }
+    var yourPlaneSheetFraction by remember { mutableFloatStateOf(0f) }
+    var gatePassSheetFraction by remember { mutableFloatStateOf(0f) }
+    var weatherDetailSheetFraction by remember { mutableFloatStateOf(0f) }
     val activeSheetFraction = maxOf(
         searchSheetFraction,
         settingsSheetFraction,
         onboardingSheetFraction,
         attributionsSheetFraction,
         shareSheetFraction,
-        importSheetFraction
+        importSheetFraction,
+        yourPlaneSheetFraction,
+        gatePassSheetFraction,
+        weatherDetailSheetFraction
     )
 
     BackHandler(
@@ -344,7 +356,10 @@ fun SkyPulseApp(
             !showOnboardingSheet &&
             !showAttributionsSheet &&
             shareTargetFlight == null &&
-            pendingSharedFlight == null
+            pendingSharedFlight == null &&
+            yourPlaneTargetFlight == null &&
+            gatePassTargetFlight == null &&
+            weatherDetailTarget == null
     ) {
         currentTabName = SkyPulseTab.FLIGHTS.name
     }
@@ -487,6 +502,21 @@ fun SkyPulseApp(
                     onOpenSettings = { showSettingsSheet = true },
                     onSyncRadar = vm::syncSelectedFlightRadar,
                     onBookingRefCopied = vm::notifyBookingRefCopied,
+                    onOpenYourPlane = { target ->
+                        gatePassTargetFlight = null
+                        weatherDetailTarget = null
+                        yourPlaneTargetFlight = target
+                    },
+                    onOpenGatePass = { target ->
+                        yourPlaneTargetFlight = null
+                        weatherDetailTarget = null
+                        gatePassTargetFlight = target
+                    },
+                    onOpenWeatherDetail = { airport, weather ->
+                        yourPlaneTargetFlight = null
+                        gatePassTargetFlight = null
+                        weatherDetailTarget = airport to weather
+                    },
                     onPullToMapOffsetChange = { pullToMapOffsetDp = it }
                 )
             }
@@ -717,6 +747,11 @@ fun SkyPulseApp(
                 onSimulateLive = { flight -> triggerLiveNotification(flight, simulate = true) },
                 onStopLive = vm::stopLiveNowBar,
                 onResetDemo = vm::resetDemoFlights,
+                demoFlightCount = flights.count { it.isDemo || it.id.startsWith("demo-") },
+                onDeleteDemo = vm::deleteDemoFlights,
+                onSaveSecondaryAirLabsKey = vm::saveSecondaryAirLabsKey,
+                onClearSecondaryAirLabsKey = vm::clearSecondaryAirLabsKey,
+                onClearTelemetryCaches = vm::clearTelemetryCaches,
                 onRequestNotificationPermission = {
                     notifPromptTriggeredFromSettings = true
                     notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -817,6 +852,54 @@ fun SkyPulseApp(
             onOpenFractionChanged = { importSheetFraction = it },
             onDismiss = vm::dismissPendingSharedFlight
         )
+
+        // Flagship Sheet 1: Your Plane (Coil 3 ADSBdb photo + offline aircraft specs)
+        AppleSheetOverlay(
+            visible = yourPlaneTargetFlight != null,
+            onDismiss = { yourPlaneTargetFlight = null },
+            onOpenFractionChanged = { yourPlaneSheetFraction = it }
+        ) { requestClose ->
+            yourPlaneTargetFlight?.let { target ->
+                YourPlaneSheet(
+                    flight = target,
+                    useMetricUnits = settings.useMetricUnits,
+                    onClose = requestClose
+                )
+            }
+        }
+
+        // Flagship Sheet 2: Gate Mode Barcode Vault (offline ZXing Aztec/QR/PDF417)
+        AppleSheetOverlay(
+            visible = gatePassTargetFlight != null,
+            onDismiss = { gatePassTargetFlight = null },
+            onOpenFractionChanged = { gatePassSheetFraction = it }
+        ) { requestClose ->
+            gatePassTargetFlight?.let { target ->
+                GatePassBarcodeSheet(
+                    flight = target,
+                    use24HourClock = settings.use24HourClock,
+                    onClose = requestClose
+                )
+            }
+        }
+
+        // Flagship Sheet 3: Airport Weather Detail (NOAA/FAA AviationWeather.gov METAR)
+        AppleSheetOverlay(
+            visible = weatherDetailTarget != null,
+            onDismiss = { weatherDetailTarget = null },
+            onOpenFractionChanged = { weatherDetailSheetFraction = it }
+        ) { requestClose ->
+            weatherDetailTarget?.let { (airport, weather) ->
+                WeatherDetailSheet(
+                    airport = airport,
+                    weather = weather,
+                    useMetricUnits = settings.useMetricUnits,
+                    use24HourClock = settings.use24HourClock,
+                    nowMs = clockNowMs,
+                    onClose = requestClose
+                )
+            }
+        }
 
         // One-shot cold-start takeoff transition overlay (removed from composition once finished)
         if (showColdStartOverlay) {

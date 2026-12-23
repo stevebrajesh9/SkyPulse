@@ -1,11 +1,31 @@
 package com.skypulse.flighttracker.feature.settings.sections
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -14,6 +34,8 @@ import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.config.AppLanguageManager
 import com.skypulse.flighttracker.core.model.flight.AppSettings
 import com.skypulse.flighttracker.core.model.flight.ThemeMode
+import com.skypulse.flighttracker.ui.animation.specs.LocalReducedMotion
+import com.skypulse.flighttracker.ui.animation.specs.SkyPulseMotion
 import com.skypulse.flighttracker.ui.design.controls.SegmentedPillSelector
 import com.skypulse.flighttracker.ui.design.theme.SkyPulseTheme
 
@@ -28,90 +50,151 @@ internal fun AppearanceSettingsSection(
     onSetBatterySaver: (Boolean) -> Unit
 ) {
     val colors = SkyPulseTheme.colors
+    val reducedMotion = LocalReducedMotion.current
+    var expanded by rememberSaveable { mutableStateOf(false) }
+
     val themeLabels = ThemeMode.entries.associateWith { stringResource(it.labelRes()) }
     val activeLanguageLabel = AppLanguageManager.supportedLanguages
         .firstOrNull { it.tag == selectedLanguageTag }
         ?.nativeName
         ?: stringResource(R.string.language_system_default)
+    val clockSummary = if (settings.use24HourClock) "24h" else "12h"
+    val summaryText = "${themeLabels[settings.themeMode] ?: settings.themeMode.label} · $clockSummary"
+
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = if (reducedMotion) snap() else SkyPulseMotion.snappySpring(),
+        label = "appearance_chevron"
+    )
 
     SettingsSectionBlock(stringResource(R.string.settings_section_appearance)) {
         SettingsCard {
-            Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = stringResource(R.string.settings_theme_title),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textPrimary
-                )
-                SegmentedPillSelector(
-                    items = ThemeMode.entries,
-                    selected = settings.themeMode,
-                    labelFor = { themeLabels[it] ?: it.label },
-                    onSelect = { mode ->
-                        if (mode != settings.themeMode) {
-                            onUpdateSettings(settings.copy(themeMode = mode))
-                        }
-                    },
-                    height = 34.dp
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_theme_title),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = if (expanded) "Hide appearance & display options" else summaryText,
+                        fontSize = 12.sp,
+                        color = colors.textSecondary
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = if (expanded) "Collapse" else "Expand",
+                    tint = colors.textSecondary,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .rotate(chevronRotation)
                 )
             }
 
-            SettingsRowDivider()
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(if (reducedMotion) snap() else SkyPulseMotion.effectSpring()),
+                exit = shrinkVertically(if (reducedMotion) snap() else SkyPulseMotion.effectSpring())
+            ) {
+                Column {
+                    SettingsRowDivider()
 
-            SettingsDisclosureRow(
-                title = stringResource(R.string.settings_language_title),
-                subtitle = stringResource(R.string.settings_language_picker_subtitle),
-                trailingText = activeLanguageLabel,
-                onClick = onOpenLanguagePicker
-            )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_theme_title),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary
+                        )
+                        SegmentedPillSelector(
+                            items = ThemeMode.entries,
+                            selected = settings.themeMode,
+                            labelFor = { themeLabels[it] ?: it.label },
+                            onSelect = { mode ->
+                                if (mode != settings.themeMode) {
+                                    onUpdateSettings(settings.copy(themeMode = mode))
+                                }
+                            },
+                            height = 34.dp
+                        )
+                    }
 
-            SettingsRowDivider()
+                    SettingsRowDivider()
 
-            SettingsToggleRow(
-                title = stringResource(R.string.settings_metric_title),
-                subtitle = stringResource(R.string.settings_metric_subtitle),
-                checked = settings.useMetricUnits,
-                onCheckedChange = { onUpdateSettings(settings.copy(useMetricUnits = it)) }
-            )
+                    SettingsDisclosureRow(
+                        title = stringResource(R.string.settings_language_title),
+                        subtitle = stringResource(R.string.settings_language_picker_subtitle),
+                        trailingText = activeLanguageLabel,
+                        onClick = onOpenLanguagePicker
+                    )
 
-            SettingsRowDivider()
+                    SettingsRowDivider()
 
-            SettingsToggleRow(
-                title = stringResource(R.string.settings_24h_title),
-                subtitle = stringResource(R.string.settings_24h_subtitle),
-                checked = settings.use24HourClock,
-                onCheckedChange = { onUpdateSettings(settings.copy(use24HourClock = it)) }
-            )
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_metric_title),
+                        subtitle = stringResource(R.string.settings_metric_subtitle),
+                        checked = settings.useMetricUnits,
+                        onCheckedChange = { onUpdateSettings(settings.copy(useMetricUnits = it)) }
+                    )
 
-            SettingsRowDivider()
+                    SettingsRowDivider()
 
-            SettingsToggleRow(
-                title = stringResource(R.string.settings_reduce_blur_title),
-                subtitle = stringResource(R.string.settings_reduce_blur_subtitle),
-                checked = settings.reducedBlur,
-                onCheckedChange = onSetReducedBlur
-            )
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_24h_title),
+                        subtitle = stringResource(R.string.settings_24h_subtitle),
+                        checked = settings.use24HourClock,
+                        onCheckedChange = { onUpdateSettings(settings.copy(use24HourClock = it)) }
+                    )
 
-            SettingsRowDivider()
+                    SettingsRowDivider()
 
-            SettingsToggleRow(
-                title = stringResource(R.string.settings_simpler_anim_title),
-                subtitle = stringResource(R.string.settings_simpler_anim_subtitle),
-                checked = settings.simplerAnimations,
-                onCheckedChange = onSetSimplerAnimations
-            )
+                    SettingsToggleRow(
+                        title = "Extra Contrast",
+                        subtitle = "Makes card edges and secondary labels clearer to read.",
+                        checked = settings.extraContrast,
+                        onCheckedChange = { onUpdateSettings(settings.copy(extraContrast = it)) }
+                    )
 
-            SettingsRowDivider()
+                    SettingsRowDivider()
 
-            SettingsToggleRow(
-                title = stringResource(R.string.settings_battery_saver_title),
-                subtitle = stringResource(R.string.settings_battery_saver_subtitle),
-                checked = settings.batterySaver,
-                onCheckedChange = onSetBatterySaver
-            )
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_reduce_blur_title),
+                        subtitle = stringResource(R.string.settings_reduce_blur_subtitle),
+                        checked = settings.reducedBlur,
+                        onCheckedChange = onSetReducedBlur
+                    )
+
+                    SettingsRowDivider()
+
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_simpler_anim_title),
+                        subtitle = stringResource(R.string.settings_simpler_anim_subtitle),
+                        checked = settings.simplerAnimations,
+                        onCheckedChange = onSetSimplerAnimations
+                    )
+
+                    SettingsRowDivider()
+
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_battery_saver_title),
+                        subtitle = stringResource(R.string.settings_battery_saver_subtitle),
+                        checked = settings.batterySaver,
+                        onCheckedChange = onSetBatterySaver
+                    )
+                }
+            }
         }
     }
 }

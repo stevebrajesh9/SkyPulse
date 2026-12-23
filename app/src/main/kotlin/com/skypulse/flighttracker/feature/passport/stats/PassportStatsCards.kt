@@ -76,14 +76,22 @@ internal fun PassportHeroCard(
     animatedHours: Float,
     animatedOrbits: Float,
     useMetricUnits: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
 ) {
     val colors = SkyPulseTheme.colors
+    val cardModifier = if (onClick != null) {
+        modifier.combinedClickable(
+            onClick = onClick
+        )
+    } else {
+        modifier
+    }
     Surface(
         color = Color.Transparent,
         shape = RoundedCornerShape(26.dp),
         border = BorderStroke(1.dp, colors.cardBorder),
-        modifier = modifier
+        modifier = cardModifier
     ) {
         Box(
             modifier = Modifier
@@ -114,7 +122,11 @@ internal fun PassportHeroCard(
                         )
                     }
                     Text(
-                        text = String.format(Locale.US, "%.2fx EARTH", animatedOrbits),
+                        text = if (onClick != null) {
+                            String.format(Locale.US, "%.2fx EARTH  ·  Stats ›", animatedOrbits)
+                        } else {
+                            String.format(Locale.US, "%.2fx EARTH", animatedOrbits)
+                        },
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.cyan

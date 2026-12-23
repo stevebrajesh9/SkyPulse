@@ -358,8 +358,8 @@ internal fun WidgetLivePreviewCard(
                 shape = RoundedCornerShape(percent = 50),
                 border = BorderStroke(1.dp, border),
                 modifier = Modifier
-                    .width(168.dp)
-                    .height(62.dp)
+                    .width(184.dp)
+                    .height(78.dp)
             ) {
                 Column(
                     modifier = Modifier

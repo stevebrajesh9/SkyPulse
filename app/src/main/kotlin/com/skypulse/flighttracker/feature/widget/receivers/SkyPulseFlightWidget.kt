@@ -164,11 +164,14 @@ class SkyPulseFlightWidget : BaseSkyPulseFlightWidget(WidgetFormFactor.SIZE_4X3)
             WidgetFormFactor.SIZE_4X3 -> SkyPulseFlightWidget()
         }
 
-        fun loadUse24HourClock(context: Context): Boolean = runCatching {
+        fun loadSettingsSnapshot(context: Context): AppSettings = runCatching {
             val file = File(context.filesDir, "skypulse_settings_v2.json")
-            if (!file.exists()) return@runCatching true
-            json.decodeFromString<AppSettings>(file.readText()).use24HourClock
-        }.getOrDefault(true)
+            if (!file.exists()) return@runCatching AppSettings()
+            json.decodeFromString<AppSettings>(file.readText())
+        }.getOrDefault(AppSettings())
+
+        fun loadUse24HourClock(context: Context): Boolean =
+            loadSettingsSnapshot(context).use24HourClock
 
         fun loadNextFlight(context: Context): Flight? = runCatching {
             val file = File(context.filesDir, "skypulse_flights_v2.json")
@@ -177,7 +180,8 @@ class SkyPulseFlightWidget : BaseSkyPulseFlightWidget(WidgetFormFactor.SIZE_4X3)
                 ?: return@runCatching null
             val now = System.currentTimeMillis()
             val resolved = saved.map { FlightClock.resolve(it, now) }
-            FlightClock.pickDefaultUpcomingFlight(resolved, now)
+            val selectedId = loadSettingsSnapshot(context).selectedFlightId
+            WidgetThemeResolver.resolveWidgetFlight(resolved, selectedId, now)
         }.getOrNull()
 
         /** Updates every placed SkyPulse widget across all 4 receivers (`2x1`, `2x2`, `4x2`, `4x3`). */

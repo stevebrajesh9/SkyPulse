@@ -247,6 +247,34 @@ object WidgetThemeResolver {
         }
     }
 
+    /**
+     * Resolves which flight home-screen widgets should display:
+     * 1. If [selectedFlightId] matches a flight that is upcoming, active/in-flight, or landed within the last 12h, return it.
+     * 2. Otherwise fall back to [FlightClock.pickDefaultUpcomingFlight] (next active/upcoming, then most recent).
+     */
+    fun resolveWidgetFlight(
+        flights: List<Flight>,
+        selectedFlightId: String?,
+        nowMs: Long
+    ): Flight? {
+        if (flights.isEmpty()) return null
+        val twelveHoursMs = 12L * 60L * 60L * 1000L
+        if (!selectedFlightId.isNullOrBlank()) {
+            val selected = flights.firstOrNull { it.id == selectedFlightId }
+            if (selected != null) {
+                val effArr = FlightClock.effectiveArrival(selected)
+                val isUpcomingOrActive = selected.status != FlightStatus.LANDED &&
+                    selected.status != FlightStatus.CANCELLED &&
+                    !selected.isPast
+                val landedWithin12h = effArr >= (nowMs - twelveHoursMs)
+                if (isUpcomingOrActive || landedWithin12h) {
+                    return selected
+                }
+            }
+        }
+        return FlightClock.pickDefaultUpcomingFlight(flights, nowMs)
+    }
+
     fun shouldUpdateWidget(previousSignature: String?, nextSignature: String): Boolean =
         previousSignature != nextSignature
 
@@ -268,6 +296,26 @@ object WidgetThemeResolver {
         FlightStatus.SCHEDULED ->
             FlightFormatters.delayBadge(flight.delayMinutes)
                 ?: FlightFormatters.pillCountdown(flight.minutesToDeparture.coerceAtLeast(1))
+    }
+
+    /** Pure-Kotlin byAir-style actionable phase line for the `2×2` squircle widget. */
+    fun buildCompact2x2PhaseLine(flight: Flight, use24HourClock: Boolean = true): String = when (flight.status) {
+        FlightStatus.BOARDING -> "Boards ${flight.formatBoardingTime(use24HourClock)}"
+        FlightStatus.SCHEDULED, FlightStatus.DELAYED -> {
+            if (flight.minutesToDeparture > 45) {
+                val cutoffMs = FlightClock.effectiveDeparture(flight) - 40L * 60_000L
+                val cutoff = FlightClock.formatTime(cutoffMs, flight.origin.zone, use24HourClock)
+                "Check-in · Until $cutoff"
+            } else {
+                "Boards ${flight.formatBoardingTime(use24HourClock)}"
+            }
+        }
+        FlightStatus.DEPARTED -> "Taxi · Dep ${flight.formatDepartureTime(use24HourClock)}"
+        FlightStatus.IN_FLIGHT, FlightStatus.APPROACH ->
+            "Lands ${FlightClock.formatArrivalTimeWithDayOffset(flight, use24HourClock)}"
+        FlightStatus.LANDED ->
+            "Arrived ${FlightClock.formatArrivalTimeWithDayOffset(flight, use24HourClock)}"
+        FlightStatus.CANCELLED -> "Cancelled · Rebook"
     }
 
     /** Pure-Kotlin phase-aware Row 3 info line for the sleek `2×1` pill (zero placeholders). */

@@ -140,3 +140,19 @@ val LightSkyPulseColors = SkyPulseColors(
     passportGradient = listOf(Color(0xFFFFFFFF), Color(0xFFF7F9FC), Color(0xFFEEF7F2)),
     scrim = Color(0x5C000000)
 )
+
+/** Opt-in extra-contrast dark palette (used only when AppSettings.extraContrast == true). */
+val DarkExtraContrastSkyPulseColors = DarkSkyPulseColors.copy(
+    cardSurface = Color(0xFF15161B),
+    cardElevated = Color(0xFF22242C),
+    cardBorder = Color(0xFF323540), // Balanced slate border without glaring white rim
+    textSecondary = Color(0xFFB4B9C4),
+    textMuted = Color(0xFF8E95A3)
+)
+
+/** Opt-in extra-contrast light palette (used only when AppSettings.extraContrast == true). */
+val LightExtraContrastSkyPulseColors = LightSkyPulseColors.copy(
+    cardBorder = Color(0x24000000), // #000000 @ 14%
+    textSecondary = Color(0xFF424854),
+    textMuted = Color(0xFF5B6270)
+)

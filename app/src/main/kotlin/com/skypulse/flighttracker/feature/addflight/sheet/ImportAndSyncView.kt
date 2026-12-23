@@ -165,7 +165,7 @@ internal fun ImportAndSyncView(
                 FlightCsvImporter.parseCsv(content)
             }
             csvRows = parsed
-            csvSelectedRows = parsed.map { it.rowIndex }.toSet()
+            csvSelectedRows = parsed.filter { it.defaultSelected }.map { it.rowIndex }.toSet()
             csvLoaded = true
             csvError = if (parsed.isEmpty()) "No valid flights found in that CSV file." else null
         }
@@ -529,7 +529,7 @@ internal fun ImportAndSyncView(
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Import from Other Apps (.CSV)", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                            Text("Flighty, myFlightradar24 & standard trip logs", fontSize = 12.sp, color = colors.textSecondary)
+                            Text("Flighty, byAir, myFlightradar24 & standard trip logs", fontSize = 12.sp, color = colors.textSecondary)
                         }
                     }
 

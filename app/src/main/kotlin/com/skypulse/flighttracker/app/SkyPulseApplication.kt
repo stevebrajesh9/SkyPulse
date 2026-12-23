@@ -8,6 +8,7 @@ import com.skypulse.flighttracker.core.telemetry.providers.AdsbDbMetadataProvide
 import com.skypulse.flighttracker.core.telemetry.providers.AdsbFiProvider
 import com.skypulse.flighttracker.core.telemetry.providers.AdsbLolProvider
 import com.skypulse.flighttracker.core.telemetry.providers.AdsbLolRoutesetProvider
+import com.skypulse.flighttracker.core.directory.aircraft.AircraftSpecsDirectory
 import com.skypulse.flighttracker.core.directory.airlines.AirlineDirectory
 import com.skypulse.flighttracker.core.directory.airports.AirportDirectory
 import com.skypulse.flighttracker.core.telemetry.providers.AviationWeatherProvider
@@ -54,8 +55,16 @@ class SkyPulseApplication : Application() {
         repository = FlightRepository(
             dir = filesDir,
             secrets = KeystoreSecretStore(File(filesDir, "skypulse_key_v1.bin")),
+            secondaryAirLabsSecrets = KeystoreSecretStore(
+                file = File(filesDir, "skypulse_key_airlabs_secondary_v1.bin"),
+                alias = "skypulse_airlabs_secondary_key_v1"
+            ),
             defaultApiKey = BuildConfig.DEFAULT_AIRLABS_API_KEY,
-            seedDemoOnFirstLaunch = BuildConfig.DEBUG
+            seedDemoOnFirstLaunch = BuildConfig.DEBUG,
+            oagSecrets = KeystoreSecretStore(
+                file = File(filesDir, "skypulse_key_oag_v1.bin"),
+                alias = "skypulse_oag_key_v1"
+            )
         )
         val httpClient = OkHttpClient.Builder()
             .connectTimeout(AppConfig.HTTP_CONNECT_TIMEOUT_SEC, TimeUnit.SECONDS)
@@ -89,6 +98,7 @@ class SkyPulseApplication : Application() {
                 AirlineDirectory.loadFromAssets(this@SkyPulseApplication)
                 AirlineDirectory.loadAirportIcaoFromAssets(this@SkyPulseApplication)
                 WorldLandDirectory.loadFromAssets(this@SkyPulseApplication)
+                AircraftSpecsDirectory.loadFromAssets(this@SkyPulseApplication)
                 repository.initialize()
             } finally {
                 _ready.value = true

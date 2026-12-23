@@ -384,6 +384,13 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
 
     fun selectFlight(flightId: String) {
         _selectedFlightId.value = flightId
+        if (settings.value.selectedFlightId != flightId) {
+            viewModelScope.launch {
+                val updated = settings.value.copy(selectedFlightId = flightId)
+                repository.updateSettings(updated)
+                runCatching { SkyPulseFlightWidget.updateAllWidgets(app) }
+            }
+        }
     }
 
     fun dismissBanner() {
@@ -451,7 +458,12 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
             _searchError.value = null
             _searchResults.value = emptyList()
             app.awaitReady()
-            val res = telemetryService.searchByFlightNumber(rawFlightNumber, date, settings.value.apiKey)
+            val res = telemetryService.searchByFlightNumber(
+                rawFlightNumber = rawFlightNumber,
+                date = date,
+                apiKey = settings.value.apiKey,
+                oagApiKey = settings.value.oagApiKey
+            )
             res.onSuccess { list ->
                 _searchResults.value = list
                 if (list.isEmpty()) _searchError.value = "No matching scheduled flight found for '$rawFlightNumber'."
@@ -468,12 +480,44 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
             _searchError.value = null
             _searchResults.value = emptyList()
             app.awaitReady()
-            val res = telemetryService.searchByRoute(origin, destination, date, settings.value.apiKey)
+            val res = telemetryService.searchByRoute(
+                origin = origin,
+                destination = destination,
+                date = date,
+                apiKey = settings.value.apiKey,
+                oagApiKey = settings.value.oagApiKey
+            )
             res.onSuccess { list ->
                 _searchResults.value = list
                 if (list.isEmpty()) _searchError.value = "No direct flights found for ${origin.iata} → ${destination.iata}."
             }.onFailure { err ->
                 _searchError.value = err.message ?: "Unable to search route."
+            }
+            _isSearchingFlights.value = false
+        }
+    }
+
+    fun searchByAirline(airlineIata: String, date: LocalDate, airportFilterIata: String? = null) {
+        viewModelScope.launch {
+            _isSearchingFlights.value = true
+            _searchError.value = null
+            _searchResults.value = emptyList()
+            app.awaitReady()
+            val res = telemetryService.searchByAirline(
+                airlineIata = airlineIata,
+                date = date,
+                apiKey = settings.value.apiKey,
+                oagApiKey = settings.value.oagApiKey,
+                airportFilterIata = airportFilterIata
+            )
+            res.onSuccess { list ->
+                _searchResults.value = list
+                if (list.isEmpty()) {
+                    val label = if (!airportFilterIata.isNullOrBlank()) "$airlineIata from $airportFilterIata" else airlineIata
+                    _searchError.value = "No flights found for $label on $date."
+                }
+            }.onFailure { err ->
+                _searchError.value = err.message ?: "Unable to search airline flights."
             }
             _isSearchingFlights.value = false
         }
@@ -725,17 +769,16 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
         val raw = repository.flights.value.firstOrNull { it.id == current.id } ?: current
         viewModelScope.launch {
             _isSyncingRadar.value = true
-            val resolved = FlightClock.resolve(raw, System.currentTimeMillis())
-            val isAirborne = resolved.status == FlightStatus.IN_FLIGHT || resolved.status == FlightStatus.APPROACH
-            val result = if (isAirborne || settings.value.apiKey.isBlank()) {
-                // Route airborne refreshes strictly through Layer 1 keyless ADS-B to preserve AirLabs quota
-                telemetryService.syncAirbornePositionFree(raw, leadHours = settings.value.effectiveAutoLiveLeadHours)
-            } else {
+            val hasKey = settings.value.apiKey.isNotBlank()
+            val result = if (hasKey) {
                 telemetryService.syncFlight(raw, settings.value)
+            } else {
+                telemetryService.syncAirbornePositionFree(raw, leadHours = settings.value.effectiveAutoLiveLeadHours)
             }
             if (result.liveMatchFound) {
                 repository.updateFlight(result.updatedFlight)
                 enrichAircraftMetadataIfNeeded(result.updatedFlight)
+                runCatching { SkyPulseFlightWidget.updateAllWidgets(app) }
             }
             postBanner(result.message)
             _isSyncingRadar.value = false
@@ -855,8 +898,32 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
                 )
             )
             postBanner("AirLabs connected & encrypted")
+            resyncFlightsOnKeyConnect()
         }
         return result
+    }
+
+    /** Quietly resyncs stale keyless flights or flights departing within 48h after connecting an AirLabs key. */
+    private fun resyncFlightsOnKeyConnect() {
+        viewModelScope.launch {
+            val nowMs = System.currentTimeMillis()
+            val targets = repository.flights.value.filter { f ->
+                f.hasEstimatedTimes ||
+                    f.dataSource == com.skypulse.flighttracker.core.telemetry.FlightTelemetryMerger.SOURCE_KEYLESS_ROUTE ||
+                    (!f.cancelled && f.departureEpochMs in nowMs..(nowMs + 48L * 3_600_000L))
+            }
+            var updatedAny = false
+            for (flight in targets) {
+                val res = telemetryService.syncFlight(flight, settings.value)
+                if (res.liveMatchFound) {
+                    repository.updateFlight(res.updatedFlight)
+                    updatedAny = true
+                }
+            }
+            if (updatedAny) {
+                runCatching { SkyPulseFlightWidget.updateAllWidgets(app) }
+            }
+        }
     }
 
     /** Dismisses first-launch AirLabs onboarding while keeping existing flights untouched. */
@@ -1105,7 +1172,48 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
             LiveFlightService.stopLiveNowBar(getApplication())
             repository.resetToDemoFlights()
             _selectedFlightId.value = null
-            postBanner("Sample flights restored (your own flights were kept)")
+            postBanner("Sample flights loaded (your own flights were kept)")
         }
+    }
+
+    /** Deletes ONLY sample/demo flights (`isDemo == true`) without touching real user flights. */
+    fun deleteDemoFlights() {
+        viewModelScope.launch {
+            val removed = repository.deleteDemoFlights()
+            if (removed > 0) {
+                LiveFlightService.stopLiveNowBar(getApplication())
+                _selectedFlightId.value = null
+                postBanner("Removed $removed sample flight${if (removed == 1) "" else "s"}")
+            } else {
+                postBanner("No sample flights to remove")
+            }
+        }
+    }
+
+    /** Saves the encrypted secondary AirLabs backup key for automatic quota/429 failover. */
+    fun saveSecondaryAirLabsKey(rawKey: String) {
+        val trimmed = rawKey.trim()
+        if (trimmed.isBlank()) return
+        viewModelScope.launch {
+            val current = settings.value
+            repository.updateSettings(current.copy(secondaryAirLabsApiKey = trimmed))
+            postBanner("Backup AirLabs key saved (auto-failover active)")
+        }
+    }
+
+    /** Clears the secondary AirLabs backup key from Android Keystore. */
+    fun clearSecondaryAirLabsKey() {
+        viewModelScope.launch {
+            val current = settings.value
+            repository.updateSettings(current.copy(secondaryAirLabsApiKey = ""))
+            postBanner("Backup AirLabs key removed")
+        }
+    }
+
+    /** Clears cached route/schedule metadata and in-memory METAR weather without touching flights or keys. */
+    fun clearTelemetryCaches() {
+        telemetryService.clearTelemetryCaches()
+        _airportWeather.value = emptyMap()
+        postBanner("Route & weather cache cleared")
     }
 }

@@ -28,6 +28,10 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import com.skypulse.flighttracker.feature.importexport.ticket.parser.OcrLineBox
 import com.skypulse.flighttracker.feature.importexport.ticket.parser.TicketTextExtractor
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.text.PDFTextStripper
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * On-device ticket uploader & scanner.
@@ -109,6 +113,19 @@ class TicketScanner(private val context: Context) {
                 val isPdf = mime.contains("pdf") || uri.toString().lowercase().endsWith(".pdf")
 
                 if (isPdf) {
+                    // 1. Try instant, exact digital PDF text extraction via pdfbox-android (lazy IO init)
+                    val digitalText = extractDigitalPdfText(uri)
+                    if (shouldPreferDigitalPdfText(digitalText)) {
+                        val digitalResult = MultiFlightTicketParser.parseMultiPageTicket(
+                            barcodePayloads = emptyList(),
+                            ocrPages = listOf(digitalText.orEmpty())
+                        )
+                        if (digitalResult.legs.any { it.canImport }) {
+                            return@runCatching digitalResult
+                        }
+                    }
+
+                    // 2. Fallback to existing PdfRenderer + ML Kit OCR + Barcode pipeline
                     val pfd = context.contentResolver.openFileDescriptor(uri, "r")
                         ?: error("Could not read selected file. Please pick a PDF e-ticket or image.")
                     var renderedAny = false
@@ -204,8 +221,38 @@ class TicketScanner(private val context: Context) {
         }
     }
 
-    private companion object {
+    private fun extractDigitalPdfText(uri: Uri): String? {
+        return runCatching {
+            if (pdfBoxInitialized.compareAndSet(false, true)) {
+                PDFBoxResourceLoader.init(context.applicationContext)
+            }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                PDDocument.load(stream).use { doc ->
+                    val maxPages = minOf(doc.numberOfPages, MAX_DIGITAL_PDF_PAGES)
+                    if (maxPages <= 0) return@use null
+                    val stripper = PDFTextStripper().apply {
+                        sortByPosition = true
+                        startPage = 1
+                        endPage = maxPages
+                    }
+                    stripper.getText(doc)
+                }
+            }
+        }.getOrNull()
+    }
+
+    companion object {
+        private val pdfBoxInitialized = AtomicBoolean(false)
+        private const val MAX_DIGITAL_PDF_PAGES = 6
+        const val MIN_DIGITAL_PDF_CHARS = 60
         const val MAX_IMAGE_DIM = 2200
         const val TARGET_PDF_LONGEST = 2000
+
+        /** Pure helper deciding whether extracted digital PDF text is rich enough to parse directly. */
+        fun shouldPreferDigitalPdfText(text: String?): Boolean {
+            if (text.isNullOrBlank()) return false
+            val nonWs = text.count { !it.isWhitespace() }
+            return nonWs >= MIN_DIGITAL_PDF_CHARS
+        }
     }
 }

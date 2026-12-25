@@ -211,10 +211,12 @@ fun <T> SegmentedPillSelector(
             ) {
                 Text(
                     text = labelFor(item),
-                    fontSize = 12.sp,
+                    fontSize = if (items.size >= 4) 11.sp else 12.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                     color = fg,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

@@ -177,6 +177,7 @@ fun SettingsScreen(
     onRequestNotificationPermission: () -> Unit,
     onOpenAirLabsAuth: () -> Unit = {},
     onOpenAttributions: () -> Unit = {},
+    onOpenFaq: () -> Unit = {},
     isRefreshingQuota: Boolean = false,
     onRefreshQuota: () -> Unit = {},
     onClose: (() -> Unit)? = null
@@ -660,7 +661,7 @@ fun SettingsScreen(
                                         enabled = apiKeyDraft.trim() != settings.apiKey,
                                         shape = RoundedCornerShape(10.dp),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = colors.emerald, contentColor = Color.White),
+                                        colors = ButtonDefaults.buttonColors(containerColor = colors.emerald, contentColor = colors.inverseOnSurface),
                                         modifier = Modifier.height(34.dp)
                                     ) {
                                         Text(stringResource(R.string.airlabs_save_key), fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
@@ -1573,6 +1574,17 @@ fun SettingsScreen(
                                 onClick = { openExternalUrl(AppConfig.APP_GITHUB_PROFILE_URL) }
                             )
                         }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    // Help & FAQ
+                    SettingsCard {
+                        SettingsDisclosureRow(
+                            title = stringResource(R.string.settings_faq_title),
+                            subtitle = stringResource(R.string.settings_faq_sub),
+                            onClick = onOpenFaq
+                        )
                     }
                 }
             }

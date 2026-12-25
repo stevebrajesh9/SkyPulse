@@ -5,7 +5,13 @@ import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.model.format.FlightFormatters
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
+import android.widget.Toast
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.ContentCopy
+import com.skypulse.flighttracker.feature.importexport.calendar.FlightCalendarExporter
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.net.Uri
@@ -343,6 +349,47 @@ internal fun PassportTripActionsSheet(
                                     modifier = Modifier.padding(start = 52.dp),
                                     color = colors.cardBorder.copy(alpha = 0.65f)
                                 )
+                                val actionContext = LocalContext.current
+                                val actionHaptic = LocalHapticFeedback.current
+                                val copiedToast = stringResource(R.string.passport_action_copy_summary_done)
+                                TripActionRow(
+                                    icon = Icons.Rounded.ContentCopy,
+                                    title = stringResource(R.string.passport_action_copy_summary),
+                                    subtitle = stringResource(R.string.passport_action_copy_summary_sub),
+                                    tint = colors.textPrimary,
+                                    onClick = {
+                                        val summary = FlightShareCodec.buildPlainTextSummary(target, use24HourClock)
+                                        runCatching {
+                                            val cm = actionContext.getSystemService(ClipboardManager::class.java)
+                                            cm?.setPrimaryClip(ClipData.newPlainText(target.flightNumber, summary))
+                                        }
+                                        actionHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        Toast.makeText(actionContext, copiedToast, Toast.LENGTH_SHORT).show()
+                                        requestClose()
+                                    }
+                                )
+                                androidx.compose.material3.HorizontalDivider(
+                                    modifier = Modifier.padding(start = 52.dp),
+                                    color = colors.cardBorder.copy(alpha = 0.65f)
+                                )
+                                TripActionRow(
+                                    icon = Icons.Rounded.CalendarMonth,
+                                    title = stringResource(R.string.passport_action_add_calendar),
+                                    subtitle = stringResource(R.string.passport_action_add_calendar_sub),
+                                    tint = colors.textPrimary,
+                                    onClick = {
+                                        runCatching {
+                                            actionContext.startActivity(
+                                                FlightCalendarExporter.buildInsertIntent(target, use24HourClock)
+                                            )
+                                        }
+                                        requestClose()
+                                    }
+                                )
+                                androidx.compose.material3.HorizontalDivider(
+                                    modifier = Modifier.padding(start = 52.dp),
+                                    color = colors.cardBorder.copy(alpha = 0.65f)
+                                )
                                 TripActionRow(
                                     icon = Icons.Rounded.DeleteOutline,
                                     title = stringResource(R.string.passport_action_delete),
@@ -559,7 +606,13 @@ internal fun PassportTripActionsSheet(
                             Switch(
                                 checked = includePrivate,
                                 onCheckedChange = { includePrivate = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = colors.emerald)
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = colors.inverseOnSurface,
+                                    checkedTrackColor = colors.emerald,
+                                    uncheckedThumbColor = colors.textSecondary,
+                                    uncheckedTrackColor = colors.cardElevated,
+                                    uncheckedBorderColor = colors.cardBorder
+                                )
                             )
                         }
 

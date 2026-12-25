@@ -353,7 +353,13 @@ internal fun ManualFlightFormView(
             Switch(
                 checked = pinNowBar,
                 onCheckedChange = onPinNowBar,
-                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = colors.emerald)
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = colors.inverseOnSurface,
+                    checkedTrackColor = colors.emerald,
+                    uncheckedThumbColor = colors.textSecondary,
+                    uncheckedTrackColor = colors.cardElevated,
+                    uncheckedBorderColor = colors.cardBorder
+                )
             )
         }
 

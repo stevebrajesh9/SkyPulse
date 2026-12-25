@@ -100,6 +100,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -219,6 +221,13 @@ class MainActivity : ComponentActivity() {
                 SideEffect {
                     applySkyPulseSystemBarAppearance(this@MainActivity, isDark)
                 }
+                val systemHaptic = LocalHapticFeedback.current
+                val effectiveHaptic = remember(settings.hapticFeedback, systemHaptic) {
+                    if (settings.hapticFeedback) systemHaptic else object : HapticFeedback {
+                        override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
+                    }
+                }
+                CompositionLocalProvider(LocalHapticFeedback provides effectiveHaptic) {
                 ProvideDisplayCornerRadii {
                     ProvideReducedMotion(simplerAnimations = settings.simplerAnimations) {
                         ProvideBatterySaver(batterySaver = settings.batterySaver) {
@@ -236,6 +245,7 @@ class MainActivity : ComponentActivity() {
                         }
                         }
                     }
+                }
                 }
             }
         }

@@ -106,6 +106,7 @@ fun SkyPulseMapView(
     isMapTabActive: Boolean = true,
     pullToMapOffsetDp: Float = 0f,
     isDarkTheme: Boolean = SkyPulseTheme.colors.isDark,
+    isRedDot: Boolean = SkyPulseTheme.colors.isRedDot,
     topPadding: Dp = 96.dp,
     bottomPadding: Dp = 360.dp,
     endPadding: Dp = 52.dp,
@@ -202,19 +203,19 @@ fun SkyPulseMapView(
         }
     }
 
-    // Load & reload CARTO/OpenFreeMap style cleanly whenever theme switches (Dark <-> Light)
-    LaunchedEffect(mapRef, isDarkTheme) {
+    // Load & reload CARTO/OpenFreeMap style cleanly whenever theme switches (Dark <-> Light <-> REDdOt)
+    LaunchedEffect(mapRef, isDarkTheme, isRedDot) {
         val map = mapRef ?: return@LaunchedEffect
         styleReady = false
         val primaryStyle = if (isDarkTheme) STYLE_CARTO_DARK else STYLE_CARTO_LIGHT
         val fallbackStyle = if (isDarkTheme) STYLE_OPENFREEMAP_DARK else STYLE_OPENFREEMAP_LIGHT
-        loadThemedStyle(map, context, primaryStyle, isDarkTheme) { loaded ->
+        loadThemedStyle(map, context, primaryStyle, isDarkTheme, isRedDot) { loaded ->
             if (loaded) {
                 styleReady = true
                 styleVersion++
                 latestOnTileSourceChanged(MapTileSource.CARTO)
             } else {
-                loadThemedStyle(map, context, fallbackStyle, isDarkTheme) { fallbackLoaded ->
+                loadThemedStyle(map, context, fallbackStyle, isDarkTheme, isRedDot) { fallbackLoaded ->
                     styleReady = fallbackLoaded
                     if (fallbackLoaded) {
                         styleVersion++
@@ -240,18 +241,18 @@ fun SkyPulseMapView(
     // Push GeoJSON flight arcs, airport pills & aircraft positions to GPU layers.
     // Map live (Map tab or Pull-to-Map drag): smooth A -> B glide. Otherwise: zero glide and zero position
     // redraws; only structural changes (routes, selection, theme) are pushed. Identical frames are skipped.
-    LaunchedEffect(mapRef, styleReady, styleVersion, isDarkTheme, visibleFlights, focusedFlight, showAllRoutes, reducedBlur, reducedMotion, mapLive, batterySaver) {
+    LaunchedEffect(mapRef, styleReady, styleVersion, isDarkTheme, isRedDot, visibleFlights, focusedFlight, showAllRoutes, reducedBlur, reducedMotion, mapLive, batterySaver) {
         val map = mapRef ?: return@LaunchedEffect
         if (!styleReady) return@LaunchedEffect
         val style = map.style ?: return@LaunchedEffect
         val focusedArg = if (showAllRoutes) null else focusedFlight
         val targetArcs = visibleFlights.associate { it.id to FlightArcGeometry.buildRouteArc(it) }
-        val structure = mapStructureSignature(visibleFlights, focusedArg?.id, showAllRoutes, isDarkTheme, styleVersion)
+        val structure = mapStructureSignature(visibleFlights, focusedArg?.id, showAllRoutes, isDarkTheme, styleVersion, isRedDot)
         val position = mapPositionSignature(visibleFlights, targetArcs)
 
         if (!mapLive) {
             if (updateGate.structure != structure) {
-                updateFlightLayers(style, context, visibleFlights, focusedArg, targetArcs, isDarkTheme)
+                updateFlightLayers(style, context, visibleFlights, focusedArg, targetArcs, isDarkTheme, isRedDot)
                 syncRenderedAircraft(renderedAircraft, visibleFlights, targetArcs)
                 updateGate.record(structure, position)
             } else if (updateGate.position != position) {
@@ -291,7 +292,7 @@ fun SkyPulseMapView(
         )
         if (!shouldGlide) {
             if (!updateGate.isUnchanged(structure, position)) {
-                updateFlightLayers(style, context, visibleFlights, focusedArg, targetArcs, isDarkTheme)
+                updateFlightLayers(style, context, visibleFlights, focusedArg, targetArcs, isDarkTheme, isRedDot)
                 syncRenderedAircraft(renderedAircraft, visibleFlights, targetArcs)
                 updateGate.record(structure, position)
             }
@@ -334,10 +335,10 @@ fun SkyPulseMapView(
                     flight.id to frameArc
                 }
             }
-            updateFlightLayers(style, context, visibleFlights, focusedArg, frameArcs, isDarkTheme)
+            updateFlightLayers(style, context, visibleFlights, focusedArg, frameArcs, isDarkTheme, isRedDot)
         }
 
-        updateFlightLayers(style, context, visibleFlights, focusedArg, targetArcs, isDarkTheme)
+        updateFlightLayers(style, context, visibleFlights, focusedArg, targetArcs, isDarkTheme, isRedDot)
         syncRenderedAircraft(renderedAircraft, visibleFlights, targetArcs)
         updateGate.record(structure, position)
     }

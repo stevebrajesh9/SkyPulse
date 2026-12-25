@@ -469,7 +469,11 @@ internal fun ActiveFlightBoardingCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = flight.formattedTimeRemaining,
+                        text = if (flight.isCheckInOpen) {
+                            "${stringResource(R.string.status_checkin_open)} · ${flight.formattedTimeRemaining}"
+                        } else {
+                            flight.formattedTimeRemaining
+                        },
                         style = tnum,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,

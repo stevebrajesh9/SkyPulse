@@ -73,6 +73,7 @@ enum class WidgetTheme(val storageKey: String, val label: String) {
     TRANSPARENT("transparent", "Transparent"),
     BLACK("black", "Black"),
     WHITE("white", "White"),
+    RED_DOT("red_dot", "REDdOt"),
     SYSTEM("system", "System")
 }
 
@@ -182,12 +183,30 @@ object WidgetThemeResolver {
         pillTextArgb = 0xFF0A0A0CL
     )
 
+    val RED_DOT_PALETTE = WidgetPalette(
+        isDark = true,
+        backgroundArgb = 0xFF000000L,
+        surfaceElevatedArgb = 0xFF141414L,
+        borderArgb = 0x66D71921L,
+        trackRemainingArgb = 0xFF282828L,
+        primaryTextArgb = 0xFFFFFFFFL,
+        secondaryTextArgb = 0xFFA8A8A8L,
+        mutedTextArgb = 0xFF6E6E6EL,
+        accentEmeraldArgb = 0xFFFFFFFFL,
+        accentCyanArgb = 0xFFD71921L,
+        accentAmberArgb = 0xFFD4D4D4L,
+        accentRoseArgb = 0xFFD71921L,
+        onAmberArgb = 0xFF000000L,
+        pillBgArgb = 0x29D71921L,
+        pillTextArgb = 0xFFFFFFFFL
+    )
+
     fun fromStorageKey(raw: String?): WidgetTheme =
         WidgetTheme.entries.firstOrNull { it.storageKey.equals(raw?.trim(), ignoreCase = true) }
             ?: WidgetTheme.TRANSPARENT
 
     fun resolveIsDark(theme: WidgetTheme, systemIsDark: Boolean): Boolean = when (theme) {
-        WidgetTheme.BLACK -> true
+        WidgetTheme.BLACK, WidgetTheme.RED_DOT -> true
         WidgetTheme.WHITE -> false
         WidgetTheme.SYSTEM, WidgetTheme.TRANSPARENT -> systemIsDark
     }
@@ -196,6 +215,7 @@ object WidgetThemeResolver {
         WidgetTheme.TRANSPARENT -> if (systemIsDark) TRANSPARENT_DARK_PALETTE else TRANSPARENT_LIGHT_PALETTE
         WidgetTheme.BLACK -> BLACK_PALETTE
         WidgetTheme.WHITE -> WHITE_PALETTE
+        WidgetTheme.RED_DOT -> RED_DOT_PALETTE
         WidgetTheme.SYSTEM -> if (systemIsDark) BLACK_PALETTE else WHITE_PALETTE
     }
 
@@ -390,7 +410,7 @@ internal data class GlanceWidgetColors(
             val dark = WidgetThemeResolver.resolvePalette(theme, systemIsDark = true)
             val light = WidgetThemeResolver.resolvePalette(theme, systemIsDark = false)
             fun pick(darkArgb: Long, lightArgb: Long): ColorProvider = when (theme) {
-                WidgetTheme.BLACK -> FixedColorProvider(Color(darkArgb))
+                WidgetTheme.BLACK, WidgetTheme.RED_DOT -> FixedColorProvider(Color(darkArgb))
                 WidgetTheme.WHITE -> FixedColorProvider(Color(lightArgb))
                 WidgetTheme.SYSTEM, WidgetTheme.TRANSPARENT ->
                     DayNightColorProvider(day = Color(lightArgb), night = Color(darkArgb))
@@ -421,6 +441,7 @@ internal fun widgetBackgroundRes(theme: WidgetTheme, formFactor: WidgetFormFacto
             WidgetTheme.TRANSPARENT -> R.drawable.widget_bg_pill_transparent
             WidgetTheme.BLACK -> R.drawable.widget_bg_pill_black
             WidgetTheme.WHITE -> R.drawable.widget_bg_pill_white
+            WidgetTheme.RED_DOT -> R.drawable.widget_bg_pill_reddot
             WidgetTheme.SYSTEM -> R.drawable.widget_bg_pill_system
         }
     } else {
@@ -428,6 +449,7 @@ internal fun widgetBackgroundRes(theme: WidgetTheme, formFactor: WidgetFormFacto
             WidgetTheme.TRANSPARENT -> R.drawable.widget_bg_squircle_transparent
             WidgetTheme.BLACK -> R.drawable.widget_bg_squircle_black
             WidgetTheme.WHITE -> R.drawable.widget_bg_squircle_white
+            WidgetTheme.RED_DOT -> R.drawable.widget_bg_squircle_reddot
             WidgetTheme.SYSTEM -> R.drawable.widget_bg_squircle_system
         }
     }

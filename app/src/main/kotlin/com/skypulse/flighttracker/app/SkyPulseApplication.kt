@@ -100,6 +100,7 @@ class SkyPulseApplication : Application() {
                 WorldLandDirectory.loadFromAssets(this@SkyPulseApplication)
                 AircraftSpecsDirectory.loadFromAssets(this@SkyPulseApplication)
                 repository.initialize()
+                LauncherIconSwitcher.apply(this@SkyPulseApplication, repository.settings.value.appIconStyle)
             } finally {
                 _ready.value = true
             }

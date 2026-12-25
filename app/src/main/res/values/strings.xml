@@ -278,4 +278,31 @@
     <string name="search_by_number_sub">Type e.g. SQ 509, 6E 1457, BA 117 above</string>
     <string name="search_manual_title">Manual Entry</string>
     <string name="search_manual_sub">Type custom flight details offline</string>
+    <string name="settings_faq_title">Help &amp; FAQ</string>
+    <string name="settings_faq_sub">How SkyPulse works, $0 accounts, OAG, Power-User &amp; UI guide</string>
+    <string name="faq_title">Help &amp; FAQ</string>
+    <string name="faq_subtitle">How SkyPulse works &amp; why key choices were made</string>
+    <string name="theme_red_dot" translatable="false">REDdOt</string>
+    <string name="icon_red_dot" translatable="false">REDdOt</string>
+    <string name="settings_app_icon_title">App Icon</string>
+    <string name="settings_app_icon_subtitle">Choose your home screen icon</string>
+    <string name="settings_app_icon_subtitle_open">Tap an icon to apply immediately</string>
+    <string name="settings_app_icon_hint">Some launchers take a moment to redraw or may move pinned shortcuts to the app drawer. Your flights and widgets stay safe.</string>
+    <string name="icon_white">White</string>
+    <string name="icon_white_sub">Classic black plane on white</string>
+    <string name="icon_black">Black</string>
+    <string name="icon_black_sub">Pure black with white plane</string>
+    <string name="icon_red_dot_sub">Pure black with crimson plane</string>
+    <string name="status_checkin_open">Check-in open</string>
+    <string name="settings_haptics_title">Haptic Feedback</string>
+    <string name="settings_haptics_subtitle">Subtle vibration ticks on pill gestures and copy actions.</string>
+    <string name="passport_action_copy_summary">Copy Flight Summary</string>
+    <string name="passport_action_copy_summary_sub">Clean plain-text itinerary for WhatsApp or SMS (hides seat &amp; PNR)</string>
+    <string name="passport_action_copy_summary_done">Flight summary copied</string>
+    <string name="passport_action_add_calendar">Add to Calendar</string>
+    <string name="passport_action_add_calendar_sub">Open in your Calendar app with exact times, terminal &amp; gate</string>
+    <string name="faq_search_placeholder">Search FAQ (OAG, Now Bar, icon, $0…)</string>
+    <string name="faq_results_one">1 matching answer</string>
+    <string name="faq_results_many">%1$d matching answers</string>
+    <string name="faq_no_results">No FAQ matches for “%1$s”.</string>
 </resources>

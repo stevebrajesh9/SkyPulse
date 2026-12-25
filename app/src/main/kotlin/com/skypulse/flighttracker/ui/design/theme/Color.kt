@@ -41,6 +41,7 @@ val GlassPillLensBorder = Color(0x3CFFFFFF)
 @Immutable
 data class SkyPulseColors(
     val isDark: Boolean,
+    val isRedDot: Boolean = false,
     val canvas: Color,
     val sheetBackground: Color,
     val cardSurface: Color,
@@ -155,4 +156,51 @@ val LightExtraContrastSkyPulseColors = LightSkyPulseColors.copy(
     cardBorder = Color(0x24000000), // #000000 @ 14%
     textSecondary = Color(0xFF424854),
     textMuted = Color(0xFF5B6270)
+)
+
+/**
+ * REDdOt theme — pure OLED black, crisp monochrome hairlines, and signature crimson (#D71921).
+ */
+val RedDotSkyPulseColors = SkyPulseColors(
+    isDark = true,
+    isRedDot = true,
+    canvas = Color(0xFF000000),
+    sheetBackground = Color(0xFF080808),
+    cardSurface = Color(0xFF0E0E0E),
+    cardElevated = Color(0xFF171717),
+    cardBorder = Color(0xFF2B2B2B),
+    progressTrack = Color(0xFF222222),
+    sheetHandle = Color(0xFF444444),
+    textPrimary = Color(0xFFFFFFFF),
+    textSecondary = Color(0xFFA8A8A8),
+    textMuted = Color(0xFF6E6E6E),
+    inverseSurface = Color(0xFFFFFFFF),
+    inverseOnSurface = Color(0xFF000000),
+    emerald = Color(0xFFFFFFFF),
+    emeraldDim = Color(0xFF1E1E1E),
+    cyan = Color(0xFFD71921),
+    cyanDim = Color(0x29D71921),
+    amber = Color(0xFFD4D4D4),
+    amberDim = Color(0xFF1F1F1F),
+    onAmber = Color(0xFF000000),
+    violet = Color(0xFFE0E0E0),
+    rose = Color(0xFFD71921),
+    glassPillFillTop = Color(0xD9101010),
+    glassPillFillBottom = Color(0xE6050505),
+    glassPillSpecularTop = Color(0x22FFFFFF),
+    glassPillBorderTop = Color(0x38FFFFFF),
+    glassPillBorderBottom = Color(0x18FFFFFF),
+    glassPillActiveLens = Color(0x2AD71921),
+    glassPillLensBorder = Color(0x66D71921),
+    passportGradient = listOf(Color(0xFF121212), Color(0xFF0B0B0B), Color(0xFF160809)),
+    scrim = Color(0xA8000000)
+)
+
+/** Opt-in extra-contrast REDdOt palette (used when ThemeMode.RED_DOT && extraContrast == true). */
+val RedDotExtraContrastSkyPulseColors = RedDotSkyPulseColors.copy(
+    cardSurface = Color(0xFF121212),
+    cardElevated = Color(0xFF1E1E1E),
+    cardBorder = Color(0xFF3A3A3A),
+    textSecondary = Color(0xFFCCCCCC),
+    textMuted = Color(0xFF949494)
 )

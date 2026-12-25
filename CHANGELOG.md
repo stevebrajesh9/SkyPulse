@@ -12,6 +12,34 @@ Newest entries are at the top. Format: **what changed** — *why*.
 
 ---
 
+## [4.4.1] – 2026-12-25
+
+> **Google Play Closed Testing (Join First for Play Store Updates)**
+> - **Google Group (Join Tester Group):** https://groups.google.com/g/skypulse-closed-test
+> - **Opt In (Web):** https://play.google.com/apps/testing/com.skypulse.flighttracker
+> - **Google Play Store Listing:** https://play.google.com/store/apps/details?id=com.skypulse.flighttracker
+
+### In-App Help & FAQ Guide, REDdOt Theme, App Icon Chooser & Traveler QoL
+- **REDdOt theme & Home Screen widgets** (`ui/design/theme/Color.kt`, `Theme.kt`, `core/model/flight/FlightModels.kt`, `ui/design/controls/SkyPulseControls.kt`, `feature/widget/theme/WidgetThemeResolver.kt`, `feature/widget/config/WidgetConfigPreview.kt`, `res/drawable/widget_bg_{pill,squircle}_reddot.xml`):
+  - *Pure OLED black + crimson (`#D71921`) palette:* adds `ThemeMode.RED_DOT` (`"REDdOt"`), `RedDotSkyPulseColors` (`isRedDot = true`), `RedDotExtraContrastSkyPulseColors`, and `SkyPulseRedDotColorScheme` matching GalaxyBridge's minimalist OLED monochrome + `#D71921` accent look. `SegmentedPillSelector` adapts cleanly to 4 items (`System | Light | Dark | REDdOt`).
+  - *Switch, button & MapLibre REDdOt parity:* matches GalaxyBridge's `SwitchDefaults.colors` (`checkedThumbColor = inverseOnSurface`, `checkedTrackColor = emerald`, explicit unchecked colors) across Settings, Manual Entry, and Share Sheet, fixes `Save Key` button `contentColor = inverseOnSurface`, and themes MapLibre route arcs (`#D71921` remaining / `#FFFFFF` flown / `#D71921` dot ring & airport pill border) + `MapUpdateGate` signature for `isRedDot`.
+  - *REDdOt Glance widget style:* adds `WidgetTheme.RED_DOT` (`#000000` OLED surface, `#66D71921` rim, `#D71921` crimson accents & white text) across all 4 Home Screen widgets (`2×1`, `2×2`, `4×2`, `4×3`) and the Widget Configuration preview screen.
+- **Collapsible App Icon chooser** (`app/LauncherIconSwitcher.kt`, `AndroidManifest.xml`, `res/mipmap-anydpi-v26/ic_launcher_{black,reddot}*.xml`, `res/drawable/ic_launcher_{bg_black,fg_black,fg_reddot}.xml`, `res/drawable/ic_icon_preview_{white,black,reddot}.xml`, `feature/settings/sections/AppearanceSection.kt`, `app/SkyPulseApplication.kt`):
+  - *Three selectable home-screen icons with visual previews:* **White** (classic black plane on white), **Black** (pure black with white plane), and **REDdOt** (pure black with `#D71921` crimson plane), each paired with a crisp 44 dp rounded-square vector preview thumbnail.
+  - *Stays closed by default:* has its own independent collapse state inside **Settings → Appearance & Performance**, so expanding Appearance keeps the App Icon chooser collapsed until tapped.
+  - *Flavor-safe `<activity-alias>` switching:* switches `.IconWhite`, `.IconBlack`, and `.IconRedDot` using `context.packageName` + manifest namespace (`com.skypulse.flighttracker`) while keeping `MainActivity` always enabled across `github`, `play`, and `beta`.
+- **Zero-clutter Traveler QoL** (`feature/importexport/calendar/FlightCalendarExporter.kt`, `feature/importexport/share/FlightShareCodec.kt`, `feature/passport/actions/PassportTripActionsSheet.kt`, `feature/flights/card/BoardingPassCard.kt`, `app/MainActivity.kt`, `feature/settings/sections/AppearanceSection.kt`):
+  - *1-Tap Add to Calendar (zero permissions):* adds **Add to Calendar** in Passport Trip Actions opening the user's Calendar app via `Intent.ACTION_INSERT` pre-filled with exact UTC times, terminal, gate, seat, and PNR — requires zero `WRITE_CALENDAR` permission.
+  - *1-Tap Copy Flight Summary:* adds **Copy Flight Summary** in Passport Trip Actions copying a clean single-line itinerary for WhatsApp/SMS pickup drivers (never leaks seat or PNR).
+  - *Smart Check-in Open cue (`T−24h..T−3h`):* prefixes the existing departure countdown with `Check-in open ·` during the 24-hour online check-in window with zero extra rows or layout height change.
+  - *Global Haptic Feedback toggle:* adds `AppSettings.hapticFeedback` (default `true`) inside **Settings → Appearance & Performance**, cleanly muting `LocalHapticFeedback` app-wide when switched off.
+- **Searchable Help & FAQ sheet (62 Q&As)** (`feature/settings/faq/FaqContent.kt`, `FaqSheet.kt`, `SettingsScreen.kt`, `SkyPulseAppShell.kt`):
+  - *Standalone card at the bottom of About + instant search bar:* adds a **Help & FAQ** disclosure card below *Future Releases & Projects* opening an `AppleSheetOverlay` with a live multi-keyword search bar and 6 grouped collapsible categories (**62 Q&As**) covering `$0/month` architecture, optional AirLabs sign-in, why no Google Sign-In/cloud backend, OAG, Power-User Mode, REDdOt theme/widgets, App Icon chooser, Calendar/Summary/Check-in/Haptics QoL, offline vs online capabilities, Live Updates/Now Bar, permissions, and build flavors.
+  - *9-language localization parity:* adds all 27 new UI/FAQ/QoL/icon string keys across all 9 supported locales (`en`, `es`, `fr`, `de`, `pt-BR`, `hi`, `ml`, `ja`, `zh-Hans`).
+- **Verification & Release Artifacts (`versionCode = 28`):** expands `V441FaqCatalogTests.kt` (`150` JVM unit tests across `github`, `play`, and `beta`), `0` lint errors, and signed `arm64-v8a` / `.aab` release artifacts.
+
+---
+
 ## [4.3.7] – 2026-12-24
 
 > **Google Play Closed Testing (Join First for Play Store Updates)**

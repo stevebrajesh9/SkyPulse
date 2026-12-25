@@ -34,9 +34,10 @@ internal fun mapStructureSignature(
     focusedFlightId: String?,
     showAllRoutes: Boolean,
     isDarkTheme: Boolean,
-    styleVersion: Int
+    styleVersion: Int,
+    isRedDot: Boolean = false
 ): String = buildString {
-    append(styleVersion).append(':').append(isDarkTheme).append(':').append(showAllRoutes)
+    append(styleVersion).append(':').append(isDarkTheme).append(':').append(isRedDot).append(':').append(showAllRoutes)
     append(':').append(focusedFlightId)
     for (flight in flights) {
         val airborne = !flight.isPast && flight.progressPercent in 1..99

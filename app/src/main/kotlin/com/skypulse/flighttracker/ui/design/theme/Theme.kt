@@ -69,6 +69,26 @@ private val SkyPulseLightColorScheme = lightColorScheme(
     error = LightSkyPulseColors.rose
 )
 
+private val SkyPulseRedDotColorScheme = darkColorScheme(
+    primary = RedDotSkyPulseColors.emerald,
+    onPrimary = RedDotSkyPulseColors.canvas,
+    primaryContainer = RedDotSkyPulseColors.emeraldDim,
+    onPrimaryContainer = RedDotSkyPulseColors.emerald,
+    secondary = RedDotSkyPulseColors.cyan,
+    onSecondary = RedDotSkyPulseColors.textPrimary,
+    secondaryContainer = RedDotSkyPulseColors.cyanDim,
+    onSecondaryContainer = RedDotSkyPulseColors.cyan,
+    tertiary = RedDotSkyPulseColors.violet,
+    background = RedDotSkyPulseColors.canvas,
+    onBackground = RedDotSkyPulseColors.textPrimary,
+    surface = RedDotSkyPulseColors.sheetBackground,
+    onSurface = RedDotSkyPulseColors.textPrimary,
+    surfaceVariant = RedDotSkyPulseColors.cardSurface,
+    onSurfaceVariant = RedDotSkyPulseColors.textSecondary,
+    outline = RedDotSkyPulseColors.cardBorder,
+    error = RedDotSkyPulseColors.rose
+)
+
 private val SkyPulseTypography = Typography(
     displaySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -114,7 +134,7 @@ private val SkyPulseTypography = Typography(
 @Composable
 fun resolveIsDarkTheme(themeMode: ThemeMode): Boolean = when (themeMode) {
     ThemeMode.SYSTEM -> isSystemInDarkTheme()
-    ThemeMode.DARK -> true
+    ThemeMode.DARK, ThemeMode.RED_DOT -> true
     ThemeMode.LIGHT -> false
 }
 
@@ -126,12 +146,18 @@ fun SkyPulseTheme(
 ) {
     val isDark = resolveIsDarkTheme(themeMode)
     val palette = when {
+        themeMode == ThemeMode.RED_DOT && extraContrast -> RedDotExtraContrastSkyPulseColors
+        themeMode == ThemeMode.RED_DOT -> RedDotSkyPulseColors
         isDark && extraContrast -> DarkExtraContrastSkyPulseColors
         isDark -> DarkSkyPulseColors
         extraContrast -> LightExtraContrastSkyPulseColors
         else -> LightSkyPulseColors
     }
-    val colorScheme = if (isDark) SkyPulseDarkColorScheme else SkyPulseLightColorScheme
+    val colorScheme = when {
+        themeMode == ThemeMode.RED_DOT -> SkyPulseRedDotColorScheme
+        isDark -> SkyPulseDarkColorScheme
+        else -> SkyPulseLightColorScheme
+    }
 
     CompositionLocalProvider(LocalSkyPulseColors provides palette) {
         MaterialTheme(

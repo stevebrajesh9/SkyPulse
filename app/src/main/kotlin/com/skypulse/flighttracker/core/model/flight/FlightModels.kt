@@ -64,13 +64,23 @@ enum class DataProviderMode(val displayName: String) {
 enum class ThemeMode(val label: String) {
     SYSTEM("System"),
     LIGHT("Light"),
-    DARK("Dark");
+    DARK("Dark"),
+    RED_DOT("REDdOt");
 
     fun labelRes(): Int = when (this) {
         SYSTEM -> R.string.theme_system
         LIGHT -> R.string.theme_light
         DARK -> R.string.theme_dark
+        RED_DOT -> R.string.theme_red_dot
     }
+}
+
+/** Launcher app icon variants switched via `<activity-alias>` entries. */
+@Serializable
+enum class AppIconStyle(val label: String) {
+    WHITE("White"),
+    BLACK("Black"),
+    RED_DOT("REDdOt")
 }
 
 /** Last known real-world position/telemetry for a flight, from Layer 1 ADS-B or AirLabs. */
@@ -356,6 +366,10 @@ data class Flight(
             else -> "${formatDuration(remainingMinutes.coerceAtLeast(1))} left"
         }
 
+    /** True during the standard online check-in window (T−24h to T−3h) before departure. */
+    val isCheckInOpen: Boolean
+        get() = status == FlightStatus.SCHEDULED && !isPast && minutesToDeparture in 181..1440
+
     /**
      * Very short text for the Now Bar chip. Android/Samsung truncate it to ~7 characters,
      * so keep it compact.
@@ -441,6 +455,8 @@ data class AppSettings(
     val airLabsMonthlyLimit: Int = 1000,
     val airLabsRemainingFromApi: Int? = null,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** Selected home-screen launcher icon variant (White / Black / REDdOt). Defaults to White for old JSON. */
+    val appIconStyle: AppIconStyle = AppIconStyle.WHITE,
     val onboardingDismissed: Boolean = false,
     /** Explicit user opt-in via "Load Sample Flights" so Release never leaks Debug demo flights. */
     val demoFlightsOptIn: Boolean = false,
@@ -454,6 +470,8 @@ data class AppSettings(
     val use24HourClock: Boolean = true,
     /** Opt-in stronger card edges and brighter/deeper secondary labels. Defaults off for old JSON. */
     val extraContrast: Boolean = false,
+    /** Enables subtle haptic ticks on pill scrubbing, PNR copy, and actions. Defaults on for old JSON. */
+    val hapticFeedback: Boolean = true,
     /** Hours before departure when Auto Live Updates & telemetry tracking begin (`3`, `6`, `12`, or `24`). */
     val autoLiveLeadHours: Int = DEFAULT_AUTO_LIVE_LEAD_HOURS,
     /** Currently selected flight id synced from FlightsScreen so home-screen widgets match the user's focus. */

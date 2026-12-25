@@ -211,8 +211,11 @@ internal fun SettingsToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = colors.emerald
+                checkedThumbColor = colors.inverseOnSurface,
+                checkedTrackColor = colors.emerald,
+                uncheckedThumbColor = colors.textSecondary,
+                uncheckedTrackColor = colors.cardElevated,
+                uncheckedBorderColor = colors.cardBorder
             )
         )
     }

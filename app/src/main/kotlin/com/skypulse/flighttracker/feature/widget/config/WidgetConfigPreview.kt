@@ -288,10 +288,10 @@ internal fun WidgetConfigScreen(
         )
         Spacer(Modifier.height(10.dp))
 
-        // 4 theme swatches matching One UI style options: Transparent, Black, White, System
+        // 5 theme swatches: Glass, Black, White, REDdOt, System
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             WidgetTheme.entries.forEach { option ->
                 val selected = option == selectedTheme
@@ -618,6 +618,7 @@ internal fun ThemeOptionCard(
                             WidgetTheme.TRANSPARENT -> Color(0x883A4150)
                             WidgetTheme.BLACK -> Color(0xFF0A0A0C)
                             WidgetTheme.WHITE -> Color(0xFFFFFFFF)
+                            WidgetTheme.RED_DOT -> Color(0xFF000000)
                             WidgetTheme.SYSTEM -> Color(0xFF7B818E)
                         }
                     ),
@@ -628,6 +629,12 @@ internal fun ThemeOptionCard(
                         Row(modifier = Modifier.fillMaxSize()) {
                             Box(modifier = Modifier.weight(1f).fillMaxSize().background(Color(0xFF0A0A0C)))
                             Box(modifier = Modifier.weight(1f).fillMaxSize().background(Color(0xFFFFFFFF)))
+                        }
+                    }
+                    WidgetTheme.RED_DOT -> {
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            Box(modifier = Modifier.weight(1f).fillMaxSize().background(Color(0xFF000000)))
+                            Box(modifier = Modifier.weight(1f).fillMaxSize().background(Color(0xFFD71921)))
                         }
                     }
                     WidgetTheme.TRANSPARENT -> {
@@ -653,10 +660,11 @@ internal fun ThemeOptionCard(
                     WidgetTheme.TRANSPARENT -> "Glass"
                     WidgetTheme.BLACK -> "Black"
                     WidgetTheme.WHITE -> "White"
+                    WidgetTheme.RED_DOT -> "REDdOt"
                     WidgetTheme.SYSTEM -> "System"
                 },
                 color = colors.textPrimary,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1
             )
@@ -665,6 +673,7 @@ internal fun ThemeOptionCard(
                     WidgetTheme.TRANSPARENT -> "Frosted"
                     WidgetTheme.BLACK -> "#0A0A0C"
                     WidgetTheme.WHITE -> "#FFFFFF"
+                    WidgetTheme.RED_DOT -> "#D71921"
                     WidgetTheme.SYSTEM -> "Auto"
                 },
                 color = colors.textMuted,

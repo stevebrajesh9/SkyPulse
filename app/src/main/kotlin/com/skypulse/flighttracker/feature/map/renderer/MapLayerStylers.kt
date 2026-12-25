@@ -69,11 +69,12 @@ internal fun loadThemedStyle(
     context: Context,
     styleUrl: String,
     isDarkTheme: Boolean,
+    isRedDot: Boolean = false,
     onDone: (Boolean) -> Unit
 ) {
     runCatching {
         map.setStyle(Style.Builder().fromUri(styleUrl)) { style ->
-            installSkyPulseLayers(style, context, isDarkTheme)
+            installSkyPulseLayers(style, context, isDarkTheme, isRedDot)
             onDone(true)
         }
     }.onFailure {
@@ -81,12 +82,33 @@ internal fun loadThemedStyle(
     }
 }
 
-internal fun installSkyPulseLayers(style: Style, context: Context, isDarkTheme: Boolean) {
-    val remColor = if (isDarkTheme) "#3898FF" else "#0066D6"
-    val remGlow = if (isDarkTheme) "#0A84FF" else "#0066D6"
-    val flownColor = if (isDarkTheme) "#30D158" else "#15803D"
-    val dotFill = if (isDarkTheme) "#FFFFFF" else "#FFFFFF"
-    val dotStroke = if (isDarkTheme) "#0A84FF" else "#0066D6"
+internal fun installSkyPulseLayers(
+    style: Style,
+    context: Context,
+    isDarkTheme: Boolean,
+    isRedDot: Boolean = false
+) {
+    val remColor = when {
+        isRedDot -> "#D71921"
+        isDarkTheme -> "#3898FF"
+        else -> "#0066D6"
+    }
+    val remGlow = when {
+        isRedDot -> "#D71921"
+        isDarkTheme -> "#0A84FF"
+        else -> "#0066D6"
+    }
+    val flownColor = when {
+        isRedDot -> "#FFFFFF"
+        isDarkTheme -> "#30D158"
+        else -> "#15803D"
+    }
+    val dotFill = "#FFFFFF"
+    val dotStroke = when {
+        isRedDot -> "#D71921"
+        isDarkTheme -> "#0A84FF"
+        else -> "#0066D6"
+    }
 
     if (style.getImage(IMG_PLANE) == null) {
         style.addImage(IMG_PLANE, createAirplaneBitmap(context, isDarkTheme))
@@ -195,14 +217,19 @@ internal fun updateFlightLayers(
     flights: List<Flight>,
     focusedFlight: Flight?,
     arcsByFlightId: Map<String, CurvedRouteArc>,
-    isDarkTheme: Boolean
+    isDarkTheme: Boolean,
+    isRedDot: Boolean = false
 ) {
     val remainingFeatures = mutableListOf<Feature>()
     val flownFeatures = mutableListOf<Feature>()
     val airportFeatures = mutableListOf<Feature>()
     val planeFeatures = mutableListOf<Feature>()
     val seenAirports = HashSet<String>()
-    val themeTag = if (isDarkTheme) "dark" else "light"
+    val themeTag = when {
+        isRedDot -> "reddot"
+        isDarkTheme -> "dark"
+        else -> "light"
+    }
 
     for (flight in flights) {
         val arc = arcsByFlightId[flight.id] ?: FlightArcGeometry.buildRouteArc(flight)
@@ -224,7 +251,7 @@ internal fun updateFlightLayers(
             if (seenAirports.add(ap.iata)) {
                 val pillId = "skypulse-pill-$themeTag-${ap.iata}"
                 if (style.getImage(pillId) == null) {
-                    style.addImage(pillId, createAirportPillBitmap(context, ap.iata, isDarkTheme))
+                    style.addImage(pillId, createAirportPillBitmap(context, ap.iata, isDarkTheme, isRedDot))
                 }
                 val f = Feature.fromGeometry(Point.fromLngLat(ap.lon, ap.lat))
                 f.addStringProperty("pill_id", pillId)
@@ -307,7 +334,12 @@ internal fun createAirplaneBitmap(context: Context, isDarkTheme: Boolean): Bitma
 }
 
 /** Flighty-style themed IATA badge rendered as a crisp bitmap for MapLibre. */
-internal fun createAirportPillBitmap(context: Context, iata: String, isDarkTheme: Boolean): Bitmap {
+internal fun createAirportPillBitmap(
+    context: Context,
+    iata: String,
+    isDarkTheme: Boolean,
+    isRedDot: Boolean = false
+): Bitmap {
     val d = context.resources.displayMetrics.density
     val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = if (isDarkTheme) AndroidColor.WHITE else AndroidColor.rgb(10, 10, 12)
@@ -337,7 +369,11 @@ internal fun createAirportPillBitmap(context: Context, iata: String, isDarkTheme
     c.drawRoundRect(
         rect, r, r,
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (isDarkTheme) AndroidColor.argb(110, 255, 255, 255) else AndroidColor.argb(42, 0, 0, 0)
+            color = when {
+                isRedDot -> AndroidColor.argb(150, 215, 25, 33)
+                isDarkTheme -> AndroidColor.argb(110, 255, 255, 255)
+                else -> AndroidColor.argb(42, 0, 0, 0)
+            }
             style = Paint.Style.STROKE
             strokeWidth = 1f * d
         }

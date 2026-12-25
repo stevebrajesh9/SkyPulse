@@ -143,6 +143,7 @@ import com.skypulse.flighttracker.feature.addflight.sheet.AddFlightInitialMode
 import com.skypulse.flighttracker.feature.settings.airlabs.ui.AirLabsOnboardingSheet
 import com.skypulse.flighttracker.ui.design.sheets.AppleSheetOverlay
 import com.skypulse.flighttracker.feature.settings.attributions.AttributionsSheet
+import com.skypulse.flighttracker.feature.settings.faq.FaqSheet
 import com.skypulse.flighttracker.ui.design.controls.FlightDateSelector
 import com.skypulse.flighttracker.ui.design.surface.LiquidGlassCircleButton
 import com.skypulse.flighttracker.ui.design.surface.LiquidGlassSurface
@@ -245,6 +246,7 @@ fun SkyPulseApp(
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var showOnboardingSheet by rememberSaveable { mutableStateOf(false) }
     var showAttributionsSheet by rememberSaveable { mutableStateOf(false) }
+    var showFaqSheet by rememberSaveable { mutableStateOf(false) }
     var reopenSettingsAfterAuth by rememberSaveable { mutableStateOf(false) }
     var onboardingAutoChecked by rememberSaveable { mutableStateOf(false) }
     var mapShowAllRoutes by rememberSaveable { mutableStateOf(true) }
@@ -332,6 +334,7 @@ fun SkyPulseApp(
     var settingsSheetFraction by remember { mutableFloatStateOf(0f) }
     var onboardingSheetFraction by remember { mutableFloatStateOf(0f) }
     var attributionsSheetFraction by remember { mutableFloatStateOf(0f) }
+    var faqSheetFraction by remember { mutableFloatStateOf(0f) }
     var shareSheetFraction by remember { mutableFloatStateOf(0f) }
     var importSheetFraction by remember { mutableFloatStateOf(0f) }
     var yourPlaneSheetFraction by remember { mutableFloatStateOf(0f) }
@@ -342,6 +345,7 @@ fun SkyPulseApp(
         settingsSheetFraction,
         onboardingSheetFraction,
         attributionsSheetFraction,
+        faqSheetFraction,
         shareSheetFraction,
         importSheetFraction,
         yourPlaneSheetFraction,
@@ -355,6 +359,7 @@ fun SkyPulseApp(
             !showSettingsSheet &&
             !showOnboardingSheet &&
             !showAttributionsSheet &&
+            !showFaqSheet &&
             shareTargetFlight == null &&
             pendingSharedFlight == null &&
             yourPlaneTargetFlight == null &&
@@ -449,6 +454,7 @@ fun SkyPulseApp(
                 isMapTabActive = currentTab == SkyPulseTab.MAP || isTabLandFlights,
                 pullToMapOffsetDp = pullToMapOffsetDp,
                 isDarkTheme = colors.isDark,
+                isRedDot = colors.isRedDot,
                 topPadding = when {
                     isTabLandFlights -> 96.dp
                     isTabLandMap -> 108.dp
@@ -764,6 +770,7 @@ fun SkyPulseApp(
                     showOnboardingSheet = true
                 },
                 onOpenAttributions = { showAttributionsSheet = true },
+                onOpenFaq = { showFaqSheet = true },
                 isRefreshingQuota = isRefreshingQuota,
                 onRefreshQuota = vm::refreshAirLabsQuota,
                 onClose = requestClose
@@ -775,6 +782,13 @@ fun SkyPulseApp(
             visible = showAttributionsSheet,
             onDismiss = { showAttributionsSheet = false },
             onOpenFractionChanged = { attributionsSheetFraction = it }
+        )
+
+        // Help & FAQ Sheet (opened from the bottom of Settings -> About)
+        FaqSheet(
+            visible = showFaqSheet,
+            onDismiss = { showFaqSheet = false },
+            onOpenFractionChanged = { faqSheetFraction = it }
         )
 
         // Custom In-App AirLabs Onboarding / Registration & Login Sheet

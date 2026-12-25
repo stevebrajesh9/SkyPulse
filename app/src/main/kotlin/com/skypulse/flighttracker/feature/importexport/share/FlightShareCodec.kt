@@ -216,6 +216,31 @@ object FlightShareCodec {
         }
     }
 
+    /**
+     * Builds a concise, single-line plain-text summary suitable for WhatsApp/SMS/pickup drivers.
+     * Always excludes private seat and booking reference (PNR) fields.
+     */
+    fun buildPlainTextSummary(flight: Flight, use24HourClock: Boolean = true): String {
+        val depTermGate = listOfNotNull(
+            flight.shortTerminal.takeIf { it != "—" && it.isNotBlank() },
+            flight.gate.trim().takeIf { it.isNotBlank() }?.let { "Gate $it" }
+        ).joinToString(", ")
+        val arrTermGate = listOfNotNull(
+            flight.shortArrivalTerminal.takeIf { it != "—" && it.isNotBlank() },
+            flight.arrivalGate.trim().takeIf { it.isNotBlank() }?.let { "Gate $it" }
+        ).joinToString(", ")
+        val depSuffix = if (depTermGate.isNotBlank()) " ($depTermGate)" else ""
+        val arrSuffix = if (arrTermGate.isNotBlank()) " ($arrTermGate)" else ""
+        val airline = flight.airlineName.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+        return buildString {
+            append(flight.flightNumber).append(airline)
+            append(" · ").append(flight.origin.iata).append(" → ").append(flight.destination.iata)
+            append(" · ").append(flight.flightDate)
+            append(" · Dep ").append(flight.formatDepartureTime(use24HourClock)).append(depSuffix)
+            append(" · Arr ").append(com.skypulse.flighttracker.core.model.clock.FlightClock.formatArrivalTimeWithDayOffset(flight, use24HourClock)).append(arrSuffix)
+        }
+    }
+
     /** Decodes a `skypulse://import?v=1&d=...` URI string, returning null on invalid input. */
     fun decodeUri(uriString: String): SharedFlightPayload? {
         val trimmed = uriString.trim().trimEnd('.', ',', ';', '!', '>', ')')

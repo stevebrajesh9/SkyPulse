@@ -1,11 +1,5 @@
 package com.skypulse.flighttracker.feature.widget.config
 
-import android.app.Activity
-import android.appwidget.AppWidgetManager
-import android.content.Intent
-import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,15 +50,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.getAppWidgetState
-import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.state.PreferencesGlanceStateDefinition
-import androidx.lifecycle.lifecycleScope
 import androidx.compose.ui.res.stringResource
 import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.model.flight.Flight
 import com.skypulse.flighttracker.core.model.flight.FlightStatus
 import com.skypulse.flighttracker.ui.design.theme.SkyPulseTheme
-import com.skypulse.flighttracker.ui.design.theme.enableSkyPulseEdgeToEdge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

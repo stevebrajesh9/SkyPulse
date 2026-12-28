@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.skypulse.flighttracker.BuildConfig
@@ -265,8 +266,13 @@ class AppUpdateManager(
     }
 
     private fun readInstalledCertDigests(context: Context): Set<String> = runCatching {
-        val flags = PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
-        val info = context.packageManager.getPackageInfo(context.packageName, flags)
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val flags = PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+            context.packageManager.getPackageInfo(context.packageName, flags)
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        }
         val details = extractSigningCertInfo(info.signingInfo)
         buildSet {
             details.currentDigest?.let { add(it) }
@@ -275,8 +281,13 @@ class AppUpdateManager(
     }.getOrDefault(emptySet())
 
     private fun readArchiveSigningCertInfo(context: Context, apkFile: File): SigningCertInfo = runCatching {
-        val flags = PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
-        val info = context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, flags)
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val flags = PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+            context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, flags)
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+        }
         extractSigningCertInfo(info?.signingInfo)
     }.getOrDefault(SigningCertInfo(currentDigest = null, historyDigests = emptySet()))
 

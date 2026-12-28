@@ -113,17 +113,11 @@
     <string name="action_share_csv">.CSV ഷെയർ</string>
     <string name="settings_import_sync_title">ഇമ്പോർട്ട് &amp; സിങ്ക്</string>
     <string name="settings_import_sync_sub">കലണ്ടർ, ഇമെയിൽ, ലിങ്ക് &amp; CSV ഇമ്പോർട്ട്</string>
-    <string name="settings_section_preview">പ്രിവ്യൂ &amp; ഡെമോ ടൂളുകൾ</string>
-    <string name="settings_preview_title">പ്രിവ്യൂ &amp; ഡെമോ ടൂളുകൾ</string>
-    <string name="settings_preview_sub">Now Bar പരിശോധിക്കുക അല്ലെങ്കിൽ സാമ്പിൾ ഫ്ലൈറ്റുകൾ</string>
-    <string name="status_simulating">സിമുലേറ്റ്</string>
-    <string name="status_live">ലൈവ്</string>
     <string name="btn_end_live">നിർത്തുക</string>
     <string name="btn_now_bar">Now Bar</string>
     <string name="btn_live_test">ലൈവ് ടെസ്റ്റ്</string>
     <string name="btn_stop_sim">സിം നിർത്തുക</string>
     <string name="btn_sim_live">സിമുലേറ്റ്</string>
-    <string name="btn_samples">സാമ്പിൾ</string>
     <string name="settings_section_about">വിവരങ്ങൾ, ലൈസൻസ് &amp; പദ്ധതികൾ</string>
     <string name="settings_check_updates">അപ്ഡേറ്റുകൾ പരിശോധിക്കുക</string>
     <string name="update_checking">പരിശോധിക്കുന്നു…</string>
@@ -203,7 +197,6 @@
     <string name="attr_subtitle">മാപ്പ്, ADS-B റഡാർ, കാലാവസ്ഥ &amp; ലൈസൻസുകൾ</string>
     <string name="attr_disclaimer">വിവരങ്ങൾക്ക് മാത്രം — വ്യോമയാന നാവിഗേഷനായി ഉപയോഗിക്കരുത്.</string>
     <string name="cd_pick_date">തീയതി തിരഞ്ഞെടുക്കുക</string>
-    <string name="label_departure_date">പുറപ്പെടുന്ന തീയതി</string>
     <string name="notif_channel_live_name">ലൈവ് ഫ്ലൈറ്റ് സ്റ്റാറ്റസ്</string>
     <string name="notif_channel_live_desc">ലോക്ക് സ്ക്രീനിൽ തത്സമയ ഫ്ലൈറ്റ് പുരോഗതി</string>
     <string name="notif_channel_prompt_name">ലൈവ് ട്രാക്കിംഗ് ആരംഭ അലർട്ടുകൾ</string>

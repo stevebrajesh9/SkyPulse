@@ -16,10 +16,10 @@ import java.util.Locale
 class LocalizationTests {
 
     @Test
-    fun supportedLanguages_containsNineAutonymsInOrder() {
+    fun supportedLanguages_containsSixteenAutonymsInOrder() {
         val tags = AppLanguageManager.supportedLanguages.map { it.tag }
         assertEquals(
-            listOf("en", "es", "fr", "de", "pt-BR", "hi", "ml", "ja", "zh-Hans"),
+            listOf("en", "es", "fr", "de", "pt-BR", "it", "tr", "ru", "ar", "hi", "ml", "id", "ko", "ja", "zh-Hans", "zh-Hant"),
             tags
         )
         assertTrue(AppLanguageManager.supportedLanguages.all { it.nativeName.isNotBlank() })
@@ -34,11 +34,12 @@ class LocalizationTests {
         assertEquals("zh-Hans", AppLanguageManager.resolveSupportedTag("zh-CN"))
         assertEquals("zh-Hans", AppLanguageManager.resolveSupportedTag("zh-SG"))
 
-        // Traditional Chinese must NOT falsely resolve to Simplified Chinese
-        assertNull(AppLanguageManager.resolveSupportedTag("zh-Hant"))
-        assertNull(AppLanguageManager.resolveSupportedTag("zh-Hant-TW"))
-        assertNull(AppLanguageManager.resolveSupportedTag("zh-TW"))
-        assertNull(AppLanguageManager.resolveSupportedTag("zh-HK"))
+        // Traditional Chinese variants -> zh-Hant
+        assertEquals("zh-Hant", AppLanguageManager.resolveSupportedTag("zh-Hant"))
+        assertEquals("zh-Hant", AppLanguageManager.resolveSupportedTag("zh-Hant-TW"))
+        assertEquals("zh-Hant", AppLanguageManager.resolveSupportedTag("zh-TW"))
+        assertEquals("zh-Hant", AppLanguageManager.resolveSupportedTag("zh-HK"))
+        assertEquals("zh-Hant", AppLanguageManager.resolveSupportedTag("zh-MO"))
 
         // Portuguese variants -> pt-BR
         assertEquals("pt-BR", AppLanguageManager.resolveSupportedTag("pt-BR"))
@@ -55,12 +56,19 @@ class LocalizationTests {
         assertEquals("hi", AppLanguageManager.resolveSupportedTag("hi-IN"))
         assertEquals("ml", AppLanguageManager.resolveSupportedTag("ml-IN"))
         assertEquals("ja", AppLanguageManager.resolveSupportedTag("ja-JP"))
+        assertEquals("id", AppLanguageManager.resolveSupportedTag("id-ID"))
+        assertEquals("id", AppLanguageManager.resolveSupportedTag("in-ID"))
+        assertEquals("ko", AppLanguageManager.resolveSupportedTag("ko-KR"))
+        assertEquals("it", AppLanguageManager.resolveSupportedTag("it-IT"))
+        assertEquals("tr", AppLanguageManager.resolveSupportedTag("tr-TR"))
+        assertEquals("ar", AppLanguageManager.resolveSupportedTag("ar-SA"))
+        assertEquals("ru", AppLanguageManager.resolveSupportedTag("ru-RU"))
 
         // Empty / unknown -> null (System Default)
         assertNull(AppLanguageManager.resolveSupportedTag(null))
         assertNull(AppLanguageManager.resolveSupportedTag(""))
         assertNull(AppLanguageManager.resolveSupportedTag("   "))
-        assertNull(AppLanguageManager.resolveSupportedTag("ar-SA"))
+        assertNull(AppLanguageManager.resolveSupportedTag("sw-KE"))
     }
 
     @Test

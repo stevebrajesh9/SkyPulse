@@ -6,6 +6,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import com.skypulse.flighttracker.app.SkyPulseApplication
 import com.skypulse.flighttracker.core.config.AppConfig
@@ -116,7 +117,15 @@ class LiveFlightService : Service() {
         } else {
             LiveFlightNotificationManager.buildPlaceholder(this)
         }
-        startForeground(LiveFlightNotificationManager.NOTIFICATION_ID, first, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                LiveFlightNotificationManager.NOTIFICATION_ID,
+                first,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+        } else {
+            startForeground(LiveFlightNotificationManager.NOTIFICATION_ID, first)
+        }
         LiveFlightNotificationManager.cancelTapToStartPrompt(this)
 
         if (flightId == null) {

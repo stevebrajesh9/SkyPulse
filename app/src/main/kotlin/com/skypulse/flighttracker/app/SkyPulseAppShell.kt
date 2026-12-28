@@ -6,23 +6,13 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
-import android.net.Uri
 import android.os.Build
-import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -30,61 +20,23 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Flight
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.TableChart
-import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -92,7 +44,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -101,87 +52,52 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.PlatformTextStyle
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.core.view.WindowCompat
-import com.skypulse.flighttracker.core.config.AppConfig
 import com.skypulse.flighttracker.feature.settings.airlabs.logic.AirLabsOnboardingLogic
 import com.skypulse.flighttracker.core.updater.AppUpdateState
 import com.skypulse.flighttracker.feature.importexport.share.FlightShareCodec
 import com.skypulse.flighttracker.core.updater.PlayStoreUpdateController
-import com.skypulse.flighttracker.core.updater.PlayStoreUpdateControllerFactory
 import com.skypulse.flighttracker.core.updater.PlayStoreUpdateState
-import com.skypulse.flighttracker.feature.importexport.share.SharedFlightPayload
-import com.skypulse.flighttracker.feature.live.scheduler.FlightLiveScheduler
 import com.skypulse.flighttracker.feature.live.notification.LiveFlightNotificationManager
 import com.skypulse.flighttracker.core.model.flight.Flight
 import com.skypulse.flighttracker.ui.animation.launch.ColdStartAnimationGuard
 import com.skypulse.flighttracker.ui.animation.launch.ColdStartLaunchOverlay
 import com.skypulse.flighttracker.core.state.SkyPulseViewModel
-import com.skypulse.flighttracker.core.state.StatusBanner
 import com.skypulse.flighttracker.feature.addflight.sheet.AddFlightBottomSheet
 import com.skypulse.flighttracker.feature.addflight.sheet.AddFlightInitialMode
 import com.skypulse.flighttracker.feature.settings.airlabs.ui.AirLabsOnboardingSheet
 import com.skypulse.flighttracker.ui.design.sheets.AppleSheetOverlay
 import com.skypulse.flighttracker.feature.settings.attributions.AttributionsSheet
 import com.skypulse.flighttracker.feature.settings.faq.FaqSheet
-import com.skypulse.flighttracker.ui.design.controls.FlightDateSelector
-import com.skypulse.flighttracker.ui.design.surface.LiquidGlassCircleButton
-import com.skypulse.flighttracker.ui.design.surface.LiquidGlassSurface
 import com.skypulse.flighttracker.ui.design.surface.LocalDisplayCornerRadii
 import com.skypulse.flighttracker.feature.map.renderer.MapTileSource
-import com.skypulse.flighttracker.ui.design.surface.ProvideDisplayCornerRadii
-import com.skypulse.flighttracker.ui.design.controls.SheetHeader
 import com.skypulse.flighttracker.feature.map.renderer.SkyPulseMapView
-import com.skypulse.flighttracker.ui.design.controls.skyPulseTextFieldColors
 import com.skypulse.flighttracker.feature.flights.screen.FlightsScreen
 import com.skypulse.flighttracker.feature.flights.sheets.GatePassBarcodeSheet
 import com.skypulse.flighttracker.feature.flights.sheets.WeatherDetailSheet
 import com.skypulse.flighttracker.feature.flights.sheets.YourPlaneSheet
 import com.skypulse.flighttracker.feature.map.hud.MapScreen
 import com.skypulse.flighttracker.feature.passport.screen.PassportScreen
+import com.skypulse.flighttracker.feature.passport.screen.PassportStatsSheetContent
+import com.skypulse.flighttracker.feature.passport.stats.PassportBreakdown
+import com.skypulse.flighttracker.feature.passport.stats.PassportFilter
+import com.skypulse.flighttracker.core.model.flight.PassportStats
 import com.skypulse.flighttracker.feature.settings.screen.SettingsScreen
 import com.skypulse.flighttracker.ui.animation.specs.LocalReducedMotion
-import com.skypulse.flighttracker.ui.animation.specs.ProvideReducedBlur
-import com.skypulse.flighttracker.ui.animation.specs.ProvideReducedMotion
 import com.skypulse.flighttracker.ui.animation.specs.SkyPulseMotion
 import com.skypulse.flighttracker.ui.design.theme.SkyPulseTheme
-import com.skypulse.flighttracker.ui.design.theme.applySkyPulseSystemBarAppearance
-import com.skypulse.flighttracker.ui.design.theme.enableSkyPulseEdgeToEdge
-import com.skypulse.flighttracker.ui.animation.specs.bouncyPress
 import com.skypulse.flighttracker.ui.design.theme.rememberSkyPulseLayoutMetrics
-import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-import kotlin.math.roundToInt
 import com.skypulse.flighttracker.feature.importexport.share.ImportSharedFlightSheet
 import com.skypulse.flighttracker.feature.passport.actions.PassportTripActionsSheet
 import com.skypulse.flighttracker.ui.design.controls.AppleLiquidGlassBottomBar
@@ -228,6 +144,8 @@ fun SkyPulseApp(
     var yourPlaneTargetFlight by remember { mutableStateOf<Flight?>(null) }
     var gatePassTargetFlight by remember { mutableStateOf<Flight?>(null) }
     var weatherDetailTarget by remember { mutableStateOf<Pair<com.skypulse.flighttracker.core.model.flight.Airport, com.skypulse.flighttracker.core.model.flight.AirportWeather?>?>(null) }
+    var passportFilter by remember { mutableStateOf(PassportFilter()) }
+    var passportStatsSheetTarget by remember { mutableStateOf<Triple<PassportStats, PassportBreakdown, Boolean>?>(null) }
     val isSearchingFlights by vm.isSearchingFlights.collectAsStateWithLifecycle()
     val searchResults by vm.searchResults.collectAsStateWithLifecycle()
     val searchError by vm.searchError.collectAsStateWithLifecycle()
@@ -340,6 +258,7 @@ fun SkyPulseApp(
     var yourPlaneSheetFraction by remember { mutableFloatStateOf(0f) }
     var gatePassSheetFraction by remember { mutableFloatStateOf(0f) }
     var weatherDetailSheetFraction by remember { mutableFloatStateOf(0f) }
+    var passportStatsSheetFraction by remember { mutableFloatStateOf(0f) }
     val activeSheetFraction = maxOf(
         searchSheetFraction,
         settingsSheetFraction,
@@ -350,7 +269,8 @@ fun SkyPulseApp(
         importSheetFraction,
         yourPlaneSheetFraction,
         gatePassSheetFraction,
-        weatherDetailSheetFraction
+        weatherDetailSheetFraction,
+        passportStatsSheetFraction
     )
 
     BackHandler(
@@ -364,7 +284,8 @@ fun SkyPulseApp(
             pendingSharedFlight == null &&
             yourPlaneTargetFlight == null &&
             gatePassTargetFlight == null &&
-            weatherDetailTarget == null
+            weatherDetailTarget == null &&
+            passportStatsSheetTarget == null
     ) {
         currentTabName = SkyPulseTab.FLIGHTS.name
     }
@@ -396,10 +317,12 @@ fun SkyPulseApp(
             vm.startLiveNowBar(pending.first, pending.second, simulate = pending.third)
         } else if (!granted && fromSettings) {
             val activity = context as? ComponentActivity
-            val canAskAgain = activity != null && ActivityCompat.shouldShowRequestPermissionRationale(
-                activity,
-                Manifest.permission.POST_NOTIFICATIONS
-            )
+            val canAskAgain = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                activity != null &&
+                ActivityCompat.shouldShowRequestPermissionRationale(
+                    activity,
+                    Manifest.permission.POST_NOTIFICATIONS
+                )
             if (!canAskAgain) {
                 LiveFlightNotificationManager.openAppNotificationSettings(context)
             }
@@ -407,13 +330,18 @@ fun SkyPulseApp(
     }
 
     fun triggerLiveNotification(flight: Flight, simulate: Boolean) {
-        val hasPerm = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.POST_NOTIFICATIONS
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!hasPerm) {
-            pendingLiveAction = Triple(flight.id, flight.flightNumber, simulate)
-            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val hasPerm = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasPerm) {
+                pendingLiveAction = Triple(flight.id, flight.flightNumber, simulate)
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return
+            }
+        } else if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            LiveFlightNotificationManager.openAppNotificationSettings(context)
             return
         }
         vm.startLiveNowBar(flight.id, flight.flightNumber, simulate = simulate)
@@ -574,7 +502,12 @@ fun SkyPulseApp(
                         currentTabName = SkyPulseTab.FLIGHTS.name
                     },
                     onDeleteFlight = vm::deleteFlight,
-                    onShareFlight = { target -> shareTargetFlight = target }
+                    onShareFlight = { target -> shareTargetFlight = target },
+                    externalFilter = passportFilter,
+                    onExternalFilterChange = { passportFilter = it },
+                    onOpenStatsSheet = { st, bd, isFilt ->
+                        passportStatsSheetTarget = Triple(st, bd, isFilt)
+                    }
                 )
             }
 
@@ -759,8 +692,12 @@ fun SkyPulseApp(
                 onClearSecondaryAirLabsKey = vm::clearSecondaryAirLabsKey,
                 onClearTelemetryCaches = vm::clearTelemetryCaches,
                 onRequestNotificationPermission = {
-                    notifPromptTriggeredFromSettings = true
-                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notifPromptTriggeredFromSettings = true
+                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        LiveFlightNotificationManager.openAppNotificationSettings(context)
+                    }
                 },
                 onOpenAirLabsAuth = {
                     // Unmount SettingsScreen completely while AirLabs auth is active so Android
@@ -910,6 +847,42 @@ fun SkyPulseApp(
                     useMetricUnits = settings.useMetricUnits,
                     use24HourClock = settings.use24HourClock,
                     nowMs = clockNowMs,
+                    onClose = requestClose
+                )
+            }
+        }
+
+        // Flagship Sheet 4: Passport Stats (hoisted above bottom Liquid Glass pill so nothing clips!)
+        AppleSheetOverlay(
+            visible = passportStatsSheetTarget != null,
+            onDismiss = { passportStatsSheetTarget = null },
+            onOpenFractionChanged = { passportStatsSheetFraction = it },
+            heightFraction = 0.88f
+        ) { requestClose ->
+            passportStatsSheetTarget?.let { (st, bd, isFilt) ->
+                PassportStatsSheetContent(
+                    stats = st,
+                    breakdown = bd,
+                    isFiltered = isFilt,
+                    useMetricUnits = settings.useMetricUnits,
+                    onSelectAirport = { iata ->
+                        passportFilter = passportFilter.copy(
+                            airportIata = if (passportFilter.airportIata == iata) null else iata
+                        )
+                        requestClose()
+                    },
+                    onSelectAirline = { al ->
+                        passportFilter = passportFilter.copy(
+                            airline = if (passportFilter.airline == al) null else al
+                        )
+                        requestClose()
+                    },
+                    onSelectAircraft = { ac ->
+                        passportFilter = passportFilter.copy(
+                            aircraft = if (passportFilter.aircraft == ac) null else ac
+                        )
+                        requestClose()
+                    },
                     onClose = requestClose
                 )
             }

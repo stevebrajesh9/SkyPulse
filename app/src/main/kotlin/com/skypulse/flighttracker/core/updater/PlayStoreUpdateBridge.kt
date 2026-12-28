@@ -1,7 +1,6 @@
 package com.skypulse.flighttracker.core.updater
 
 import android.app.Activity
-import android.content.Context
 import kotlinx.coroutines.flow.StateFlow
 
 sealed interface PlayStoreUpdateState {

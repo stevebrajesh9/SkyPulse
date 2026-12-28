@@ -74,8 +74,8 @@ object FaqCatalog {
                 ),
                 FaqItem(
                     id = "android14_arm64_only",
-                    question = "Why does SkyPulse require Android 14+ and 64-bit (arm64-v8a) devices?",
-                    answer = "Targeting Android 14+ and arm64-v8a lets SkyPulse use native per-app LocaleManager, hardware display corner radii, modern 16 KB page alignment, and Android 16+ Live Updates without carrying heavy legacy compatibility libraries or 32-bit/x86 binaries."
+                    question = "Why does SkyPulse require Android 12+ and 64-bit (arm64-v8a) devices?",
+                    answer = "Targeting Android 12+ (API 31+) and arm64-v8a brings real RenderEffect frosted glass, hardware display corner radii, and 16 KB page alignment to modern devices — while progressively unlocking native per-app LocaleManager on Android 13+, enhanced haptics on Android 14+, and promoted Live Updates / Samsung Now Bar on Android 16+ without carrying heavy 32-bit/x86 binaries."
                 ),
                 FaqItem(
                     id = "calendar_privacy",
@@ -340,7 +340,7 @@ object FaqCatalog {
                 FaqItem(
                     id = "per_app_language",
                     question = "How do I change SkyPulse's language without changing my phone's language?",
-                    answer = "Open Settings → Appearance & Performance → Language and choose from System Default or 9 native languages (English, Español, Français, Deutsch, Português, हिन्दी, മലയാളം, 日本語, 简体中文). SkyPulse uses Android 14+'s native LocaleManager and refreshes widgets automatically."
+                    answer = "On Android 13+, open Settings → Appearance & Performance → Language and choose from System Default or 16 native languages (English, Español, Français, Deutsch, Português, Italiano, Türkçe, Русский, العربية, हिन्दी, മലയാളം, Bahasa Indonesia, 한국어, 日本語, 简体中文, 繁體中文). SkyPulse uses Android's native LocaleManager and refreshes widgets automatically. On Android 12, SkyPulse follows your system language."
                 ),
                 FaqItem(
                     id = "performance_toggles",
@@ -365,7 +365,7 @@ object FaqCatalog {
                 FaqItem(
                     id = "report_bug_or_roadmap",
                     question = "Are Wear OS or iOS versions planned, and where can I report bugs?",
-                    answer = "A Wear OS companion is listed under Future Releases & Projects in Settings → About. There is no iOS app planned at this time because SkyPulse is focused on deep Android 14–16+ / One UI integration. Open the GitHub Repository link in Settings → About to report bugs, wrong airport data, or feature ideas."
+                    answer = "A Wear OS companion is listed under Future Releases & Projects in Settings → About. There is no iOS app planned at this time because SkyPulse is focused on deep Android 12–17+ / One UI integration. Open the GitHub Repository link in Settings → About to report bugs, wrong airport data, or feature ideas."
                 )
             )
         )

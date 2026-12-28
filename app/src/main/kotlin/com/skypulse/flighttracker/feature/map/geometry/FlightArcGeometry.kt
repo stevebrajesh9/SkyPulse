@@ -2,7 +2,6 @@ package com.skypulse.flighttracker.feature.map.geometry
 
 import com.skypulse.flighttracker.core.model.flight.Flight
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot

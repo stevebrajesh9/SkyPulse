@@ -7,7 +7,6 @@ import com.skypulse.flighttracker.core.model.format.FlightFormatters
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -16,36 +15,34 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CenterFocusStrong
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -228,20 +225,45 @@ fun MapScreen(
             stripListState.animateScrollToItem(targetIdx)
         }
         if (orderedFlights.isNotEmpty()) {
+            val showLeftFade by remember {
+                derivedStateOf {
+                    stripListState.firstVisibleItemIndex > 0 || stripListState.firstVisibleItemScrollOffset > 4
+                }
+            }
+            val showRightFade by remember {
+                derivedStateOf { stripListState.canScrollForward }
+            }
             LazyRow(
                 state = stripListState,
                 modifier = Modifier
                     .align(if (isTabLand) Alignment.BottomStart else Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(
-                        end = if (isTabLand) 402.dp + bottomControlsExtraH else 0.dp,
+                        end = if (isTabLand) 368.dp + bottomControlsExtraH else 0.dp,
                         bottom = if (isTabLand) 20.dp + bottomControlsExtraB else 96.dp + bottomControlsExtraB
-                    ),
+                    )
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        if (showLeftFade || showRightFade) {
+                            val leftStop = if (showLeftFade) 0.08f else 0.0f
+                            val rightStop = if (showRightFade) 0.92f else 1.0f
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    0.0f to if (showLeftFade) Color.Transparent else Color.Black,
+                                    leftStop to Color.Black,
+                                    rightStop to Color.Black,
+                                    1.0f to if (showRightFade) Color.Transparent else Color.Black
+                                ),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
+                    },
                 contentPadding = PaddingValues(
-                    start = 16.dp + bottomControlsExtraH,
-                    end = 16.dp + if (isTabLand) 0.dp else bottomControlsExtraH
+                    start = 18.dp + bottomControlsExtraH,
+                    end = 24.dp + if (isTabLand) 0.dp else bottomControlsExtraH
                 ),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(orderedFlights, key = { it.id }) { item ->
                     val active = !showAllRoutes && item.id == selectedFlight?.id
@@ -251,7 +273,7 @@ fun MapScreen(
                         label = "route_pill_border"
                     )
                     val pillScale by animateFloatAsState(
-                        targetValue = if (active) 1.04f else 1.0f,
+                        targetValue = if (active) 1.03f else 1.0f,
                         animationSpec = SkyPulseMotion.snappySpring(),
                         label = "route_pill_scale"
                     )
@@ -261,6 +283,7 @@ fun MapScreen(
                         shape = RoundedCornerShape(cornerRadii.compactCardCornerRadius),
                         border = BorderStroke(if (active) 1.5.dp else 1.dp, borderColor),
                         modifier = Modifier
+                            .widthIn(min = 136.dp, max = 168.dp)
                             .graphicsLayer {
                                 scaleX = pillScale
                                 scaleY = pillScale

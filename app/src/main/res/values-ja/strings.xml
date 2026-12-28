@@ -113,17 +113,11 @@
     <string name="action_share_csv">.CSVを共有</string>
     <string name="settings_import_sync_title">インポートと同期</string>
     <string name="settings_import_sync_sub">カレンダー・予約メール・共有リンク・CSV取込</string>
-    <string name="settings_section_preview">プレビューとデモ</string>
-    <string name="settings_preview_title">プレビューとデモ</string>
-    <string name="settings_preview_sub">Now Barテスト、シミュレーション、サンプル読込</string>
-    <string name="status_simulating">シミュ中</string>
-    <string name="status_live">ライブ</string>
     <string name="btn_end_live">ライブ終了</string>
     <string name="btn_now_bar">Now Bar</string>
     <string name="btn_live_test">テスト</string>
     <string name="btn_stop_sim">停止</string>
     <string name="btn_sim_live">シミュ</string>
-    <string name="btn_samples">サンプル</string>
     <string name="settings_section_about">情報・ライセンス・今後の予定</string>
     <string name="settings_check_updates">アップデートを確認</string>
     <string name="update_checking">確認中…</string>
@@ -203,7 +197,6 @@
     <string name="attr_subtitle">地図・ADS-Bレーダー・気象・オープンライセンス</string>
     <string name="attr_disclaimer">参考情報のみ。航空航法や安全に関わる用途には使用しないでください。</string>
     <string name="cd_pick_date">日付を選択</string>
-    <string name="label_departure_date">出発日</string>
     <string name="notif_channel_live_name">ライブ運航状況</string>
     <string name="notif_channel_live_desc">ロック画面やライブ更新にリアルタイム進捗を表示</string>
     <string name="notif_channel_prompt_name">ライブ追跡開始アラート</string>

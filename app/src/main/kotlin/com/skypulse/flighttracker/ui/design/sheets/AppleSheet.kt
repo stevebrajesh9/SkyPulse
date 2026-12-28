@@ -2,7 +2,6 @@ package com.skypulse.flighttracker.ui.design.sheets
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -32,8 +31,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -225,8 +230,12 @@ fun AppleSheetOverlay(
     val layout = rememberSkyPulseLayoutMetrics()
     val sheetShape = RoundedCornerShape(
         topStart = cornerRadii.sheetTopCornerRadius,
-        topEnd = cornerRadii.sheetTopCornerRadius
+        topEnd = cornerRadii.sheetTopCornerRadius,
+        bottomStart = 0.dp,
+        bottomEnd = 0.dp
     )
+    val sheetBorderColor = palette.cardBorder.copy(alpha = 0.85f)
+    val sheetBleedFill = if (hazeState != null) Color.Transparent else palette.sheetBackground
     val useBackdropBlur = hazeState != null && !reducedBlur
     val hazeStyle = if (useBackdropBlur) rememberGlassHazeStyle() else null
     val fallbackFill = rememberAdaptiveGlassFill(reducedBlur = reducedBlur)
@@ -244,20 +253,21 @@ fun AppleSheetOverlay(
                 )
         )
 
-        // Sheet container anchored at bottom with hardware-adaptive concentric top corners
+        // Sheet container anchored flush at bottom: bottom corners 0.dp, hairline stroked strictly
+        // along left/top/right (zero bottom lip), plus subtle overscroll bleed skirt below viewport.
         Surface(
             color = if (hazeState != null) Color.Transparent else palette.sheetBackground,
             shape = sheetShape,
-            border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.85f)),
+            border = null,
             shadowElevation = if (hazeState != null) 0.dp else 24.dp,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .statusBarsPadding()
                 .then(
-                    if (layout.isTabletLandscape) {
+                    if (layout.widthDp >= 600 || layout.widthDp > layout.heightDp) {
                         Modifier
                             .padding(horizontal = 24.dp)
-                            .widthIn(max = 680.dp)
+                            .widthIn(max = 580.dp)
                             .fillMaxWidth()
                     } else {
                         Modifier.fillMaxWidth()
@@ -271,6 +281,50 @@ fun AppleSheetOverlay(
                     }
                 }
                 .offset { IntOffset(0, offsetY.value.roundToInt().coerceAtLeast(0)) }
+                .drawBehind {
+                    if (sheetBleedFill.alpha > 0f) {
+                        val bleedPx = 8.dp.toPx()
+                        drawRect(
+                            color = sheetBleedFill,
+                            topLeft = Offset(0f, size.height - 1f),
+                            size = Size(size.width, bleedPx)
+                        )
+                    }
+                }
+                .drawWithContent {
+                    drawContent()
+                    val strokePx = 1.dp.toPx()
+                    val half = strokePx * 0.5f
+                    val r = cornerRadii.sheetTopCornerRadius.toPx()
+                        .coerceIn(0f, minOf(size.width, size.height) * 0.5f)
+                    val path = Path().apply {
+                        moveTo(half, size.height + 6.dp.toPx())
+                        lineTo(half, r)
+                        if (r > 0f) {
+                            arcTo(
+                                rect = Rect(half, half, r * 2f - half, r * 2f - half),
+                                startAngleDegrees = 180f,
+                                sweepAngleDegrees = 90f,
+                                forceMoveTo = false
+                            )
+                        }
+                        lineTo(size.width - r, half)
+                        if (r > 0f) {
+                            arcTo(
+                                rect = Rect(size.width - r * 2f + half, half, size.width - half, r * 2f - half),
+                                startAngleDegrees = 270f,
+                                sweepAngleDegrees = 90f,
+                                forceMoveTo = false
+                            )
+                        }
+                        lineTo(size.width - half, size.height + 6.dp.toPx())
+                    }
+                    drawPath(
+                        path = path,
+                        color = sheetBorderColor,
+                        style = Stroke(width = strokePx)
+                    )
+                }
                 .nestedScroll(nestedScroll)
                 .imePadding()
         ) {

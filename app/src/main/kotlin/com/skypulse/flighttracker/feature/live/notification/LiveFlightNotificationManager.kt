@@ -18,6 +18,8 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.annotation.RequiresApi
+import androidx.core.app.NotificationManagerCompat
+import com.skypulse.flighttracker.core.config.OsCompatPolicy
 import androidx.core.content.ContextCompat
 import com.skypulse.flighttracker.app.MainActivity
 import com.skypulse.flighttracker.R
@@ -28,7 +30,6 @@ import com.skypulse.flighttracker.core.model.flight.Flight
 import com.skypulse.flighttracker.core.model.clock.FlightClock
 import com.skypulse.flighttracker.core.model.flight.FlightStatus
 import com.skypulse.flighttracker.core.model.flight.formatTerminalShort
-import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import com.skypulse.flighttracker.feature.live.service.LiveFlightService
@@ -100,7 +101,8 @@ object LiveFlightNotificationManager {
 
     fun isSamsungDevice(): Boolean = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
 
-    fun supportsPromotedLiveUpdates(): Boolean = Build.VERSION.SDK_INT >= 36
+    fun supportsPromotedLiveUpdates(): Boolean =
+        OsCompatPolicy.supportsPromotedLiveUpdates(Build.VERSION.SDK_INT)
 
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -215,7 +217,7 @@ object LiveFlightNotificationManager {
     }
 
     fun areNotificationsEnabled(context: Context): Boolean =
-        runCatching { context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() }
+        runCatching { NotificationManagerCompat.from(context).areNotificationsEnabled() }
             .getOrNull() ?: false
 
     fun hasExactAlarmPermissionDeclared(context: Context): Boolean =

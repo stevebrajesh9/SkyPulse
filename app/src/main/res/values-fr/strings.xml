@@ -113,17 +113,11 @@
     <string name="action_share_csv">Partager .CSV</string>
     <string name="settings_import_sync_title">Importer &amp; synchroniser</string>
     <string name="settings_import_sync_sub">Calendrier, e-mail, lien partagé &amp; import CSV</string>
-    <string name="settings_section_preview">APERÇU &amp; OUTILS DÉMO</string>
-    <string name="settings_preview_title">Aperçu &amp; outils démo</string>
-    <string name="settings_preview_sub">Testez Now Bar, simulez un vol ou chargez des exemples</string>
-    <string name="status_simulating">Simulation</string>
-    <string name="status_live">En direct</string>
     <string name="btn_end_live">Arrêter</string>
     <string name="btn_now_bar">Now Bar</string>
     <string name="btn_live_test">Test live</string>
     <string name="btn_stop_sim">Stop sim</string>
     <string name="btn_sim_live">Simuler</string>
-    <string name="btn_samples">Exemples</string>
     <string name="settings_section_about">À PROPOS, LICENCE &amp; PROJETS</string>
     <string name="settings_check_updates">Rechercher des mises à jour</string>
     <string name="update_checking">Recherche…</string>
@@ -203,7 +197,6 @@
     <string name="attr_subtitle">Cartes, radar ADS-B, météo &amp; licences ouvertes</string>
     <string name="attr_disclaimer">À titre informatif uniquement — non destiné à la navigation aérienne.</string>
     <string name="cd_pick_date">Choisir une date</string>
-    <string name="label_departure_date">Date de départ</string>
     <string name="notif_channel_live_name">Statut de vol en direct</string>
     <string name="notif_channel_live_desc">Progression du vol en temps réel sur l\'écran verrouillé</string>
     <string name="notif_channel_prompt_name">Alertes de lancement du suivi</string>

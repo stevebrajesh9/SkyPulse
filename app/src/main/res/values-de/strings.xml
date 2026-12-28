@@ -113,17 +113,11 @@
     <string name="action_share_csv">.CSV teilen</string>
     <string name="settings_import_sync_title">Import &amp; Sync</string>
     <string name="settings_import_sync_sub">Kalender, Buchungsmail, Link &amp; CSV-Import</string>
-    <string name="settings_section_preview">VORSCHAU &amp; DEMO-TOOLS</string>
-    <string name="settings_preview_title">Vorschau &amp; Demo-Tools</string>
-    <string name="settings_preview_sub">Now Bar testen, Flug simulieren oder Beispiele laden</string>
-    <string name="status_simulating">Simuliert</string>
-    <string name="status_live">Live</string>
     <string name="btn_end_live">Beenden</string>
     <string name="btn_now_bar">Now Bar</string>
     <string name="btn_live_test">Live-Test</string>
     <string name="btn_stop_sim">Sim stopp</string>
     <string name="btn_sim_live">Simulieren</string>
-    <string name="btn_samples">Beispiele</string>
     <string name="settings_section_about">INFO, LIZENZ &amp; PROJEKTE</string>
     <string name="settings_check_updates">Nach Updates suchen</string>
     <string name="update_checking">Suche…</string>
@@ -203,7 +197,6 @@
     <string name="attr_subtitle">Karten, Live-ADS-B, Wetter &amp; offene Lizenzen</string>
     <string name="attr_disclaimer">Nur zur Information — nicht für Navigation oder sicherheitskritische Zwecke.</string>
     <string name="cd_pick_date">Datum wählen</string>
-    <string name="label_departure_date">Abflugdatum</string>
     <string name="notif_channel_live_name">Live-Flugstatus</string>
     <string name="notif_channel_live_desc">Echtzeit-Flugfortschritt auf dem Sperrbildschirm</string>
     <string name="notif_channel_prompt_name">Start-Hinweise Live-Tracking</string>

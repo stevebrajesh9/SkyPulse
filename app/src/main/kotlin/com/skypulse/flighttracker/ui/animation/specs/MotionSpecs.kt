@@ -6,16 +6,18 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
@@ -23,6 +25,11 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
@@ -88,6 +95,9 @@ object SkyPulseMotionSpec {
     const val BANNER_FADE_MS = 150
     const val UTILITY_FADE_MS = 140
     const val TAB_EXIT_MS = 150
+    const val MENU_EXPAND_MS = 320
+    const val MENU_COLLAPSE_MS = 250
+    const val TOGGLE_COLOR_MS = 220
     const val RADAR_SYNCED_BEAT_MS = 1_400L
 
     // Cold-start launch timing
@@ -147,6 +157,49 @@ object SkyPulseMotion {
 
     /** Balanced ease-in-out curve for in-place A -> B travel already visible on screen. */
     val EaseInOutTravel: Easing = FastOutSlowInEasing
+
+    /** Smooth deceleration curve for collapsible menu dismissal. */
+    val EaseCollapse: Easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
+
+    /** Silky ease-out quintic feel for expanding accordions, chevrons, and menus. */
+    fun <T> menuExpandSpec(reducedMotion: Boolean = false): TweenSpec<T> = tween(
+        durationMillis = SkyPulseMotionSpec.durationMs(SkyPulseMotionSpec.MENU_EXPAND_MS, reducedMotion),
+        easing = EaseOutCrisp
+    )
+
+    /** Crisp, unhurried ease-out collapse spec for closing accordions and menus. */
+    fun <T> menuCollapseSpec(reducedMotion: Boolean = false): TweenSpec<T> = tween(
+        durationMillis = SkyPulseMotionSpec.durationMs(SkyPulseMotionSpec.MENU_COLLAPSE_MS, reducedMotion),
+        easing = EaseCollapse
+    )
+
+    /** Silky spring for unified toggle switch thumb glide (snaps when reducedMotion is active). */
+    fun <T> toggleThumbSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+        if (reducedMotion) snap() else spring(dampingRatio = 0.78f, stiffness = 420f)
+
+    /** Smooth track color blend for unified toggle switches. */
+    fun toggleColorSpec(reducedMotion: Boolean = false): TweenSpec<Color> = tween(
+        durationMillis = SkyPulseMotionSpec.durationMs(SkyPulseMotionSpec.TOGGLE_COLOR_MS, reducedMotion),
+        easing = FastOutSlowInEasing
+    )
+
+    /** Standard enter transition for all collapsible Settings / FAQ / Weather / Filter menus. */
+    fun menuEnterTransition(reducedMotion: Boolean): EnterTransition =
+        if (reducedMotion) {
+            fadeIn(snap())
+        } else {
+            expandVertically(animationSpec = menuExpandSpec(false)) +
+                fadeIn(animationSpec = menuExpandSpec(false))
+        }
+
+    /** Standard exit transition for all collapsible Settings / FAQ / Weather / Filter menus. */
+    fun menuExitTransition(reducedMotion: Boolean): ExitTransition =
+        if (reducedMotion) {
+            fadeOut(snap())
+        } else {
+            shrinkVertically(animationSpec = menuCollapseSpec(false)) +
+                fadeOut(animationSpec = menuCollapseSpec(false))
+        }
 
     /** Spatial movement with subtle, controlled bounce (cards, pull-back, shared elements). */
     fun <T> spatialSpring(visibilityThreshold: T? = null): SpringSpec<T> = spring(
@@ -371,17 +424,12 @@ fun rememberSystemPowerSave(): Boolean {
             }
         }
         val filter = IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.registerReceiver(
-                context,
-                receiver,
-                filter,
-                ContextCompat.RECEIVER_NOT_EXPORTED
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            context.registerReceiver(receiver, filter)
-        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         // Sync immediately in case power-save changed before receiver registration
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         isPowerSave = pm?.isPowerSaveMode == true

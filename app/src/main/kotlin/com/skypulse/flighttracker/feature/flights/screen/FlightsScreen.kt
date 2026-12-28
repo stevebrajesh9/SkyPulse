@@ -4,23 +4,11 @@ import androidx.compose.ui.res.stringResource
 import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.config.PerformancePolicy
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Intent
 import android.os.Build
-import android.provider.CalendarContract
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -30,10 +18,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -43,43 +28,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Air
-import androidx.compose.material.icons.rounded.AirplanemodeActive
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.EventAvailable
-import androidx.compose.material.icons.rounded.FlightLand
-import androidx.compose.material.icons.rounded.FlightTakeoff
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.Radar
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Thunderstorm
-import androidx.compose.material.icons.rounded.WaterDrop
-import androidx.compose.material.icons.rounded.WbSunny
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -99,10 +65,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -113,9 +75,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -128,30 +88,28 @@ import com.skypulse.flighttracker.core.model.flight.AppSettings
 import com.skypulse.flighttracker.core.model.flight.Flight
 import com.skypulse.flighttracker.core.model.clock.FlightClock
 import com.skypulse.flighttracker.core.model.flight.FlightStatus
-import com.skypulse.flighttracker.core.model.clock.LayoverInfo
-import com.skypulse.flighttracker.core.model.clock.LayoverSeverity
-import com.skypulse.flighttracker.core.model.flight.formatTerminalShort
 import com.skypulse.flighttracker.ui.design.surface.AdaptiveFrostedCard
 import com.skypulse.flighttracker.ui.design.surface.LiquidGlassCircleButton
 import com.skypulse.flighttracker.ui.design.surface.LocalDisplayCornerRadii
 import com.skypulse.flighttracker.ui.design.surface.TopStatusBarFade
 import com.skypulse.flighttracker.ui.animation.specs.LocalReducedMotion
 import com.skypulse.flighttracker.ui.animation.specs.SkyPulseMotion
-import com.skypulse.flighttracker.ui.animation.specs.SkyPulseMotionSpec
 import com.skypulse.flighttracker.ui.design.theme.SkyPulseTheme
-import com.skypulse.flighttracker.ui.animation.specs.bouncyPress
 import com.skypulse.flighttracker.ui.animation.specs.pullToMapOffset
 import com.skypulse.flighttracker.ui.design.theme.rememberSkyPulseLayoutMetrics
 import dev.chrisbanes.haze.HazeState
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
-import kotlin.math.PI
-import kotlin.math.sin
 import com.skypulse.flighttracker.feature.flights.card.ActiveFlightBoardingCard
 import com.skypulse.flighttracker.feature.flights.card.EmptyFlightsGuidanceBanner
 import com.skypulse.flighttracker.feature.flights.card.TripConnectionChip
 import com.skypulse.flighttracker.feature.flights.card.TripSwitcherMiniCard
+import com.skypulse.flighttracker.feature.flights.sheets.AircraftPhotoPreloadTracker
+import coil3.SingletonImageLoader
+import coil3.memory.MemoryCache
+import coil3.request.CachePolicy
+import coil3.request.Disposable as CoilDisposable
+import coil3.request.ImageRequest
 
 /**
  * Flighty-inspired pure obsidian Flights foreground sitting over the persistent real black
@@ -198,7 +156,55 @@ fun FlightsScreen(
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val latestOnExpandMap by rememberUpdatedState(onExpandMap)
+
+    // Zero-wait Coil 3 aircraft photo preloading + immediate RAM eviction on flight switch/clear.
+    var lastPreloadedPhotoKey by remember { mutableStateOf<String?>(null) }
+    var activePhotoPreload by remember { mutableStateOf<CoilDisposable?>(null) }
+    LaunchedEffect(
+        selectedFlight?.id,
+        selectedFlight?.displayAircraftLabel,
+        selectedFlight?.aircraftType,
+        selectedFlight?.aircraftPhotoUrl
+    ) {
+        val imageLoader = SingletonImageLoader.get(context)
+        val aircraftName = selectedFlight?.displayAircraftLabel?.ifBlank { selectedFlight.aircraftType }
+        val decision = AircraftPhotoPreloadTracker.resolve(
+            previousActiveKey = lastPreloadedPhotoKey,
+            flightId = selectedFlight?.id,
+            aircraftName = aircraftName,
+            photoUrl = selectedFlight?.aircraftPhotoUrl
+        )
+        if (decision.memoryKeyToEvict != null) {
+            activePhotoPreload?.dispose()
+            activePhotoPreload = null
+            imageLoader.memoryCache?.remove(MemoryCache.Key(decision.memoryKeyToEvict))
+        }
+        val preloadUrl = decision.urlToPreload
+        val preloadKey = decision.memoryKeyToPreload
+        if (preloadUrl != null && preloadKey != null) {
+            val req = ImageRequest.Builder(context)
+                .data(preloadUrl)
+                .memoryCacheKey(preloadKey)
+                .diskCacheKey(preloadKey)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .build()
+            activePhotoPreload = imageLoader.enqueue(req)
+        }
+        lastPreloadedPhotoKey = decision.nextActiveKey
+    }
+    androidx.compose.runtime.DisposableEffect(context) {
+        onDispose {
+            activePhotoPreload?.dispose()
+            activePhotoPreload = null
+            lastPreloadedPhotoKey?.let { key ->
+                SingletonImageLoader.get(context).memoryCache?.remove(MemoryCache.Key(key))
+            }
+            lastPreloadedPhotoKey = null
+        }
+    }
 
     if (layout.isTabletLandscape) {
         TabletLandscapeFlightsScreen(

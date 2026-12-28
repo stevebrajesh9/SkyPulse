@@ -2,11 +2,6 @@ package com.skypulse.flighttracker.feature.settings.faq
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -92,11 +87,34 @@ internal fun FaqSheetContent(
 ) {
     val colors = SkyPulseTheme.colors
     val cornerRadii = LocalDisplayCornerRadii.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scrollState = rememberScrollState()
     var searchQuery by remember { mutableStateOf("") }
     var expandedItemId by remember { mutableStateOf<String?>(null) }
 
-    val filteredCategories = remember(searchQuery) { FaqCatalog.filter(searchQuery) }
+    val localizedCategories = remember(context) {
+        FaqCatalog.categories.map { category ->
+            val title = FaqStringResMapper.titleResFor(category.id)?.let(context::getString) ?: category.title
+            val items = category.items.map { item ->
+                val q = FaqStringResMapper.questionResFor(item.id)?.let(context::getString) ?: item.question
+                val a = FaqStringResMapper.answerResFor(item.id)?.let(context::getString) ?: item.answer
+                item.copy(question = q, answer = a)
+            }
+            category.copy(title = title, items = items)
+        }
+    }
+    val filteredCategories = remember(searchQuery, localizedCategories) {
+        val tokens = searchQuery.trim().lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (tokens.isEmpty()) localizedCategories
+        else localizedCategories.mapNotNull { category ->
+            val catLower = category.title.lowercase()
+            val matched = category.items.filter { item ->
+                val hay = "$catLower ${item.question.lowercase()} ${item.answer.lowercase()}"
+                tokens.all { hay.contains(it) }
+            }
+            if (matched.isEmpty()) null else category.copy(items = matched)
+        }
+    }
     val matchCount = remember(filteredCategories) { filteredCategories.sumOf { it.items.size } }
 
     Column(
@@ -277,14 +295,14 @@ private fun FaqAccordionRow(
     val interaction = remember { MutableInteractionSource() }
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 90f else 0f,
-        animationSpec = if (reducedMotion) snap() else SkyPulseMotion.utilitySpring(),
+        animationSpec = SkyPulseMotion.menuExpandSpec(reducedMotion),
         label = "faqChevron"
     )
     val expandEnter = remember(reducedMotion) {
-        if (reducedMotion) fadeIn() else expandVertically(SkyPulseMotion.utilitySpring()) + fadeIn(SkyPulseMotion.utilityFadeTween())
+        SkyPulseMotion.menuEnterTransition(reducedMotion)
     }
     val expandExit = remember(reducedMotion) {
-        if (reducedMotion) fadeOut() else shrinkVertically(SkyPulseMotion.utilitySpring()) + fadeOut(SkyPulseMotion.tabExitTween())
+        SkyPulseMotion.menuExitTransition(reducedMotion)
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {

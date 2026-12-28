@@ -113,17 +113,11 @@
     <string name="action_share_csv">.CSV शेयर करें</string>
     <string name="settings_import_sync_title">आयात और सिंक</string>
     <string name="settings_import_sync_sub">कैलेंडर, बुकिंग ईमेल, शेयर लिंक और CSV आयात</string>
-    <string name="settings_section_preview">प्रीव्यू और डेमो टूल</string>
-    <string name="settings_preview_title">प्रीव्यू और डेमो टूल</string>
-    <string name="settings_preview_sub">Now Bar जाँचें, लाइव फ़्लाइट सिमुलेट करें या सैंपल लोड करें</string>
-    <string name="status_simulating">सिमुलेशन</string>
-    <string name="status_live">लाइव</string>
     <string name="btn_end_live">रोकें</string>
     <string name="btn_now_bar">Now Bar</string>
     <string name="btn_live_test">लाइव टेस्ट</string>
     <string name="btn_stop_sim">सिम रोकें</string>
     <string name="btn_sim_live">सिमुलेट</string>
-    <string name="btn_samples">सैंपल</string>
     <string name="settings_section_about">परिचय, लाइसेंस और परियोजनाएँ</string>
     <string name="settings_check_updates">अपडेट जाँचें</string>
     <string name="update_checking">जाँच रहे हैं…</string>
@@ -203,7 +197,6 @@
     <string name="attr_subtitle">मैप, लाइव ADS-B रडार, मौसम और ओपन लाइसेंस</string>
     <string name="attr_disclaimer">केवल सूचना हेतु — विमानन नेविगेशन या सुरक्षा-महत्वपूर्ण उपयोग के लिए नहीं।</string>
     <string name="cd_pick_date">तारीख चुनें</string>
-    <string name="label_departure_date">प्रस्थान तारीख</string>
     <string name="notif_channel_live_name">लाइव फ़्लाइट स्थिति</string>
     <string name="notif_channel_live_desc">लॉक स्क्रीन पर रीयल-टाइम फ़्लाइट प्रगति</string>
     <string name="notif_channel_prompt_name">लाइव ट्रैकिंग प्रारंभ अलर्ट</string>

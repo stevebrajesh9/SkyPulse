@@ -38,7 +38,6 @@ import com.skypulse.flighttracker.core.model.flight.AppSettings
 import com.skypulse.flighttracker.core.model.flight.DataProviderMode
 import com.skypulse.flighttracker.core.model.flight.Flight
 import com.skypulse.flighttracker.core.model.clock.FlightClock
-import com.skypulse.flighttracker.core.model.flight.FlightStatus
 import com.skypulse.flighttracker.core.model.flight.ParsedTicketResult
 import com.skypulse.flighttracker.core.model.flight.PassportStats
 import com.skypulse.flighttracker.core.model.flight.RouteMetadata
@@ -64,7 +63,6 @@ import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneId
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicLong
 import com.skypulse.flighttracker.app.MainActivity

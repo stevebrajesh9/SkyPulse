@@ -4,7 +4,6 @@
     <string name="brand_skypulse_upper" translatable="false">SKYPULSE</string>
     <string name="brand_airlabs_url" translatable="false">airlabs.co</string>
     <string name="brand_polyform" translatable="false">PolyForm NC 1.0.0</string>
-    <string name="pnr_label_format" translatable="false">PNR %1$s</string>
     <string name="widget_label_2x1">SkyPulse Flight (2×1)</string>
     <string name="widget_label_2x2">SkyPulse Flight (2×2)</string>
     <string name="widget_label_4x2">SkyPulse Flight (4×2)</string>
@@ -118,17 +117,11 @@
     <string name="action_share_csv">Share .CSV</string>
     <string name="settings_import_sync_title">Import &amp; Sync</string>
     <string name="settings_import_sync_sub">Calendar scan, booking email, share link &amp; CSV import</string>
-    <string name="settings_section_preview">PREVIEW &amp; DEMO TOOLS</string>
-    <string name="settings_preview_title">Preview &amp; Demo Tools</string>
-    <string name="settings_preview_sub">Test Now Bar, simulate a live flight, or load sample trips</string>
-    <string name="status_simulating">Simulating</string>
-    <string name="status_live">Live</string>
     <string name="btn_end_live">End Live</string>
     <string name="btn_now_bar">Now Bar</string>
     <string name="btn_live_test">Live Test</string>
     <string name="btn_stop_sim">Stop Sim</string>
     <string name="btn_sim_live">Sim Live</string>
-    <string name="btn_samples">Samples</string>
     <string name="settings_section_about">ABOUT, LICENSE &amp; FUTURE PROJECTS</string>
     <string name="settings_check_updates">Check for Updates</string>
     <string name="update_checking">Checking…</string>
@@ -208,7 +201,6 @@
     <string name="attr_subtitle">Maps, live ADS-B radar, weather &amp; open licenses</string>
     <string name="attr_disclaimer">Informational only — not intended for aviation navigation or safety-critical use.</string>
     <string name="cd_pick_date">Pick date</string>
-    <string name="label_departure_date">Departure date</string>
     <string name="notif_channel_live_name">Live Flight Status</string>
     <string name="notif_channel_live_desc">Real-time flight progress in Live Updates and Lock Screen</string>
     <string name="notif_channel_prompt_name">Live Tracking Start Alerts</string>

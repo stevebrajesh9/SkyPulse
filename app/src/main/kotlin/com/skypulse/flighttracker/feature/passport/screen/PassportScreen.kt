@@ -1,11 +1,8 @@
 package com.skypulse.flighttracker.feature.passport.screen
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,22 +15,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,24 +35,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import com.skypulse.flighttracker.R
-import com.skypulse.flighttracker.core.directory.airports.AirportDirectory
 import com.skypulse.flighttracker.core.model.flight.Flight
 import com.skypulse.flighttracker.core.model.clock.FlightClock
-import com.skypulse.flighttracker.core.model.clock.LayoverInfo
-import com.skypulse.flighttracker.core.model.clock.LayoverSeverity
 import com.skypulse.flighttracker.core.model.flight.PassportStats
 import com.skypulse.flighttracker.ui.animation.specs.SkyPulseMotion
 import com.skypulse.flighttracker.ui.design.theme.SkyPulseTheme
-import com.skypulse.flighttracker.ui.animation.specs.bouncyPress
 import com.skypulse.flighttracker.ui.design.theme.rememberSkyPulseLayoutMetrics
-import java.util.Locale
+import com.skypulse.flighttracker.feature.passport.stats.PassportBreakdown
 import com.skypulse.flighttracker.feature.passport.stats.PassportBreakdownSection
 import com.skypulse.flighttracker.feature.passport.stats.PassportFilter
 import com.skypulse.flighttracker.feature.passport.stats.PassportFilterStats
@@ -83,7 +65,10 @@ fun PassportScreen(
     use24HourClock: Boolean = true,
     onSelectFlight: (String) -> Unit,
     onDeleteFlight: (String) -> Unit,
-    onShareFlight: (Flight) -> Unit = {}
+    onShareFlight: (Flight) -> Unit = {},
+    externalFilter: PassportFilter? = null,
+    onExternalFilterChange: ((PassportFilter) -> Unit)? = null,
+    onOpenStatsSheet: ((PassportStats, PassportBreakdown, Boolean) -> Unit)? = null
 ) {
     val colors = SkyPulseTheme.colors
     val layout = rememberSkyPulseLayoutMetrics()
@@ -95,7 +80,11 @@ fun PassportScreen(
     val allCompletedFlights = remember(flights, nowMs) {
         flights.filter { (FlightClock.isLandedBeforeNow(it, nowMs) || it.isPast) && !it.cancelled }
     }
-    var activeFilter by remember { mutableStateOf(PassportFilter()) }
+    var localFilter by remember { mutableStateOf(PassportFilter()) }
+    val activeFilter = externalFilter ?: localFilter
+    val updateFilter: (PassportFilter) -> Unit = { next ->
+        if (onExternalFilterChange != null) onExternalFilterChange(next) else localFilter = next
+    }
     val availableYears = remember(allCompletedFlights) { PassportFilterStats.availableYears(allCompletedFlights) }
     val availableAirlines = remember(allCompletedFlights) { PassportFilterStats.availableAirlines(allCompletedFlights) }
     val availableAircraft = remember(allCompletedFlights) { PassportFilterStats.availableAircraft(allCompletedFlights) }
@@ -190,7 +179,7 @@ fun PassportScreen(
                         aircraft = availableAircraft,
                         airports = availableAirports,
                         activeFilter = activeFilter,
-                        onFilterChange = { activeFilter = it }
+                        onFilterChange = updateFilter
                     )
                 }
             }
@@ -210,7 +199,13 @@ fun PassportScreen(
                             animatedOrbits = animatedOrbits,
                             useMetricUnits = useMetricUnits,
                             modifier = Modifier.weight(1.35f),
-                            onClick = if (filteredCompleted.isNotEmpty()) ({ showStatsSheet = true }) else null
+                            onClick = {
+                                if (onOpenStatsSheet != null) {
+                                    onOpenStatsSheet(effectiveStats, breakdown, activeFilter.isActive)
+                                } else {
+                                    showStatsSheet = true
+                                }
+                            }
                         )
                         PassportSideSummaryCard(
                             visitedAirports = visitedAirports,
@@ -231,7 +226,13 @@ fun PassportScreen(
                         animatedOrbits = animatedOrbits,
                         useMetricUnits = useMetricUnits,
                         modifier = Modifier.fillMaxWidth(),
-                        onClick = if (filteredCompleted.isNotEmpty()) ({ showStatsSheet = true }) else null
+                        onClick = {
+                            if (onOpenStatsSheet != null) {
+                                onOpenStatsSheet(effectiveStats, breakdown, activeFilter.isActive)
+                            } else {
+                                showStatsSheet = true
+                            }
+                        }
                     )
                 }
 
@@ -402,52 +403,45 @@ fun PassportScreen(
         }
     }
 
-    AppleSheetOverlay(
-        visible = showStatsSheet,
-        onDismiss = { showStatsSheet = false },
-        heightFraction = 0.85f
-    ) { requestDismiss ->
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-            ) {
-                SheetHeader(
-                    title = "Passport Stats",
-                    onClose = requestDismiss
-                )
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    item {
-                        PassportBreakdownSection(
-                            breakdown = breakdown,
-                            useMetricUnits = useMetricUnits,
-                            onSelectAirport = { iata ->
-                                activeFilter = activeFilter.copy(
-                                    airportIata = if (activeFilter.airportIata == iata) null else iata
-                                )
-                                requestDismiss()
-                            },
-                            onSelectAirline = { al ->
-                                activeFilter = activeFilter.copy(
-                                    airline = if (activeFilter.airline == al) null else al
-                                )
-                                requestDismiss()
-                            },
-                            onSelectAircraft = { ac ->
-                                activeFilter = activeFilter.copy(
-                                    aircraft = if (activeFilter.aircraft == ac) null else ac
-                                )
-                                requestDismiss()
-                            }
+    if (onOpenStatsSheet == null) {
+        AppleSheetOverlay(
+            visible = showStatsSheet,
+            onDismiss = { showStatsSheet = false },
+            heightFraction = 0.85f
+        ) { requestDismiss ->
+            PassportStatsSheetContent(
+                stats = effectiveStats,
+                breakdown = breakdown,
+                isFiltered = activeFilter.isActive,
+                useMetricUnits = useMetricUnits,
+                onSelectAirport = { iata ->
+                    updateFilter(
+                        activeFilter.copy(
+                            airportIata = if (activeFilter.airportIata == iata) null else iata
                         )
-                    }
-                }
-            }
+                    )
+                    requestDismiss()
+                },
+                onSelectAirline = { al ->
+                    updateFilter(
+                        activeFilter.copy(
+                            airline = if (activeFilter.airline == al) null else al
+                        )
+                    )
+                    requestDismiss()
+                },
+                onSelectAircraft = { ac ->
+                    updateFilter(
+                        activeFilter.copy(
+                            aircraft = if (activeFilter.aircraft == ac) null else ac
+                        )
+                    )
+                    requestDismiss()
+                },
+                onClose = requestDismiss
+            )
         }
+    }
 
     pendingDelete?.let { target ->
         AlertDialog(
@@ -475,5 +469,48 @@ fun PassportScreen(
                 }
             }
         )
+    }
+}
+
+/** Shared body for the Passport Stats pop-out sheet (rendered above the bottom navigation bar). */
+@Composable
+fun PassportStatsSheetContent(
+    stats: PassportStats,
+    breakdown: com.skypulse.flighttracker.feature.passport.stats.PassportBreakdown,
+    isFiltered: Boolean,
+    useMetricUnits: Boolean,
+    onSelectAirport: (String) -> Unit,
+    onSelectAirline: (String) -> Unit,
+    onSelectAircraft: (String) -> Unit,
+    onClose: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+    ) {
+        SheetHeader(
+            title = "Passport Stats",
+            subtitle = if (isFiltered) "Filtered logbook breakdown" else "Lifetime flight telemetry",
+            onClose = onClose
+        )
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 56.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                PassportBreakdownSection(
+                    breakdown = breakdown,
+                    stats = stats,
+                    useMetricUnits = useMetricUnits,
+                    onSelectAirport = onSelectAirport,
+                    onSelectAirline = onSelectAirline,
+                    onSelectAircraft = onSelectAircraft
+                )
+            }
+        }
     }
 }

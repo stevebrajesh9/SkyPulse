@@ -2,9 +2,6 @@ package com.skypulse.flighttracker.feature.settings.sections
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -77,12 +74,12 @@ internal fun AppearanceSettingsSection(
 
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = if (reducedMotion) snap() else SkyPulseMotion.snappySpring(),
+        animationSpec = SkyPulseMotion.menuExpandSpec(reducedMotion),
         label = "appearance_chevron"
     )
     val iconChevronRotation by animateFloatAsState(
         targetValue = if (iconChooserExpanded) 180f else 0f,
-        animationSpec = if (reducedMotion) snap() else SkyPulseMotion.snappySpring(),
+        animationSpec = SkyPulseMotion.menuExpandSpec(reducedMotion),
         label = "app_icon_chevron"
     )
 
@@ -121,8 +118,8 @@ internal fun AppearanceSettingsSection(
 
             AnimatedVisibility(
                 visible = expanded,
-                enter = expandVertically(if (reducedMotion) snap() else SkyPulseMotion.effectSpring()),
-                exit = shrinkVertically(if (reducedMotion) snap() else SkyPulseMotion.effectSpring())
+                enter = SkyPulseMotion.menuEnterTransition(reducedMotion),
+                exit = SkyPulseMotion.menuExitTransition(reducedMotion)
             ) {
                 Column {
                     SettingsRowDivider()
@@ -205,8 +202,8 @@ internal fun AppearanceSettingsSection(
 
                     AnimatedVisibility(
                         visible = iconChooserExpanded,
-                        enter = expandVertically(if (reducedMotion) snap() else SkyPulseMotion.effectSpring()),
-                        exit = shrinkVertically(if (reducedMotion) snap() else SkyPulseMotion.effectSpring())
+                        enter = SkyPulseMotion.menuEnterTransition(reducedMotion),
+                        exit = SkyPulseMotion.menuExitTransition(reducedMotion)
                     ) {
                         Column(
                             modifier = Modifier
@@ -292,14 +289,16 @@ internal fun AppearanceSettingsSection(
                         }
                     }
 
-                    SettingsRowDivider()
+                    if (AppLanguageManager.isPerAppLanguageSupported()) {
+                        SettingsRowDivider()
 
-                    SettingsDisclosureRow(
-                        title = stringResource(R.string.settings_language_title),
-                        subtitle = stringResource(R.string.settings_language_picker_subtitle),
-                        trailingText = activeLanguageLabel,
-                        onClick = onOpenLanguagePicker
-                    )
+                        SettingsDisclosureRow(
+                            title = stringResource(R.string.settings_language_title),
+                            subtitle = stringResource(R.string.settings_language_picker_subtitle),
+                            trailingText = activeLanguageLabel,
+                            onClick = onOpenLanguagePicker
+                        )
+                    }
 
                     SettingsRowDivider()
 

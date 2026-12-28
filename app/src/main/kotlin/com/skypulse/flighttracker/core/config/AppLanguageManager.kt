@@ -3,6 +3,7 @@ package com.skypulse.flighttracker.core.config
 import android.app.LocaleManager
 import android.content.Context
 import android.content.res.Configuration
+import android.os.Build
 import android.os.LocaleList
 import androidx.compose.runtime.Immutable
 import com.skypulse.flighttracker.feature.widget.receivers.SkyPulseFlightWidget
@@ -40,18 +41,32 @@ object AppLanguageManager {
     const val TAG_MALAYALAM = "ml"
     const val TAG_JAPANESE = "ja"
     const val TAG_SIMPLIFIED_CHINESE = "zh-Hans"
+    const val TAG_INDONESIAN = "id"
+    const val TAG_KOREAN = "ko"
+    const val TAG_ITALIAN = "it"
+    const val TAG_TURKISH = "tr"
+    const val TAG_ARABIC = "ar"
+    const val TAG_TRADITIONAL_CHINESE = "zh-Hant"
+    const val TAG_RUSSIAN = "ru"
 
-    /** Ordered list of the 9 supported languages displayed in their native autonyms. */
+    /** Ordered list of the 16 supported languages displayed in their native autonyms. */
     val supportedLanguages: List<AppLanguageOption> = listOf(
         AppLanguageOption(TAG_ENGLISH, "English"),
         AppLanguageOption(TAG_SPANISH, "Español"),
         AppLanguageOption(TAG_FRENCH, "Français"),
         AppLanguageOption(TAG_GERMAN, "Deutsch"),
         AppLanguageOption(TAG_PORTUGUESE_BR, "Português"),
+        AppLanguageOption(TAG_ITALIAN, "Italiano"),
+        AppLanguageOption(TAG_TURKISH, "Türkçe"),
+        AppLanguageOption(TAG_RUSSIAN, "Русский"),
+        AppLanguageOption(TAG_ARABIC, "العربية"),
         AppLanguageOption(TAG_HINDI, "हिन्दी"),
         AppLanguageOption(TAG_MALAYALAM, "മലയാളം"),
+        AppLanguageOption(TAG_INDONESIAN, "Bahasa Indonesia"),
+        AppLanguageOption(TAG_KOREAN, "한국어"),
         AppLanguageOption(TAG_JAPANESE, "日本語"),
-        AppLanguageOption(TAG_SIMPLIFIED_CHINESE, "简体中文")
+        AppLanguageOption(TAG_SIMPLIFIED_CHINESE, "简体中文"),
+        AppLanguageOption(TAG_TRADITIONAL_CHINESE, "繁體中文")
     )
 
     private val supportedTags: Set<String> = supportedLanguages.mapNotNullTo(LinkedHashSet()) { it.tag }
@@ -74,9 +89,9 @@ object AppLanguageManager {
         return when (lang) {
             "zh" -> when {
                 script == "hans" -> TAG_SIMPLIFIED_CHINESE
-                script == "hant" -> null
+                script == "hant" -> TAG_TRADITIONAL_CHINESE
                 region == "CN" || region == "SG" -> TAG_SIMPLIFIED_CHINESE
-                region == "TW" || region == "HK" || region == "MO" -> null
+                region == "TW" || region == "HK" || region == "MO" -> TAG_TRADITIONAL_CHINESE
                 else -> null
             }
             "pt" -> TAG_PORTUGUESE_BR
@@ -87,12 +102,23 @@ object AppLanguageManager {
             "hi" -> TAG_HINDI
             "ml" -> TAG_MALAYALAM
             "ja" -> TAG_JAPANESE
+            "id", "in" -> TAG_INDONESIAN
+            "ko" -> TAG_KOREAN
+            "it" -> TAG_ITALIAN
+            "tr" -> TAG_TURKISH
+            "ar" -> TAG_ARABIC
+            "ru" -> TAG_RUSSIAN
             else -> null
         }
     }
 
+    /** True on Android 13+ (API 33+) where framework [LocaleManager] per-app locales are supported. */
+    fun isPerAppLanguageSupported(): Boolean =
+        OsCompatPolicy.supportsPerAppLocaleManager(Build.VERSION.SDK_INT)
+
     /** Returns the active supported BCP-47 tag from [LocaleManager], or `null` for System Default. */
     fun getSelectedLanguageTag(context: Context): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
         val localeManager = context.getSystemService(LocaleManager::class.java) ?: return null
         val locales = localeManager.applicationLocales
         if (locales.isEmpty) return null
@@ -106,10 +132,11 @@ object AppLanguageManager {
     }
 
     /**
-     * Applies the chosen language tag (or `null` for System Default) via Android 14+ [LocaleManager]
+     * Applies the chosen language tag (or `null` for System Default) via Android 13+ [LocaleManager]
      * and refreshes all Glance home-screen widgets asynchronously.
      */
     fun setAppLanguage(context: Context, languageTag: String?) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         val localeManager = context.getSystemService(LocaleManager::class.java) ?: return
         val normalized = resolveSupportedTag(languageTag)
         val targetList = if (normalized == null) {
@@ -121,7 +148,7 @@ object AppLanguageManager {
 
         val appCtx = context.applicationContext
         widgetRefreshScope.launch {
-            runCatching { SkyPulseFlightWidget.updateAllWidgets(appCtx) }
+            suspendRunCatching { SkyPulseFlightWidget.updateAllWidgets(appCtx) }
         }
     }
 

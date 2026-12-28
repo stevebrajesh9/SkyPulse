@@ -132,7 +132,8 @@ abstract class RotateSignGithubReleaseApkTask : DefaultTask() {
         "--ks-pass", "env:SKYPULSE_KS_PASS",
         "--key-pass", "env:SKYPULSE_KEY_PASS",
         "--lineage", lineage!!.absolutePath,
-        "--min-sdk-version", "34",
+        "--min-sdk-version", "31",
+        "--rotation-min-sdk-version", "31",
         "--v1-signing-enabled", "false",
         "--v2-signing-enabled", "false",
         "--v3-signing-enabled", "true",
@@ -199,12 +200,13 @@ android {
 
   defaultConfig {
     applicationId = "com.skypulse.flighttracker"
-    // Supports Android 14+ (API 34+) with enhanced Live Updates on Android 16/17 (API 36+).
+    // Supports Android 12+ (API 31+) with progressive enhancements on Android 13+ (LocaleManager),
+    // Android 14+ (specialUse FGS & rich haptics), and Android 16/17+ (Promoted Live Updates / Now Bar).
     // compileSdk/targetSdk stay at 36; Android 17 runs API-36 packages unchanged.
-    minSdk = 34
+    minSdk = 31
     targetSdk = 36
-    versionCode = 28
-    versionName = "4.4.1"
+    versionCode = 29
+    versionName = "4.4.2"
     buildConfigField("String", "DEFAULT_AIRLABS_API_KEY", "\"\"")
     buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
 
@@ -231,9 +233,9 @@ android {
     }
   }
 
-  // Keep resources strictly for the 9 supported app languages and auto-generate locales_config.xml.
+  // Keep resources strictly for the 16 supported app languages and auto-generate locales_config.xml.
   androidResources {
-    localeFilters += listOf("en", "es", "fr", "de", "pt-rBR", "hi", "ml", "ja", "b+zh+Hans")
+    localeFilters += listOf("en", "es", "fr", "de", "pt-rBR", "hi", "ml", "ja", "b+zh+Hans", "in", "ko", "it", "tr", "ar", "b+zh+Hant", "ru")
     generateLocaleConfig = true
   }
 

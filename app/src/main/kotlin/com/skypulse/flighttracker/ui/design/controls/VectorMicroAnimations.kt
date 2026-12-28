@@ -24,7 +24,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.skypulse.flighttracker.ui.animation.specs.LocalReducedMotion
-import com.skypulse.flighttracker.ui.animation.specs.SkyPulseMotionSpec
 import com.skypulse.flighttracker.ui.design.theme.SkyPulseTheme
 
 /**

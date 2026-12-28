@@ -1,31 +1,21 @@
 package com.skypulse.flighttracker.feature.map.renderer
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -33,27 +23,15 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
-import com.skypulse.flighttracker.core.directory.airports.AirportDirectory
 import com.skypulse.flighttracker.core.directory.world.WorldLandDirectory
 import com.skypulse.flighttracker.core.model.flight.Flight
-import com.skypulse.flighttracker.ui.design.theme.CyanRadar
-import com.skypulse.flighttracker.ui.design.theme.EmeraldPulse
-import com.skypulse.flighttracker.ui.animation.specs.SkyPulseMotion
-import com.skypulse.flighttracker.ui.design.theme.SkyPulseTheme
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.max
-import kotlin.math.min
 
 @Composable
 internal fun RoutesAndAircraftLayer(
@@ -174,9 +152,11 @@ internal fun RoutesAndAircraftLayer(
                 // so completed history arcs don't clutter destination airport pins.
                 val showAircraft = focusedFlight != null || (!flight.isPast && progressPct in 1f..99f)
                 if (showAircraft) {
-                    val planePt = if (flight.liveLat != null && flight.liveLon != null) {
-                        val liveMx = unwrapMercatorNear(WorldLandDirectory.lonToMercatorX(flight.liveLon!!), camera.centerX)
-                        val liveMy = WorldLandDirectory.latToMercatorY(flight.liveLat!!)
+                    val liveLat = flight.liveLat
+                    val liveLon = flight.liveLon
+                    val planePt = if (liveLat != null && liveLon != null) {
+                        val liveMx = unwrapMercatorNear(WorldLandDirectory.lonToMercatorX(liveLon), camera.centerX)
+                        val liveMy = WorldLandDirectory.latToMercatorY(liveLat)
                         camera.project(liveMx, liveMy, w, h)
                     } else {
                         interpolatedPlanePt

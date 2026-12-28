@@ -113,17 +113,11 @@
     <string name="action_share_csv">Compart. .CSV</string>
     <string name="settings_import_sync_title">Importar e sincronizar</string>
     <string name="settings_import_sync_sub">Calendário, e-mail, link e importação CSV</string>
-    <string name="settings_section_preview">PRÉVIA E DEMO</string>
-    <string name="settings_preview_title">Prévia e demo</string>
-    <string name="settings_preview_sub">Teste a Now Bar, simule um voo ou carregue exemplos</string>
-    <string name="status_simulating">Simulando</string>
-    <string name="status_live">Ao vivo</string>
     <string name="btn_end_live">Encerrar</string>
     <string name="btn_now_bar">Now Bar</string>
     <string name="btn_live_test">Teste live</string>
     <string name="btn_stop_sim">Parar sim</string>
     <string name="btn_sim_live">Simular</string>
-    <string name="btn_samples">Exemplos</string>
     <string name="settings_section_about">SOBRE, LICENÇA E PROJETOS</string>
     <string name="settings_check_updates">Verificar atualizações</string>
     <string name="update_checking">Verificando…</string>
@@ -203,7 +197,6 @@
     <string name="attr_subtitle">Mapas, radar ADS-B, clima e licenças abertas</string>
     <string name="attr_disclaimer">Apenas informativo — não destinado à navegação aérea crítica.</string>
     <string name="cd_pick_date">Escolher data</string>
-    <string name="label_departure_date">Data de partida</string>
     <string name="notif_channel_live_name">Status de voo ao vivo</string>
     <string name="notif_channel_live_desc">Progresso do voo em tempo real na tela de bloqueio</string>
     <string name="notif_channel_prompt_name">Alertas de início do rastreamento</string>

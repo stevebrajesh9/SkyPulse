@@ -1,49 +1,23 @@
 package com.skypulse.flighttracker.ui.design.surface
 
-import android.os.Build
 import android.view.RoundedCorner
 import android.view.View
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDefaults
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -63,15 +37,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.skypulse.flighttracker.core.model.flight.ThemeMode
 import com.skypulse.flighttracker.ui.animation.specs.LocalReducedBlur
-import com.skypulse.flighttracker.ui.animation.specs.SkyPulseMotion
 import com.skypulse.flighttracker.ui.design.theme.SkyPulseTheme
 import com.skypulse.flighttracker.ui.animation.specs.bouncyPress
 import dev.chrisbanes.haze.HazeDefaults
@@ -79,10 +48,8 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import com.skypulse.flighttracker.ui.design.theme.LocalSkyPulseColors
@@ -195,7 +162,7 @@ val LocalDisplayCornerRadii = staticCompositionLocalOf { DisplayCornerRadii.Defa
  */
 @Composable
 fun ProvideDisplayCornerRadii(content: @Composable () -> Unit) {
-    if (LocalInspectionMode.current || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+    if (LocalInspectionMode.current) {
         CompositionLocalProvider(
             LocalDisplayCornerRadii provides DisplayCornerRadii.Default,
             content = content
@@ -476,12 +443,13 @@ fun TopStatusBarFade(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(statusBarTop + 26.dp)
+            .height(statusBarTop + 6.dp)
             .background(
                 Brush.verticalGradient(
-                    0.0f to colors.canvas,
-                    0.55f to colors.canvas.copy(alpha = 0.80f),
-                    1.0f to Color.Transparent
+                    0.00f to colors.canvas.copy(alpha = 0.72f),
+                    0.45f to colors.canvas.copy(alpha = 0.36f),
+                    0.78f to colors.canvas.copy(alpha = 0.10f),
+                    1.00f to Color.Transparent
                 )
             )
     )

@@ -80,6 +80,8 @@
     <string name="perm_oneui_sub">Samsung Now Bar にライブピルを表示</string>
     <string name="perm_battery_title">バッテリー制限なし</string>
     <string name="perm_battery_sub">バックグラウンド同期中のスリープ停止を防止</string>
+    <string name="perm_oem_pill_title">ダイナミックピル通知</string>
+    <string name="perm_oem_pill_sub">このOEMの通知ピルやアイランドにライブフライト状況が表示されます</string>
     <string name="perm_fallback_hint">どちらも未許可の場合、1タップで開始する通知を送信します。</string>
     <string name="perm_oneui_tip">One UI ヒント：開発者向けオプションで「すべてのアプリのライブ通知」を有効にしてください。</string>
     <string name="perm_oneui_settings_btn">One UI ライブ設定</string>
@@ -226,6 +228,11 @@
     <string name="notif_chip_taxi">走行中</string>
     <string name="notif_chip_landed">着陸済</string>
     <string name="notif_chip_cancel">欠航</string>
+    <string name="notif_label_gate">搭口</string>
+    <string name="notif_label_terminal">ターミナル</string>
+    <string name="notif_label_seat">座席</string>
+    <string name="notif_label_belt">ベルト</string>
+    <string name="notif_label_eta">到着</string>
     <string name="widget_empty_pill">予定なし・追加</string>
     <string name="widget_empty_short">フライトなし</string>
     <string name="widget_empty_long">予定フライトなし</string>
@@ -236,6 +243,8 @@
     <string name="widget_meta_gate">ゲート</string>
     <string name="widget_meta_belt">手荷物</string>
     <string name="widget_meta_seat">座席</string>
+    <string name="widget_meta_eta">到着</string>
+    <string name="widget_meta_aircraft">機材</string>
     <string name="widget_badge_cancelled">欠航</string>
     <string name="widget_badge_delay">+%1$d分遅延</string>
     <string name="widget_badge_boarding">搭乗中</string>
@@ -245,6 +254,17 @@
     <string name="widget_config_title">ウィジェットの外観</string>
     <string name="widget_config_subtitle">%1$s・ホーム画面での見た目を変更</string>
     <string name="widget_config_style">スタイル</string>
+    <string name="widget_config_save">保存</string>
+    <string name="widget_config_saving">保存中…</string>
+    <string name="widget_config_preview_sample">サンプルフライトのプレビュー</string>
+    <string name="widget_config_preview_live">ライブフライトのプレビュー</string>
+    <string name="widget_theme_glass">グラス</string>
+    <string name="widget_theme_black">ブラック</string>
+    <string name="widget_theme_white">ホワイト</string>
+    <string name="widget_theme_reddot">REDdOt</string>
+    <string name="widget_theme_system">システム</string>
+    <string name="widget_theme_sub_glass">すりガラス</string>
+    <string name="widget_theme_sub_auto">自動</string>
     <string name="passport_action_edit">フライトを編集</string>
     <string name="passport_action_edit_sub">時刻・ターミナル・ゲート・座席・予約番号を更新</string>
     <string name="passport_action_share">フライトを共有</string>

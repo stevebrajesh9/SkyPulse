@@ -264,7 +264,7 @@ internal fun DestinationWeatherTimeBadge(
         Icons.Rounded.WaterDrop -> colors.cyan
         else -> colors.textSecondary
     }
-    val label = remember(airport.zoneId, weather, nowMs / 15_000L, useMetricUnits, use24HourClock) {
+    val label = remember(airport.zoneId, weather, nowMs / 60_000L, useMetricUnits, use24HourClock) {
         FlightClock.formatDestinationWeatherTimeLabel(
             airport = airport,
             weather = weather,

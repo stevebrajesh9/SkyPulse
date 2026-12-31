@@ -80,6 +80,8 @@
     <string name="perm_oneui_sub">Samsung Now Bar\'da canlı uçuş hapını gösterir</string>
     <string name="perm_battery_title">Kısıtlanmamış Pil</string>
     <string name="perm_battery_sub">Arka plan eşitlemesi sırasında Doze duraklamasını önler</string>
+    <string name="perm_oem_pill_title">Dinamik pill bildirimleri</string>
+    <string name="perm_oem_pill_sub">Canlı uçuş durumu bu OEM\'in bildirim pill\'inde veya adasında görünür</string>
     <string name="perm_fallback_hint">İkisi de kapalıysa SkyPulse tek dokunuşlu \"Canlı Takibi Başlat\" uyarısı gönderir.</string>
     <string name="perm_oneui_tip">One UI ipucu: Geliştirici Seçenekleri\'nde \"Tüm uygulamalar için canlı bildirimler\"i açın ve Pili Kısıtlanmamış yapın.</string>
     <string name="perm_oneui_settings_btn">One UI Canlı Ayarları</string>
@@ -226,6 +228,11 @@
     <string name="notif_chip_taxi">TAKSİ</string>
     <string name="notif_chip_landed">İNDİ</string>
     <string name="notif_chip_cancel">İPTAL</string>
+    <string name="notif_label_gate">Kapı</string>
+    <string name="notif_label_terminal">Terminal</string>
+    <string name="notif_label_seat">Koltuk</string>
+    <string name="notif_label_belt">Bant</string>
+    <string name="notif_label_eta">Varış</string>
     <string name="widget_empty_pill">Uçuş yok · Ekle</string>
     <string name="widget_empty_short">Uçuş yok</string>
     <string name="widget_empty_long">Yaklaşan uçuş yok</string>
@@ -236,6 +243,8 @@
     <string name="widget_meta_gate">KAPI</string>
     <string name="widget_meta_belt">BAGAJ</string>
     <string name="widget_meta_seat">KOLTUK</string>
+    <string name="widget_meta_eta">VARIŞ</string>
+    <string name="widget_meta_aircraft">UÇAK</string>
     <string name="widget_badge_cancelled">İPTAL</string>
     <string name="widget_badge_delay">+%1$dD RÖTAR</string>
     <string name="widget_badge_boarding">BİNİŞ</string>
@@ -245,6 +254,17 @@
     <string name="widget_config_title">Widget Görünümü</string>
     <string name="widget_config_subtitle">%1$s · Ana ekran görünümünü özelleştir</string>
     <string name="widget_config_style">STİL</string>
+    <string name="widget_config_save">Kaydet</string>
+    <string name="widget_config_saving">Kaydediliyor…</string>
+    <string name="widget_config_preview_sample">Örnek uçuş önizlemesi</string>
+    <string name="widget_config_preview_live">Canlı uçuş önizlemesi</string>
+    <string name="widget_theme_glass">Cam</string>
+    <string name="widget_theme_black">Siyah</string>
+    <string name="widget_theme_white">Beyaz</string>
+    <string name="widget_theme_reddot">REDdOt</string>
+    <string name="widget_theme_system">Sistem</string>
+    <string name="widget_theme_sub_glass">Buzlu cam</string>
+    <string name="widget_theme_sub_auto">Oto</string>
     <string name="passport_action_edit">Uçuşu Düzenle</string>
     <string name="passport_action_edit_sub">Saat, terminal, kapı, bagaj, koltuk, PNR veya uçak güncelle</string>
     <string name="passport_action_share">Uçuşu Paylaş</string>

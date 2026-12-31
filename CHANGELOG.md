@@ -12,6 +12,31 @@ Newest entries are at the top. Format: **what changed** — *why*.
 
 ---
 
+## [4.4.3] – 2026-12-31
+
+> **Google Play Closed Testing (Join First for Play Store Updates)**
+> - **Google Group (Join Tester Group):** https://groups.google.com/g/skypulse-closed-test
+> - **Opt In (Web):** https://play.google.com/apps/testing/com.skypulse.flighttracker
+> - **Google Play Store Listing:** https://play.google.com/store/apps/details?id=com.skypulse.flighttracker
+
+### AirLabs-First On-Demand Refresh, Widget Mini-Cards, Live Mini-Banners, Cross-OEM Dynamic Surfaces & 120 Hz Micro-Optimizations
+- **AirLabs-first on-demand Refresh & multi-endpoint sync fix** (`core/telemetry/FlightTelemetryService.kt`, `core/state/SkyPulseViewModel.kt`, `feature/live/service/LiveFlightService.kt`, `ManualRefreshAirLabsTests.kt`):
+  - *Fixes Refresh refusing to fetch details outside the T−3h live window:* tapping **Refresh** on a boarding card (or connecting an AirLabs key) now runs with `manualRefresh = true`, prioritizing AirLabs (`/api/v9/flight` → `/api/v9/schedules` → 7-day-cached `/api/v9/routes`) even for flights departing >3h ahead or landed earlier the same day, while automatic background polling keeps `manualRefresh = false` to preserve `$0/month` quota discipline.
+  - *Strict airport-local date & route leg matching:* validates `dep_iata`, `arr_iata`, and departure airport-local calendar date across `/flight`, `/schedules`, and `/routes` so today's landed leg can never overwrite tomorrow's upcoming flight.
+  - *Authoritative `FlightTelemetryMerger` integration & failover polish:* routes AirLabs and Layer 1 ADS-B sync results through `FlightTelemetryMerger.merge` (updating terminal, gate, arrival terminal/gate, baggage belt, aircraft, tail, delay, and estimated schedule times while preserving user seat & PNR and stamping `lastUpdatedEpochMs`), refreshes origin/destination METAR weather alongside manual sync, recognizes backup-only `secondaryAirLabsApiKey` configs, and isolates secondary key 429 cooldowns independently.
+- **Phase-aware Home Screen Widget mini-cards & preview parity** (`feature/widget/theme/WidgetThemeResolver.kt`, `feature/widget/layouts/WidgetMiniCards.kt`, `WidgetMediumBannerLayouts.kt`, `WidgetPillCompactLayouts.kt`, `WidgetEmptyStates.kt`, `feature/widget/config/WidgetConfigScreen.kt`, `WidgetPreviewCards.kt`, `res/drawable*/widget_mini_card.xml`, `res/layout/widget_preview_*.xml`, `WidgetMiniCardTests.kt`):
+  - *At-a-glance operational cards:* adds pure `resolveWidgetMiniCards` (`TERMINAL`, `GATE`, `BELT`, `SEAT`, `ETA`, `AIRCRAFT`, up to 3 cards, zero `"—"` placeholders) rendered across `2×2` Squircle, `4×2` Medium, and `4×3` Banner widgets while preserving the sleek `62dp` `2×1` Pill density and exact `GlanceModifier.defaultWeight()` layout.
+  - *Widget preview & config cleanup:* splits `WidgetConfigPreview.kt` into `WidgetConfigScreen.kt` + `WidgetPreviewCards.kt`, extracts `WidgetEmptyStates.kt`, adds `widget_mini_card.xml` day/night backgrounds, and aligns padding and mini-card previews across all 6 widget XMLs.
+- **Live Notification mini-banners & Cross-OEM dynamic surfaces** (`core/config/OemLiveSurfacePolicy.kt`, `feature/live/notification/LiveFlightNotificationManager.kt`, `LiveNotification{ContentBuilder,LocalizedContent,PromotedStyle,Diagnostics}.kt`, `feature/live/service/TelemetryPollPolicy.kt`, `feature/settings/sections/LiveTrackingSection.kt`, `LiveNotificationMiniBannerTests.kt`, `OemLiveSurfacePolicyTests.kt`):
+  - *Concise notification mini-banners:* adds pure `buildMiniBanners` (≤3 phase-aware pills: Gate/Terminal pre-departure, ETA/Terminal/Gate airborne, Belt/Gate/Terminal landed) and `formatBannerLine` (≤34 chars, null-safe `setSubText`, included in diff-gate `signature()`), keeping the promoted-ongoing `ProgressStyle` contract untouched.
+  - *Cross-OEM dynamic-pill awareness:* adds `OemLiveSurfacePolicy` (`SAMSUNG_NOW_BAR` / `PROMOTED_LIVE_UPDATES` / `STANDARD_ONGOING` + Xiaomi/Redmi/POCO/OPPO/OnePlus/Vivo/Honor/Nothing/Realme detection) surfaced inside Settings → Live Tracking, and modularizes `LiveFlightNotificationManager` + `TelemetryPollPolicy` cleanly.
+- **Cold-start, Zero-Recomposition 120 Hz Compose & MapLibre micro-optimizations** (`core/directory/airports/AirportDirectory.kt`, `core/directory/airlines/AirlineDirectory.kt`, `app/SkyPulseApplication.kt`, `core/storage/flights/FlightRepository.kt`, `app/MainActivity.kt`, `app/SkyPulseAppShell.kt`, `ui/design/sheets/AppleSheet.kt`, `ui/design/controls/LiquidGlassNavigation.kt`, `ui/design/surface/SkyPulseSurface.kt`, `feature/flights/screen/FlightsScreen.kt`, `feature/flights/card/FlightCardChips.kt`, `feature/flights/sheets/{WeatherAnimationCanvas,YourPlaneSheet}.kt`, `feature/map/geometry/FlightArcGeometry.kt`, `feature/map/renderer/{MapLayerStylers,SkyPulseMapView}.kt`, `feature/map/hud/MapScreen.kt`, `feature/passport/{screen/PassportScreen,stats/PassportFilterStats}.kt`, `MicroOptimizationTests.kt`):
+  - *Single-pass startup & Keystore I/O:* single-pass `AirportDirectory.load()` builds `byIata` + `byIcao` with ISO→country caching; loads airports & airlines concurrently on `Dispatchers.IO`; defers `AircraftSpecsDirectory` past `ready`; skips no-op settings/Keystore writes; splits scheduler & diff-gated widget observers.
+  - *Zero-recomposition 120 Hz UI:* moves `AppleSheetOverlay` scrim/border to `drawBehind`/`drawWithCache`, introduces `@Stable SheetDepthState` and minute-quantised `clockMinuteMs`, eliminates per-pixel scroll recompositions via `ScrollTopFade` and lambda-based `PullToMapPill`, caches `ZoneId` + hoisted regexes, and precomputes `FlightArcGeometry.BaseArc` SLERP vectors (~75% fewer trig calls per glide frame) while skipping airport layer rebuilds during glide ticks.
+- **16-Language String Parity & Verification (`versionCode = 30`):** adds 20 localized widget/notification/OEM string keys across all 16 supported languages (`0` `MissingTranslation`), passes **189 JVM unit tests** (`0` failures across `github`, `play`, and `beta`), `0` lint/`NewApi` errors, `0` `!!` assertions, and ships all 3 signed release artifacts (`SkyPulse-v4.4.3-arm64-v8a.apk`, `SkyPulse-v4.4.3-beta-arm64-v8a.apk`, `app-play-release.aab`).
+
+---
+
 ## [4.4.2] – 2026-12-28
 
 > **Google Play Closed Testing (Join First for Play Store Updates)**

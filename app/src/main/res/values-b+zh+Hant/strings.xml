@@ -80,6 +80,8 @@
     <string name="perm_oneui_sub">在 Samsung Now Bar 顯示即時航班膠囊</string>
     <string name="perm_battery_title">電池無限制</string>
     <string name="perm_battery_sub">防止背景同步時遭系統休眠暫停</string>
+    <string name="perm_oem_pill_title">動態膠囊提醒</string>
+    <string name="perm_oem_pill_sub">即時航班狀態會顯示在此 OEM 的通知膠囊或動態島中</string>
     <string name="perm_fallback_hint">若兩者皆未開啟，將改傳一鍵「開始即時追蹤」提醒。</string>
     <string name="perm_oneui_tip">One UI 提示：在開發人員選項開啟「所有應用程式的即時通知」，並將電池設為無限制。</string>
     <string name="perm_oneui_settings_btn">One UI 即時設定</string>
@@ -226,6 +228,11 @@
     <string name="notif_chip_taxi">滑行</string>
     <string name="notif_chip_landed">抵達</string>
     <string name="notif_chip_cancel">取消</string>
+    <string name="notif_label_gate">登機門</string>
+    <string name="notif_label_terminal">航廈</string>
+    <string name="notif_label_seat">座位</string>
+    <string name="notif_label_belt">輸送帶</string>
+    <string name="notif_label_eta">到達</string>
     <string name="widget_empty_pill">無航班 · 點擊新增</string>
     <string name="widget_empty_short">無航班</string>
     <string name="widget_empty_long">無即將出發航班</string>
@@ -236,6 +243,8 @@
     <string name="widget_meta_gate">登機門</string>
     <string name="widget_meta_belt">轉盤</string>
     <string name="widget_meta_seat">座位</string>
+    <string name="widget_meta_eta">到達</string>
+    <string name="widget_meta_aircraft">機型</string>
     <string name="widget_badge_cancelled">已取消</string>
     <string name="widget_badge_delay">延誤 +%1$d 分</string>
     <string name="widget_badge_boarding">登機中</string>
@@ -245,6 +254,17 @@
     <string name="widget_config_title">小工具外觀</string>
     <string name="widget_config_subtitle">%1$s · 自訂主畫面樣式</string>
     <string name="widget_config_style">樣式</string>
+    <string name="widget_config_save">儲存</string>
+    <string name="widget_config_saving">儲存中…</string>
+    <string name="widget_config_preview_sample">範例航班預覽</string>
+    <string name="widget_config_preview_live">即時航班預覽</string>
+    <string name="widget_theme_glass">玻璃</string>
+    <string name="widget_theme_black">黑色</string>
+    <string name="widget_theme_white">白色</string>
+    <string name="widget_theme_reddot">REDdOt</string>
+    <string name="widget_theme_system">系統</string>
+    <string name="widget_theme_sub_glass">磨砂</string>
+    <string name="widget_theme_sub_auto">自動</string>
     <string name="passport_action_edit">編輯航班</string>
     <string name="passport_action_edit_sub">更新時間、航廈、登機門、轉盤、座位、PNR 或機型</string>
     <string name="passport_action_share">分享航班</string>

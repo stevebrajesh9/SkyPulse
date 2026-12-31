@@ -129,15 +129,33 @@ class FlightTelemetryService(
     }
 
     /**
-     * Full telemetry sync: uses AirLabs first when a key is available (for gates, terminals, delays,
-     * and schedule updates) and seamlessly falls back to the Layer 1 keyless ADS-B chain when
-     * AirLabs has no live match, is in 429 cooldown, or no key is configured.
+     * Full telemetry sync: prioritizes AirLabs (primary -> secondary key failover) for gates,
+     * terminals, baggage belts, aircraft, delays, and schedule updates, and falls back to the
+     * Layer 1 keyless ADS-B chain when AirLabs has no match, is in cooldown, or no key is set.
+     *
+     * When [manualRefresh] is `true` (user tapped Refresh or just connected an AirLabs key),
+     * AirLabs `/flight` -> `/schedules` -> cached `/routes` runs even outside the automatic
+     * T-leadHours tracking window so pre-departure (>3h) and recently landed flights can fetch
+     * terminal/gate/baggage/aircraft details on demand. Background polling keeps [manualRefresh]
+     * `false` to preserve `$0/month` quota discipline.
      */
-    suspend fun syncFlight(flight: Flight, settings: AppSettings): LiveTelemetrySyncResult =
+    suspend fun syncFlight(
+        flight: Flight,
+        settings: AppSettings,
+        manualRefresh: Boolean = false
+    ): LiveTelemetrySyncResult =
         withContext(Dispatchers.IO) {
             val now = nowMs()
             val leadHours = settings.effectiveAutoLiveLeadHours
-            if (!isInTrackingWindow(flight, now, leadHours)) {
+            val inWindow = isInTrackingWindow(flight, now, leadHours)
+            val activeKey = resolveActiveAirLabsKey(
+                primaryKey = settings.apiKey,
+                secondaryKey = settings.secondaryAirLabsApiKey,
+                primaryCooldownUntilMs = airLabsBlockedUntil,
+                secondaryCooldownUntilMs = secondaryAirLabsBlockedUntil,
+                nowMs = now
+            )
+            if (!inWindow && (!manualRefresh || activeKey == null)) {
                 val dep = FlightClock.effectiveDeparture(flight)
                 return@withContext LiveTelemetrySyncResult(
                     flight,
@@ -147,27 +165,36 @@ class FlightTelemetryService(
                 )
             }
             try {
-                val activeKey = resolveActiveAirLabsKey(
-                    primaryKey = settings.apiKey,
-                    secondaryKey = settings.secondaryAirLabsApiKey,
-                    primaryCooldownUntilMs = airLabsBlockedUntil,
-                    secondaryCooldownUntilMs = secondaryAirLabsBlockedUntil,
-                    nowMs = now
-                )
                 if (activeKey != null) {
-                    val primary = syncWithAirLabs(flight, activeKey, now)
+                    val primaryIsSecondary = activeKey != settings.apiKey.trim()
+                    val primary = syncWithAirLabs(
+                        flight = flight,
+                        apiKey = activeKey,
+                        now = now,
+                        isSecondary = primaryIsSecondary,
+                        allowScheduleLookup = manualRefresh,
+                        inTrackingWindow = inWindow
+                    )
                     if (primary.liveMatchFound) return@withContext primary
                     val fallbackKey = resolveActiveAirLabsKey(
                         primaryKey = settings.apiKey,
                         secondaryKey = settings.secondaryAirLabsApiKey,
-                        primaryCooldownUntilMs = if (activeKey == settings.apiKey.trim()) Long.MAX_VALUE else airLabsBlockedUntil,
-                        secondaryCooldownUntilMs = if (activeKey == settings.secondaryAirLabsApiKey.trim()) Long.MAX_VALUE else secondaryAirLabsBlockedUntil,
+                        primaryCooldownUntilMs = if (!primaryIsSecondary) Long.MAX_VALUE else airLabsBlockedUntil,
+                        secondaryCooldownUntilMs = if (primaryIsSecondary) Long.MAX_VALUE else secondaryAirLabsBlockedUntil,
                         nowMs = now
                     )
                     if (fallbackKey != null && fallbackKey != activeKey) {
-                        val secondary = syncWithAirLabs(flight, fallbackKey, now)
+                        val secondary = syncWithAirLabs(
+                            flight = flight,
+                            apiKey = fallbackKey,
+                            now = now,
+                            isSecondary = fallbackKey != settings.apiKey.trim(),
+                            allowScheduleLookup = manualRefresh,
+                            inTrackingWindow = inWindow
+                        )
                         if (secondary.liveMatchFound) return@withContext secondary
                     }
+                    if (!inWindow) return@withContext primary
                     val fallback = syncAirborneChain(flight, now)
                     return@withContext if (fallback.liveMatchFound) fallback else primary
                 }
@@ -298,17 +325,24 @@ class FlightTelemetryService(
                             source = sample.providerName
                         )
                     )
-                    val updated = enriched.copy(
+                    val incoming = enriched.copy(
                         live = fix,
-                        flownTrack = FlownTrackHelper.appendFix(enriched.flownTrack, fix),
                         sourceNote = "Live ADS-B (${sample.providerName} · $callsign)"
+                    )
+                    val merged = FlightTelemetryMerger.merge(
+                        existing = enriched,
+                        incoming = incoming,
+                        incomingSource = FlightTelemetryMerger.SOURCE_LIVE_ADSB,
+                        nowMs = now
+                    ).copy(
+                        flownTrack = FlownTrackHelper.appendFix(enriched.flownTrack, fix)
                     )
                     val summary = if (sample.onGround) {
                         "Live radar (${sample.providerName}) • $callsign on ground"
                     } else {
                         "Live radar (${sample.providerName}) • $callsign • ${"%,d".format(Locale.ENGLISH, sample.altitudeFeet)} ft • ${sample.speedKnots} kts"
                     }
-                    return LiveTelemetrySyncResult(updated, summary, liveMatchFound = true)
+                    return LiveTelemetrySyncResult(merged, summary, liveMatchFound = true)
                 }
                 is AdsBProviderOutcome.RateLimited -> {
                     anyRateLimited = true
@@ -979,78 +1013,261 @@ class FlightTelemetryService(
 
     // ------------------------------------------------------------------ AirLabs live sync
 
-    private fun syncWithAirLabs(flight: Flight, apiKey: String, now: Long): LiveTelemetrySyncResult {
+    private suspend fun syncWithAirLabs(
+        flight: Flight,
+        apiKey: String,
+        now: Long,
+        isSecondary: Boolean = false,
+        allowScheduleLookup: Boolean = false,
+        inTrackingWindow: Boolean = true
+    ): LiveTelemetrySyncResult {
         val iataNum = flight.flightNumber.replace(" ", "").uppercase(Locale.ROOT)
-        val url = airLabsFlightBase.toHttpUrl().newBuilder()
-            .addQueryParameter("flight_iata", iataNum)
-            .addQueryParameter("api_key", apiKey)
-            .build()
-        val request = Request.Builder().url(url).header("User-Agent", AppConfig.USER_AGENT).build()
-        client.newCall(request).execute().use { resp ->
-            if (resp.code == 429) {
-                airLabsBlockedUntil = now + AppConfig.AIRLABS_RATE_LIMIT_COOLDOWN_MS
-                onAirLabsCall?.invoke(AirLabsQuotaSnapshot())
-                return LiveTelemetrySyncResult(flight, "Monthly flight feed limit reached; using fallback radar.", false)
-            }
-            if (!resp.isSuccessful) {
-                onAirLabsCall?.invoke(AirLabsQuotaSnapshot())
-                return LiveTelemetrySyncResult(flight, "Flight feed HTTP ${resp.code}", false)
-            }
-            val root = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
-            onAirLabsCall?.invoke(parseAirLabsQuota(root))
+        val icaoCallsign = AirlineDirectory.toIcaoCallsign(flight.flightNumber)
+            .takeIf { it.isNotBlank() && it != iataNum }
+        val flightDate = Instant.ofEpochMilli(flight.departureEpochMs)
+            .atZone(flight.origin.zone)
+            .toLocalDate()
+        val dep = FlightClock.effectiveDeparture(flight)
+        val arr = FlightClock.effectiveArrival(flight)
+        val nearLiveFlightWindow = inTrackingWindow || (now >= dep - 2 * HOUR && now <= arr + 2 * HOUR)
+        val withinScheduleHorizon = now >= dep - 36 * HOUR && now <= arr + 24 * HOUR
 
-            (root["error"] as? JsonObject)?.let { err ->
-                val code = err.strOrNull("code").orEmpty()
-                val msg = err.strOrNull("message") ?: "unknown error"
-                if (code.contains("quota", true) || code.contains("limit", true)) {
-                    airLabsBlockedUntil = now + AppConfig.AIRLABS_QUOTA_COOLDOWN_MS
+        var merged = flight
+        var matched = false
+        var rateLimitedMessage: String? = null
+
+        fun markCooldown(durationMs: Long) {
+            if (isSecondary) {
+                secondaryAirLabsBlockedUntil = now + durationMs
+            } else {
+                airLabsBlockedUntil = now + durationMs
+            }
+        }
+
+        // 1) Live /api/v9/flight lookup when inside or near the live tracking window
+        if (nearLiveFlightWindow) {
+            val url = airLabsFlightBase.toHttpUrl().newBuilder()
+                .addQueryParameter("flight_iata", iataNum)
+                .addQueryParameter("api_key", apiKey)
+                .build()
+            val request = Request.Builder().url(url).header("User-Agent", AppConfig.USER_AGENT).build()
+            client.newCall(request).execute().use { resp ->
+                if (resp.code == 429) {
+                    markCooldown(AppConfig.AIRLABS_RATE_LIMIT_COOLDOWN_MS)
+                    onAirLabsCall?.invoke(AirLabsQuotaSnapshot())
+                    return LiveTelemetrySyncResult(flight, "Monthly flight feed limit reached; using fallback radar.", false)
                 }
-                return LiveTelemetrySyncResult(flight, "Feed: ${redact(msg, apiKey)}", false)
+                if (!resp.isSuccessful) {
+                    onAirLabsCall?.invoke(AirLabsQuotaSnapshot())
+                    if (!allowScheduleLookup) {
+                        return LiveTelemetrySyncResult(flight, "Flight feed HTTP ${resp.code}", false)
+                    }
+                } else {
+                    val root = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                    onAirLabsCall?.invoke(parseAirLabsQuota(root))
+                    val err = root["error"] as? JsonObject
+                    if (err != null) {
+                        val code = err.strOrNull("code").orEmpty()
+                        val msg = err.strOrNull("message") ?: "unknown error"
+                        if (code.contains("quota", true) || code.contains("limit", true)) {
+                            markCooldown(AppConfig.AIRLABS_QUOTA_COOLDOWN_MS)
+                            return LiveTelemetrySyncResult(flight, "Feed: ${redact(msg, apiKey)}", false)
+                        }
+                        if (!allowScheduleLookup) {
+                            return LiveTelemetrySyncResult(flight, "Feed: ${redact(msg, apiKey)}", false)
+                        }
+                    } else {
+                        val data = root["response"] as? JsonObject
+                        if (data != null && matchesFlightLeg(data, flight, flightDate)) {
+                            merged = applyAirLabsPayload(merged, data, now, flightDate)
+                            matched = true
+                        }
+                    }
+                }
             }
+        }
 
-            val data = root["response"] as? JsonObject
-                ?: return LiveTelemetrySyncResult(flight, "No live update for $iataNum yet.", false)
+        // 2) Live /api/v9/schedules lookup (carries upcoming gates, terminals, baggage belts, delays
+        //    and recent landed arrivals matched accurately by airport-local date & route)
+        val needsOperationalFill = merged.terminal.isBlank() ||
+            merged.gate.isBlank() ||
+            merged.arrivalTerminal.isBlank() ||
+            merged.baggageBelt.isBlank() ||
+            merged.aircraftType.isBlank()
+        val shouldCheckSchedules = withinScheduleHorizon &&
+            ((allowScheduleLookup && (!matched || needsOperationalFill)) || (!allowScheduleLookup && !matched))
 
-            val lat = data.dblOrNull("lat")
-            val lon = data.dblOrNull("lng")
-            val status = data.strOrNull("status")?.lowercase(Locale.ROOT).orEmpty()
-            val altFeet = ((data.dblOrNull("alt") ?: 0.0) * 3.28084).roundToInt().coerceAtLeast(0)
-            val knots = ((data.dblOrNull("speed") ?: 0.0) * 0.539957).roundToInt().coerceAtLeast(0)
-            val airborne = status == "en-route" || status == "active"
-            val delay = data.intOrNull("arr_delayed") ?: data.intOrNull("dep_delayed") ?: data.intOrNull("delayed") ?: flight.delayMinutes
-
-            val fix = if (lat != null && lon != null && airborne) {
-                LiveFix(
-                    lat = lat,
-                    lon = lon,
-                    altitudeFeet = altFeet,
-                    speedKnots = knots,
-                    onGround = false,
-                    progressPercent = progressFromPosition(flight, lat, lon),
-                    atEpochMs = now,
-                    providerName = "AirLabs"
+        if (shouldCheckSchedules) {
+            val schedList = runCatching {
+                fetchAirLabsArray(
+                    airLabsSchedulesBase,
+                    mapOf("flight_iata" to iataNum, "limit" to "$AIRLABS_PAGE_LIMIT", "api_key" to apiKey),
+                    apiKey
                 )
-            } else flight.live
+            }.onFailure { err ->
+                val msg = err.message.orEmpty()
+                if (msg.contains("rate limit", true) || msg.contains("quota", true)) {
+                    markCooldown(AppConfig.AIRLABS_RATE_LIMIT_COOLDOWN_MS)
+                    rateLimitedMessage = "Monthly flight feed limit reached; using fallback radar."
+                }
+            }.getOrDefault(JsonArray(emptyList()))
 
-            val reg = data.strOrNull("reg_number")
-            val hex = data.strOrNull("hex")?.lowercase(Locale.ROOT)
-            val updated = flight.copy(
-                terminal = data.strOrNull("dep_terminal") ?: flight.terminal,
-                gate = data.strOrNull("dep_gate") ?: flight.gate,
-                arrivalTerminal = data.strOrNull("arr_terminal") ?: flight.arrivalTerminal,
-                arrivalGate = data.strOrNull("arr_gate") ?: flight.arrivalGate,
-                baggageBelt = data.strOrNull("arr_baggage") ?: flight.baggageBelt,
-                tailNumber = reg ?: flight.tailNumber,
-                aircraftRegistration = flight.aircraftRegistration?.takeIf { it.isNotBlank() } ?: reg,
-                icao24Hex = flight.icao24Hex?.takeIf { it.isNotBlank() } ?: hex,
-                aircraftType = flight.aircraftType.ifBlank { data.strOrNull("aircraft_icao").orEmpty() },
-                delayMinutes = delay.coerceAtLeast(0),
-                cancelled = status == "cancelled",
-                live = fix,
-                flownTrack = if (fix != null && airborne) FlownTrackHelper.appendFix(flight.flownTrack, fix) else flight.flownTrack,
-                sourceNote = "Live Flight Feed"
+            val schedMatch = schedList.firstNotNullOfOrNull { el ->
+                val obj = el as? JsonObject ?: return@firstNotNullOfOrNull null
+                if (!matchesFlightNumber(obj, flight.flightNumber, icaoCallsign)) return@firstNotNullOfOrNull null
+                if (!matchesFlightLeg(obj, flight, flightDate)) return@firstNotNullOfOrNull null
+                obj
+            }
+            if (schedMatch != null) {
+                merged = applyAirLabsPayload(merged, schedMatch, now, flightDate)
+                matched = true
+            }
+        }
+
+        val limitMsg = rateLimitedMessage
+        if (limitMsg != null && !matched) {
+            return LiveTelemetrySyncResult(flight, limitMsg, false)
+        }
+
+        // 3) On manual refresh, fall back to 7-day-cached /api/v9/routes for future flights beyond
+        //    AirLabs' ~10h schedules horizon (populates terminal, arrival terminal, aircraft & times)
+        if (allowScheduleLookup && !matched) {
+            var routeObjs = runCatching {
+                fetchAirLabsRoutesPaginated(
+                    cacheKey = "ROUTES_FLIGHT_$iataNum",
+                    baseParams = mapOf("flight_iata" to iataNum),
+                    apiKey = apiKey
+                )
+            }.getOrDefault(emptyList())
+            if (routeObjs.isEmpty() && icaoCallsign != null) {
+                routeObjs = runCatching {
+                    fetchAirLabsRoutesPaginated(
+                        cacheKey = "ROUTES_FLIGHT_ICAO_$icaoCallsign",
+                        baseParams = mapOf("flight_icao" to icaoCallsign),
+                        apiKey = apiKey
+                    )
+                }.getOrDefault(emptyList())
+            }
+            val routeMatch = routeObjs.firstOrNull { obj ->
+                operatesOnDay(obj, flightDate) &&
+                    matchesFlightNumber(obj, flight.flightNumber, icaoCallsign) &&
+                    matchesRouteAirports(obj, flight)
+            }
+            if (routeMatch != null) {
+                merged = applyAirLabsPayload(merged, routeMatch, now, flightDate)
+                matched = true
+            }
+        }
+
+        if (!matched) {
+            return LiveTelemetrySyncResult(
+                flight,
+                if (allowScheduleLookup) "No AirLabs update for $iataNum on ${flight.flightDate} yet."
+                else "No live update for $iataNum yet.",
+                false
             )
-            return LiveTelemetrySyncResult(updated, "Synced $iataNum live status.", true)
+        }
+
+        val diff = com.skypulse.flighttracker.core.storage.flights.describeMergedFlightChanges(flight, merged)
+        val summary = if (diff.isNotBlank()) {
+            "Synced $iataNum via AirLabs ($diff)"
+        } else {
+            "Synced $iataNum live status."
+        }
+        return LiveTelemetrySyncResult(merged, summary, true)
+    }
+
+    private fun matchesRouteAirports(obj: JsonObject, flight: Flight): Boolean {
+        val depIata = obj.strOrNull("dep_iata")
+        if (depIata != null && !depIata.equals(flight.origin.iata, ignoreCase = true)) return false
+        val arrIata = obj.strOrNull("arr_iata")
+        if (arrIata != null && !arrIata.equals(flight.destination.iata, ignoreCase = true)) return false
+        return true
+    }
+
+    private fun matchesFlightLeg(obj: JsonObject, flight: Flight, flightDate: LocalDate): Boolean {
+        if (!matchesRouteAirports(obj, flight)) return false
+        return matchesAirportLocalDate(obj, flightDate, flight.origin)
+    }
+
+    private fun applyAirLabsPayload(
+        base: Flight,
+        data: JsonObject,
+        now: Long,
+        flightDate: LocalDate
+    ): Flight {
+        val lat = data.dblOrNull("lat")
+        val lon = data.dblOrNull("lng")
+        val status = data.strOrNull("status")?.lowercase(Locale.ROOT).orEmpty()
+        val altFeet = ((data.dblOrNull("alt") ?: 0.0) * 3.28084).roundToInt().coerceAtLeast(0)
+        val knots = ((data.dblOrNull("speed") ?: 0.0) * 0.539957).roundToInt().coerceAtLeast(0)
+        val airborne = status == "en-route" || status == "active"
+        val delay = data.intOrNull("arr_delayed")
+            ?: data.intOrNull("dep_delayed")
+            ?: data.intOrNull("delayed")
+            ?: base.delayMinutes
+
+        val fix = if (lat != null && lon != null && airborne) {
+            LiveFix(
+                lat = lat,
+                lon = lon,
+                altitudeFeet = altFeet,
+                speedKnots = knots,
+                onGround = false,
+                progressPercent = progressFromPosition(base, lat, lon),
+                atEpochMs = now,
+                providerName = "AirLabs"
+            )
+        } else null
+
+        var updatedDepMs = base.departureEpochMs
+        var updatedArrMs = base.arrivalEpochMs
+        if (base.hasEstimatedTimes) {
+            val depLocal = parseClockTime(data.strOrNull("dep_time"))
+            if (depLocal != null) {
+                val arrLocal = parseClockTime(data.strOrNull("arr_time"))
+                val rebuilt = FlightFactory.create(
+                    flightNumber = base.flightNumber,
+                    origin = base.origin,
+                    destination = base.destination,
+                    date = flightDate,
+                    departureLocal = depLocal,
+                    arrivalLocal = arrLocal
+                )
+                updatedDepMs = rebuilt.departureEpochMs
+                updatedArrMs = rebuilt.arrivalEpochMs
+            }
+        }
+
+        val reg = data.strOrNull("reg_number")
+        val hex = data.strOrNull("hex")?.lowercase(Locale.ROOT)
+        val incoming = base.copy(
+            departureEpochMs = updatedDepMs,
+            arrivalEpochMs = updatedArrMs,
+            terminal = data.strOrNull("dep_terminal").orEmpty(),
+            gate = data.strOrNull("dep_gate").orEmpty(),
+            arrivalTerminal = data.strOrNull("arr_terminal").orEmpty(),
+            arrivalGate = data.strOrNull("arr_gate").orEmpty(),
+            baggageBelt = data.strOrNull("arr_baggage").orEmpty(),
+            tailNumber = reg.orEmpty(),
+            aircraftRegistration = reg,
+            icao24Hex = hex,
+            aircraftType = data.strOrNull("aircraft_icao").orEmpty(),
+            delayMinutes = delay.coerceAtLeast(0),
+            cancelled = status == "cancelled",
+            live = fix,
+            sourceNote = "Live Flight Feed"
+        )
+        val merged = FlightTelemetryMerger.merge(
+            existing = base,
+            incoming = incoming,
+            incomingSource = FlightTelemetryMerger.SOURCE_AIRLABS,
+            nowMs = now
+        )
+        return if (fix != null && airborne) {
+            merged.copy(flownTrack = FlownTrackHelper.appendFix(merged.flownTrack, fix))
+        } else {
+            merged
         }
     }
 

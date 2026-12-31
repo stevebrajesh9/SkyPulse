@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -440,17 +441,47 @@ fun AdaptiveFrostedCard(
 fun TopStatusBarFade(modifier: Modifier = Modifier) {
     val colors = SkyPulseTheme.colors
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val brush = remember(colors.canvas) {
+        Brush.verticalGradient(
+            0.00f to colors.canvas.copy(alpha = 0.72f),
+            0.45f to colors.canvas.copy(alpha = 0.36f),
+            0.78f to colors.canvas.copy(alpha = 0.10f),
+            1.00f to Color.Transparent
+        )
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(statusBarTop + 6.dp)
-            .background(
-                Brush.verticalGradient(
-                    0.00f to colors.canvas.copy(alpha = 0.72f),
-                    0.45f to colors.canvas.copy(alpha = 0.36f),
-                    0.78f to colors.canvas.copy(alpha = 0.10f),
-                    1.00f to Color.Transparent
-                )
+            .background(brush)
+    )
+}
+
+/**
+ * Draw-phase scroll top fade gradient: remembers its brush once per canvas color and reads
+ * scroll progress strictly inside `graphicsLayer` so scrolling causes zero recompositions.
+ */
+@Composable
+fun ScrollTopFade(
+    alphaProvider: () -> Float,
+    height: Dp,
+    modifier: Modifier = Modifier
+) {
+    val colors = SkyPulseTheme.colors
+    val brush = remember(colors.canvas) {
+        Brush.verticalGradient(
+            listOf(
+                colors.canvas.copy(alpha = 0.96f),
+                colors.canvas.copy(alpha = 0.58f),
+                Color.Transparent
             )
+        )
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .graphicsLayer { alpha = alphaProvider().coerceIn(0f, 1f) }
+            .background(brush)
     )
 }

@@ -80,6 +80,8 @@
     <string name="perm_oneui_sub">삼성 Now Bar에 실시간 항공편 필 표시</string>
     <string name="perm_battery_title">배터리 제한 없음</string>
     <string name="perm_battery_sub">백그라운드 동기화 중 절전 중단을 방지</string>
+    <string name="perm_oem_pill_title">다이내믹 필 알림</string>
+    <string name="perm_oem_pill_sub">이 OEM의 알림 필 또는 아일랜드에 라이브 비행기 상태가 표시됩니다</string>
     <string name="perm_fallback_hint">둘 다 꺼져 있으면 원탭 \"실시간 추적 시작\" 알림을 보냅니다.</string>
     <string name="perm_oneui_tip">One UI 팁: 개발자 옵션에서 \"모든 앱의 실시간 알림\"을 켜고 배터리를 제한 없음으로 설정하세요.</string>
     <string name="perm_oneui_settings_btn">One UI 실시간 설정</string>
@@ -226,6 +228,11 @@
     <string name="notif_chip_taxi">이동</string>
     <string name="notif_chip_landed">착륙</string>
     <string name="notif_chip_cancel">결항</string>
+    <string name="notif_label_gate">게이트</string>
+    <string name="notif_label_terminal">터미널</string>
+    <string name="notif_label_seat">좌석</string>
+    <string name="notif_label_belt">벨트</string>
+    <string name="notif_label_eta">도착</string>
     <string name="widget_empty_pill">항공편 없음 · 탭하여 추가</string>
     <string name="widget_empty_short">없음</string>
     <string name="widget_empty_long">예정된 항공편 없음</string>
@@ -236,6 +243,8 @@
     <string name="widget_meta_gate">탑승구</string>
     <string name="widget_meta_belt">수하물</string>
     <string name="widget_meta_seat">좌석</string>
+    <string name="widget_meta_eta">도착</string>
+    <string name="widget_meta_aircraft">기종</string>
     <string name="widget_badge_cancelled">결항</string>
     <string name="widget_badge_delay">+%1$d분 지연</string>
     <string name="widget_badge_boarding">탑승</string>
@@ -245,6 +254,17 @@
     <string name="widget_config_title">위젯 디자인</string>
     <string name="widget_config_subtitle">%1$s · 홈 화면 스타일 설정</string>
     <string name="widget_config_style">스타일</string>
+    <string name="widget_config_save">저장</string>
+    <string name="widget_config_saving">저장 중…</string>
+    <string name="widget_config_preview_sample">샘플 비행기 미리보기</string>
+    <string name="widget_config_preview_live">라이브 비행기 미리보기</string>
+    <string name="widget_theme_glass">유리</string>
+    <string name="widget_theme_black">블랙</string>
+    <string name="widget_theme_white">화이트</string>
+    <string name="widget_theme_reddot">REDdOt</string>
+    <string name="widget_theme_system">시스템</string>
+    <string name="widget_theme_sub_glass">프로스티드</string>
+    <string name="widget_theme_sub_auto">자동</string>
     <string name="passport_action_edit">항공편 편집</string>
     <string name="passport_action_edit_sub">시간, 터미널, 탑승구, 수하물, 좌석, PNR, 기종 수정</string>
     <string name="passport_action_share">항공편 공유</string>

@@ -80,6 +80,8 @@
     <string name="perm_oneui_sub">يعرض بطاقة الرحلة المباشرة في شريط Samsung Now Bar</string>
     <string name="perm_battery_title">بطارية غير مقيدة</string>
     <string name="perm_battery_sub">يمنع توقف المزامنة أثناء وضع السكون</string>
+    <string name="perm_oem_pill_title">تنبيهات الشريط الديناميكي</string>
+    <string name="perm_oem_pill_sub">تظهر حالة الرحلة المباشرة في شريط الإشعارات أو الجزيرة لهذا الشركة</string>
     <string name="perm_fallback_hint">بدون أي منهما، يرسل SkyPulse تنبيهاً بلمسة واحدة \"بدء التتبع\".</string>
     <string name="perm_oneui_tip">نصيحة One UI: فعّل \"الإشعارات المباشرة لجميع التطبيقات\" من خيارات المطور واجعل البطارية غير مقيدة.</string>
     <string name="perm_oneui_settings_btn">إعدادات One UI المباشرة</string>
@@ -226,6 +228,11 @@
     <string name="notif_chip_taxi">مدرج</string>
     <string name="notif_chip_landed">هبطت</string>
     <string name="notif_chip_cancel">ملغاة</string>
+    <string name="notif_label_gate">البوابة</string>
+    <string name="notif_label_terminal">المبنى</string>
+    <string name="notif_label_seat">المقعد</string>
+    <string name="notif_label_belt">حزام الأمتعة</string>
+    <string name="notif_label_eta">الوصول</string>
     <string name="widget_empty_pill">لا رحلات · اضغط للإضافة</string>
     <string name="widget_empty_short">لا رحلات</string>
     <string name="widget_empty_long">لا توجد رحلات قادمة</string>
@@ -236,6 +243,8 @@
     <string name="widget_meta_gate">البوابة</string>
     <string name="widget_meta_belt">الأمتعة</string>
     <string name="widget_meta_seat">المقعد</string>
+    <string name="widget_meta_eta">الوصول</string>
+    <string name="widget_meta_aircraft">الطائرة</string>
     <string name="widget_badge_cancelled">ملغاة</string>
     <string name="widget_badge_delay">تأخير +%1$dد</string>
     <string name="widget_badge_boarding">صعود</string>
@@ -245,6 +254,17 @@
     <string name="widget_config_title">مظهر الأداة</string>
     <string name="widget_config_subtitle">%1$s · خصص مظهرها على الشاشة الرئيسية</string>
     <string name="widget_config_style">النمط</string>
+    <string name="widget_config_save">حفظ</string>
+    <string name="widget_config_saving">جارٍ الحفظ…</string>
+    <string name="widget_config_preview_sample">معاينة رحلة تجريبية</string>
+    <string name="widget_config_preview_live">معاينة الرحلة المباشرة</string>
+    <string name="widget_theme_glass">زجاجي</string>
+    <string name="widget_theme_black">أسود</string>
+    <string name="widget_theme_white">أبيض</string>
+    <string name="widget_theme_reddot">REDdOt</string>
+    <string name="widget_theme_system">النظام</string>
+    <string name="widget_theme_sub_glass">مُجمّد</string>
+    <string name="widget_theme_sub_auto">تلقائي</string>
     <string name="passport_action_edit">تعديل الرحلة</string>
     <string name="passport_action_edit_sub">تحديث الأوقات أو المبنى أو البوابة أو المقعد أو PNR أو الطائرة</string>
     <string name="passport_action_share">مشاركة الرحلة</string>

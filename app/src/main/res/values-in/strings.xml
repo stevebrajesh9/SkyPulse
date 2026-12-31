@@ -80,6 +80,8 @@
     <string name="perm_oneui_sub">Tampilkan pil penerbangan langsung di Samsung Now Bar</string>
     <string name="perm_battery_title">Baterai Tanpa Batas</string>
     <string name="perm_battery_sub">Cegah jeda Doze saat sinkronisasi latar belakang</string>
+    <string name="perm_oem_pill_title">Alert pil dinamis</string>
+    <string name="perm_oem_pill_sub">Status penerbangan langsung muncul di pil atau pulau notifikasi OEM ini</string>
     <string name="perm_fallback_hint">Tanpa keduanya, SkyPulse mengirim notifikasi 1 ketuk \"Mulai Pelacakan\".</string>
     <string name="perm_oneui_tip">Tips One UI: aktifkan \"Notifikasi langsung untuk semua aplikasi\" di Opsi Pengembang dan atur Baterai ke Tanpa Batas.</string>
     <string name="perm_oneui_settings_btn">Setelan Live One UI</string>
@@ -226,6 +228,11 @@
     <string name="notif_chip_taxi">TAKSI</string>
     <string name="notif_chip_landed">TIBA</string>
     <string name="notif_chip_cancel">BATAL</string>
+    <string name="notif_label_gate">Gerbang</string>
+    <string name="notif_label_terminal">Terminal</string>
+    <string name="notif_label_seat">Kursi</string>
+    <string name="notif_label_belt">Belt</string>
+    <string name="notif_label_eta">Kedatangan</string>
     <string name="widget_empty_pill">Belum ada · Ketuk tambah</string>
     <string name="widget_empty_short">Kosong</string>
     <string name="widget_empty_long">Belum ada penerbangan</string>
@@ -236,6 +243,8 @@
     <string name="widget_meta_gate">GERBANG</string>
     <string name="widget_meta_belt">BAGASI</string>
     <string name="widget_meta_seat">KURSI</string>
+    <string name="widget_meta_eta">KEDATANGAN</string>
+    <string name="widget_meta_aircraft">PESAWAT</string>
     <string name="widget_badge_cancelled">BATAL</string>
     <string name="widget_badge_delay">+%1$dM DELAY</string>
     <string name="widget_badge_boarding">BOARDING</string>
@@ -245,6 +254,17 @@
     <string name="widget_config_title">Tampilan Widget</string>
     <string name="widget_config_subtitle">%1$s · Sesuaikan tampilan di layar utama</string>
     <string name="widget_config_style">GAYA</string>
+    <string name="widget_config_save">Simpan</string>
+    <string name="widget_config_saving">Menyimpan…</string>
+    <string name="widget_config_preview_sample">Pratinjau penerbangan contoh</string>
+    <string name="widget_config_preview_live">Pratinjau penerbangan langsung</string>
+    <string name="widget_theme_glass">Kaca</string>
+    <string name="widget_theme_black">Hitam</string>
+    <string name="widget_theme_white">Putih</string>
+    <string name="widget_theme_reddot">REDdOt</string>
+    <string name="widget_theme_system">Sistem</string>
+    <string name="widget_theme_sub_glass">Berkabut</string>
+    <string name="widget_theme_sub_auto">Auto</string>
     <string name="passport_action_edit">Edit Penerbangan</string>
     <string name="passport_action_edit_sub">Perbarui waktu, terminal, gerbang, bagasi, kursi, PNR, atau pesawat</string>
     <string name="passport_action_share">Bagikan Penerbangan</string>

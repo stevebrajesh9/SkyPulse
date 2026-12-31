@@ -166,8 +166,6 @@ internal fun AppleLiquidGlassBottomBar(
                     label = "lens_scale_y"
                 )
 
-                val currentOffsetPx = lensOffsetPx.value.coerceIn(0f, maxOffsetPx)
-
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -228,7 +226,7 @@ internal fun AppleLiquidGlassBottomBar(
                         shape = RoundedCornerShape(50),
                         border = BorderStroke(0.6.dp, colors.glassPillLensBorder),
                         modifier = Modifier
-                            .offset { IntOffset(currentOffsetPx.roundToInt(), 0) }
+                            .offset { IntOffset(lensOffsetPx.value.coerceIn(0f, maxOffsetPx).roundToInt(), 0) }
                             .width(slotWidthDp)
                             .fillMaxHeight()
                             .graphicsLayer {
@@ -341,7 +339,7 @@ internal fun FloatingStatusBanner(
         if (statusBanner != null) lastNonNullBanner = statusBanner
     }
     val displayBanner = statusBanner ?: lastNonNullBanner
-    val bannerShape = RoundedCornerShape(26.dp)
+    val bannerShape = remember { RoundedCornerShape(26.dp) }
 
     AnimatedVisibility(
         visible = statusBanner != null,

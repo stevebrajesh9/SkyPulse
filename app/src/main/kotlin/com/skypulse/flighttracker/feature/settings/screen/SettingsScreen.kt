@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.skypulse.flighttracker.BuildConfig
 import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.config.AppLanguageManager
+import com.skypulse.flighttracker.core.config.OemLiveSurfacePolicy
 import com.skypulse.flighttracker.core.model.flight.AppSettings
 import com.skypulse.flighttracker.core.model.flight.Flight
 import com.skypulse.flighttracker.core.updater.AppUpdateState
@@ -108,6 +109,7 @@ fun SettingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scrollState = rememberScrollState()
     val isSamsung = remember { LiveFlightNotificationManager.isSamsungDevice() }
+    val isDynamicPillOem = remember { OemLiveSurfacePolicy.isKnownDynamicPillOem(Build.MANUFACTURER) }
     val supportsPromoted = remember { LiveFlightNotificationManager.supportsPromotedLiveUpdates() }
 
     var notificationsAllowed by remember { mutableStateOf(LiveFlightNotificationManager.areNotificationsEnabled(context)) }
@@ -195,6 +197,7 @@ fun SettingsScreen(
                     LiveTrackingSettingsSection(
                         settings = settings,
                         isSamsung = isSamsung,
+                        isDynamicPillOem = isDynamicPillOem,
                         supportsPromoted = supportsPromoted,
                         notificationsAllowed = notificationsAllowed,
                         promotedAllowed = promotedAllowed,

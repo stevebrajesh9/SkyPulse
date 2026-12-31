@@ -91,6 +91,7 @@ import com.skypulse.flighttracker.core.model.flight.FlightStatus
 import com.skypulse.flighttracker.ui.design.surface.AdaptiveFrostedCard
 import com.skypulse.flighttracker.ui.design.surface.LiquidGlassCircleButton
 import com.skypulse.flighttracker.ui.design.surface.LocalDisplayCornerRadii
+import com.skypulse.flighttracker.ui.design.surface.ScrollTopFade
 import com.skypulse.flighttracker.ui.design.surface.TopStatusBarFade
 import com.skypulse.flighttracker.ui.animation.specs.LocalReducedMotion
 import com.skypulse.flighttracker.ui.animation.specs.SkyPulseMotion
@@ -365,7 +366,7 @@ fun FlightsScreen(
     ) {
         val isCompact = maxWidth < 385.dp
         val sidePad = if (isCompact) 14.dp else 20.dp
-        val mapWindowHeight = (maxHeight * 0.30f).coerceIn(180.dp, 280.dp)
+        val mapWindowHeight = (maxHeight * 0.405f).coerceIn(220.dp, 376.dp)
 
         // Shared permanent top status-bar fade gradient
         TopStatusBarFade(modifier = Modifier.align(Alignment.TopCenter))
@@ -377,12 +378,12 @@ fun FlightsScreen(
                 .graphicsLayer {
                     translationY = with(density) { dampedPullDp.dp.toPx() }
                 }
-                .padding(top = (mapWindowHeight - 64.dp).coerceAtLeast(120.dp))
+                .padding(top = (mapWindowHeight - 36.dp).coerceAtLeast(140.dp))
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.18f to colors.canvas.copy(alpha = 0.88f),
-                        0.32f to colors.canvas,
+                        0.12f to colors.canvas.copy(alpha = 0.88f),
+                        0.22f to colors.canvas,
                         1.0f to colors.canvas
                     )
                 )
@@ -562,107 +563,112 @@ fun FlightsScreen(
             }
         }
 
-        // Subtle frosted Pull-to-Map pill revealed during deliberate downward pull at scroll top
-        if (dampedPullDp > 8f) {
-            val pillAlpha = ((dampedPullDp - 8f) / 36f).coerceIn(0f, 1f)
-            val pillScale = 0.90f + 0.10f * pullProgress
-            val pillBg by animateColorAsState(
-                targetValue = if (mapThresholdReached) colors.inverseSurface else colors.cardElevated.copy(alpha = 0.88f),
-                animationSpec = SkyPulseMotion.effectSpring(),
-                label = "pull_map_pill_bg"
-            )
-            val pillFg by animateColorAsState(
-                targetValue = if (mapThresholdReached) colors.inverseOnSurface else colors.textPrimary,
-                animationSpec = SkyPulseMotion.effectSpring(),
-                label = "pull_map_pill_fg"
-            )
-            Box(
+        // Subtle frosted Pull-to-Map pill revealed during deliberate downward pull at scroll top.
+        // Reads pull offset strictly inside graphicsLayer so pulling never recomposes FlightsScreen.
+        val showPullPill by remember { derivedStateOf { dampedPullDp > 8f } }
+        if (showPullPill) {
+            PullToMapPill(
+                dampedPullDpProvider = { dampedPullDp },
+                pullProgressProvider = { pullProgress },
+                mapThresholdReached = mapThresholdReached,
+                hazeState = hazeState,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = (16f + dampedPullDp * 0.34f).coerceAtMost(72f).dp)
-                    .graphicsLayer {
-                        alpha = pillAlpha
-                        scaleX = pillScale
-                        scaleY = pillScale
-                    }
-            ) {
-                if (mapThresholdReached) {
-                    Surface(
-                        color = pillBg,
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, colors.inverseSurface)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Map,
-                                contentDescription = null,
-                                tint = pillFg,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.flights_pull_release),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = pillFg
-                            )
-                        }
-                    }
-                } else {
-                    AdaptiveFrostedCard(
-                        shape = RoundedCornerShape(50),
-                        hazeState = hazeState,
-                        borderColor = colors.cardBorder
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = null,
-                                tint = pillFg,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.flights_pull_more),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = pillFg
-                            )
-                        }
-                    }
-                }
-            }
+            )
         }
 
-        // Smooth top fade scrim under status bar when scrolled
-        val topFadeAlpha by animateFloatAsState(
-            targetValue = (scrollState.value / 120f).coerceIn(0f, 1f),
-            animationSpec = SkyPulseMotion.effectSpring(),
-            label = "flights_top_fade"
+        // Smooth top fade scrim under status bar when scrolled (draw-phase alpha read)
+        ScrollTopFade(
+            alphaProvider = { (scrollState.value / 120f).coerceIn(0f, 1f) },
+            height = 92.dp,
+            modifier = Modifier.align(Alignment.TopCenter)
         )
-        if (topFadeAlpha > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(92.dp)
-                    .align(Alignment.TopCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                colors.canvas.copy(alpha = 0.94f * topFadeAlpha),
-                                colors.canvas.copy(alpha = 0.55f * topFadeAlpha),
-                                Color.Transparent
-                            )
-                        )
+    }
+}
+
+@Composable
+private fun PullToMapPill(
+    dampedPullDpProvider: () -> Float,
+    pullProgressProvider: () -> Float,
+    mapThresholdReached: Boolean,
+    hazeState: HazeState?,
+    modifier: Modifier = Modifier
+) {
+    val colors = SkyPulseTheme.colors
+    val density = LocalDensity.current
+    val pillBg by animateColorAsState(
+        targetValue = if (mapThresholdReached) colors.inverseSurface else colors.cardElevated.copy(alpha = 0.88f),
+        animationSpec = SkyPulseMotion.effectSpring(),
+        label = "pull_map_pill_bg"
+    )
+    val pillFg by animateColorAsState(
+        targetValue = if (mapThresholdReached) colors.inverseOnSurface else colors.textPrimary,
+        animationSpec = SkyPulseMotion.effectSpring(),
+        label = "pull_map_pill_fg"
+    )
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                val pullDp = dampedPullDpProvider()
+                val progress = pullProgressProvider()
+                alpha = ((pullDp - 8f) / 36f).coerceIn(0f, 1f)
+                val s = 0.90f + 0.10f * progress
+                scaleX = s
+                scaleY = s
+                translationY = with(density) { (16f + pullDp * 0.34f).coerceAtMost(72f).dp.toPx() }
+            }
+    ) {
+        if (mapThresholdReached) {
+            Surface(
+                color = pillBg,
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(1.dp, colors.inverseSurface)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Map,
+                        contentDescription = null,
+                        tint = pillFg,
+                        modifier = Modifier.size(16.dp)
                     )
-            )
+                    Text(
+                        text = stringResource(R.string.flights_pull_release),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = pillFg
+                    )
+                }
+            }
+        } else {
+            AdaptiveFrostedCard(
+                shape = RoundedCornerShape(50),
+                hazeState = hazeState,
+                borderColor = colors.cardBorder
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = pillFg,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.flights_pull_more),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = pillFg
+                    )
+                }
+            }
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.skypulse.flighttracker.feature.passport.stats
 
+import androidx.compose.runtime.Immutable
 import com.skypulse.flighttracker.core.directory.airports.AirportDirectory
 import com.skypulse.flighttracker.core.model.flight.Flight
 import com.skypulse.flighttracker.core.model.flight.PassportStats
@@ -9,6 +10,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Active filter state for the Passport logbook and stats view. */
+@Immutable
 data class PassportFilter(
     val year: Int? = null,
     val airline: String? = null,
@@ -35,6 +37,7 @@ data class PassportFilter(
     }
 }
 
+@Immutable
 data class AirportStatRow(
     val iata: String,
     val city: String,
@@ -42,6 +45,7 @@ data class AirportStatRow(
     val country: String = ""
 )
 
+@Immutable
 data class AirlineStatRow(
     val code: String,
     val name: String,
@@ -49,8 +53,10 @@ data class AirlineStatRow(
     val distanceKm: Double
 )
 
+@Immutable
 data class AircraftStatRow(val label: String, val flights: Int)
 
+@Immutable
 data class FlightRecordHighlight(
     val originIata: String,
     val destinationIata: String,
@@ -59,6 +65,7 @@ data class FlightRecordHighlight(
     val count: Int? = null
 )
 
+@Immutable
 data class PassportBreakdown(
     val topAirports: List<AirportStatRow> = emptyList(),
     val topAirlines: List<AirlineStatRow> = emptyList(),
@@ -79,6 +86,7 @@ object PassportFilterStats {
 
     const val EARTH_CIRCUMFERENCE_KM = 40_075.0
     const val EARTH_TO_MOON_KM = 384_400.0
+    private val WHITESPACE_REGEX = Regex("\\s+")
 
     /** Proportional bar fill fraction (`0f..1f`) scaled cleanly against the #1 leader value. */
     fun proportionalRatio(value: Int, maxValue: Int): Float {
@@ -107,7 +115,7 @@ object PassportFilterStats {
     fun airlineMonogram(code: String, name: String): String {
         val cleanCode = code.trim().uppercase(Locale.US).filter { it.isLetterOrDigit() }
         if (cleanCode.length >= 2) return cleanCode.take(2)
-        val words = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val words = name.trim().split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
         return when {
             words.size >= 2 -> "${words[0].first()}${words[1].first()}".uppercase(Locale.US)
             words.size == 1 -> words[0].take(2).uppercase(Locale.US)

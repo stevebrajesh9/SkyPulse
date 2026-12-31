@@ -205,8 +205,8 @@ android {
     // compileSdk/targetSdk stay at 36; Android 17 runs API-36 packages unchanged.
     minSdk = 31
     targetSdk = 36
-    versionCode = 29
-    versionName = "4.4.2"
+    versionCode = 30
+    versionName = "4.4.3"
     buildConfigField("String", "DEFAULT_AIRLABS_API_KEY", "\"\"")
     buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
 

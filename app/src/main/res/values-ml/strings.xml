@@ -80,6 +80,8 @@
     <string name="perm_oneui_sub">Samsung Now Bar-ൽ ലൈവ് ഫ്ലൈറ്റ് പിൽ കാണിക്കുന്നു</string>
     <string name="perm_battery_title">നിയന്ത്രണമില്ലാത്ത ബാറ്ററി</string>
     <string name="perm_battery_sub">ബാക്ക്ഗ്രൗണ്ട് സിങ്കിനിടെ Doze തടസ്സങ്ങൾ ഒഴിവാക്കുന്നു</string>
+    <string name="perm_oem_pill_title">ഡൈനാമിക് പിൽ അലേർട്ടുകൾ</string>
+    <string name="perm_oem_pill_sub">ഈ OEM-ന്റെ അറിയിപ്പ് പിൽ അല്ലെങ്കിൽ ദ്വീപിൽ ലൈവ് ഫ്ലൈറ്റ് സ്ഥിതി കാണിക്കുന്നു</string>
     <string name="perm_fallback_hint">ഇവയില്ലെങ്കിൽ, SkyPulse 1-ടാപ്പ് \"ലൈവ് ആരംഭിക്കുക\" അലർട്ട് നൽകും.</string>
     <string name="perm_oneui_tip">One UI ടിപ്പ്: ഡെവലപ്പർ ഓപ്ഷനുകളിൽ \"എല്ലാ ആപ്പുകൾക്കും ലൈവ് അറിയിപ്പുകൾ\" ഓണാക്കുക.</string>
     <string name="perm_oneui_settings_btn">One UI ലൈവ്</string>
@@ -226,6 +228,11 @@
     <string name="notif_chip_taxi">TAXI</string>
     <string name="notif_chip_landed">LANDED</string>
     <string name="notif_chip_cancel">CNCL</string>
+    <string name="notif_label_gate">ഗേറ്റ്</string>
+    <string name="notif_label_terminal">ടേർമിനൽ</string>
+    <string name="notif_label_seat">സീറ്റ്</string>
+    <string name="notif_label_belt">ബെൽറ്റ്</string>
+    <string name="notif_label_eta">ETA</string>
     <string name="widget_empty_pill">ഫ്ലൈറ്റില്ല · ചേർക്കുക</string>
     <string name="widget_empty_short">ഫ്ലൈറ്റുകളില്ല</string>
     <string name="widget_empty_long">വരാനിരിക്കുന്ന ഫ്ലൈറ്റില്ല</string>
@@ -236,6 +243,8 @@
     <string name="widget_meta_gate">ഗേറ്റ്</string>
     <string name="widget_meta_belt">ബെൽറ്റ്</string>
     <string name="widget_meta_seat">സീറ്റ്</string>
+    <string name="widget_meta_eta">ETA</string>
+    <string name="widget_meta_aircraft">വിമാനം</string>
     <string name="widget_badge_cancelled">റദ്ദാക്കി</string>
     <string name="widget_badge_delay">+%1$dM വൈകൽ</string>
     <string name="widget_badge_boarding">ബോർഡിംഗ്</string>
@@ -245,6 +254,17 @@
     <string name="widget_config_title">വിജറ്റ് കാഴ്ച</string>
     <string name="widget_config_subtitle">%1$s · ഹോം സ്ക്രീനിലെ രൂപം മാറ്റുക</string>
     <string name="widget_config_style">സ്റ്റൈൽ</string>
+    <string name="widget_config_save">സംരക്ഷിക്കുക</string>
+    <string name="widget_config_saving">സംരക്ഷിക്കുന്നു…</string>
+    <string name="widget_config_preview_sample">സാമ്പിൾ ഫ്ലൈറ്റ് പ്രിവ്യൂ</string>
+    <string name="widget_config_preview_live">ലൈവ് ഫ്ലൈറ്റ് പ്രിവ്യൂ</string>
+    <string name="widget_theme_glass">ഗ്ലാസ്</string>
+    <string name="widget_theme_black">കറുப்பு</string>
+    <string name="widget_theme_white">വെള്ള</string>
+    <string name="widget_theme_reddot">REDdOt</string>
+    <string name="widget_theme_system">സിസ്റ്റം</string>
+    <string name="widget_theme_sub_glass">ഫ്രോസ്റ്റഡ്</string>
+    <string name="widget_theme_sub_auto">ഓട്ടോ</string>
     <string name="passport_action_edit">ഫ്ലൈറ്റ് എഡിറ്റ്</string>
     <string name="passport_action_edit_sub">സമയം, ടെർമിനൽ, ഗേറ്റ്, സീറ്റ് എന്നിവ മാറ്റുക</string>
     <string name="passport_action_share">ഫ്ലൈറ്റ് ഷെയർ</string>

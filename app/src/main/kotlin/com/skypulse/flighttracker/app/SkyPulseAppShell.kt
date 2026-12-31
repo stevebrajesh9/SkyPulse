@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -104,6 +105,23 @@ import com.skypulse.flighttracker.ui.design.controls.AppleLiquidGlassBottomBar
 import com.skypulse.flighttracker.ui.design.controls.FloatingStatusBanner
 
 
+@Stable
+private class SheetDepthState(count: Int = 11) {
+    private val fractions = FloatArray(count)
+    var maxFraction by mutableFloatStateOf(0f)
+        private set
+
+    fun update(index: Int, value: Float) {
+        if (fractions[index] == value) return
+        fractions[index] = value
+        var maxVal = 0f
+        for (i in fractions.indices) {
+            if (fractions[i] > maxVal) maxVal = fractions[i]
+        }
+        if (maxFraction != maxVal) maxFraction = maxVal
+    }
+}
+
 @Composable
 fun SkyPulseApp(
     vm: SkyPulseViewModel,
@@ -150,7 +168,7 @@ fun SkyPulseApp(
     val searchResults by vm.searchResults.collectAsStateWithLifecycle()
     val searchError by vm.searchError.collectAsStateWithLifecycle()
     val airportWeather by vm.airportWeather.collectAsStateWithLifecycle()
-    val clockNowMs by vm.clockNowMs.collectAsStateWithLifecycle()
+    val clockNowMs by vm.clockMinuteMs.collectAsStateWithLifecycle()
     val isLookingUpRoute by vm.isLookingUpRoute.collectAsStateWithLifecycle()
     val keylessRouteResult by vm.keylessRouteResult.collectAsStateWithLifecycle()
     val keylessRouteError by vm.keylessRouteError.collectAsStateWithLifecycle()
@@ -247,31 +265,14 @@ fun SkyPulseApp(
         onConsumeShortcutDestination()
     }
 
-    // Apple iOS sheet depth: scale underlying app subtly down to 0.948f when any sheet rises
-    var searchSheetFraction by remember { mutableFloatStateOf(0f) }
-    var settingsSheetFraction by remember { mutableFloatStateOf(0f) }
-    var onboardingSheetFraction by remember { mutableFloatStateOf(0f) }
-    var attributionsSheetFraction by remember { mutableFloatStateOf(0f) }
-    var faqSheetFraction by remember { mutableFloatStateOf(0f) }
-    var shareSheetFraction by remember { mutableFloatStateOf(0f) }
-    var importSheetFraction by remember { mutableFloatStateOf(0f) }
-    var yourPlaneSheetFraction by remember { mutableFloatStateOf(0f) }
-    var gatePassSheetFraction by remember { mutableFloatStateOf(0f) }
-    var weatherDetailSheetFraction by remember { mutableFloatStateOf(0f) }
-    var passportStatsSheetFraction by remember { mutableFloatStateOf(0f) }
-    val activeSheetFraction = maxOf(
-        searchSheetFraction,
-        settingsSheetFraction,
-        onboardingSheetFraction,
-        attributionsSheetFraction,
-        faqSheetFraction,
-        shareSheetFraction,
-        importSheetFraction,
-        yourPlaneSheetFraction,
-        gatePassSheetFraction,
-        weatherDetailSheetFraction,
-        passportStatsSheetFraction
-    )
+    // Apple iOS sheet depth: scale underlying app subtly down to 0.948f when any sheet rises.
+    // Stored outside composition scope and read strictly inside graphicsLayer for zero 120 Hz recomposition.
+    val sheetDepth = remember { SheetDepthState(11) }
+    val backgroundCornerShape = remember(cornerRadii.backgroundCornerRadius) {
+        RoundedCornerShape(cornerRadii.backgroundCornerRadius)
+    }
+    val latestUpcomingFlight = remember(flights) { flights.firstOrNull { !it.isPast } }
+    val demoFlightCount = remember(flights) { flights.count { it.isDemo || it.id.startsWith("demo-") } }
 
     BackHandler(
         enabled = currentTab != SkyPulseTab.FLIGHTS &&
@@ -364,16 +365,19 @@ fun SkyPulseApp(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val s = 1f - 0.052f * activeSheetFraction
+                    val f = sheetDepth.maxFraction
+                    val s = 1f - 0.052f * f
                     scaleX = s
                     scaleY = s
-                    clip = activeSheetFraction > 0.01f
-                    shape = RoundedCornerShape((cornerRadii.backgroundCornerRadius.value * activeSheetFraction).dp)
+                    clip = f > 0.01f
+                    shape = backgroundCornerShape
                 }
         ) {
             // Persistent vector MapLibre map (TextureView mode) tagged as Haze backdrop source.
             val isTabLandFlights = layout.isTabletLandscape && currentTab == SkyPulseTab.FLIGHTS
             val isTabLandMap = layout.isTabletLandscape && currentTab == SkyPulseTab.MAP
+            val portraitMapWindowHeight = (layout.heightDp.dp * 0.405f).coerceIn(220.dp, 376.dp)
+            val portraitFlightsBottomPad = (layout.heightDp.dp - portraitMapWindowHeight - 4.dp).coerceAtLeast(360.dp)
             SkyPulseMapView(
                 flights = flights,
                 focusedFlight = selectedFlight,
@@ -387,13 +391,13 @@ fun SkyPulseApp(
                     isTabLandFlights -> 96.dp
                     isTabLandMap -> 108.dp
                     currentTab == SkyPulseTab.MAP -> 104.dp
-                    else -> 88.dp
+                    else -> 124.dp
                 },
                 bottomPadding = when {
                     isTabLandFlights -> 56.dp
                     isTabLandMap -> 112.dp
                     currentTab == SkyPulseTab.MAP -> 176.dp
-                    else -> 490.dp
+                    else -> portraitFlightsBottomPad
                 },
                 endPadding = if (isTabLandFlights) layout.flightsRightPaneWidth + 32.dp else 52.dp,
                 cameraResetKey = mapCameraResetKey,
@@ -575,7 +579,7 @@ fun SkyPulseApp(
         AddFlightBottomSheet(
             visible = showSearchSheet,
             initialMode = searchSheetInitialMode,
-            latestUpcomingFlight = flights.firstOrNull { !it.isPast },
+            latestUpcomingFlight = latestUpcomingFlight,
             savedFlights = flights,
             isScanningTicket = isScanningTicket,
             parsedTicket = parsedTicket,
@@ -615,7 +619,7 @@ fun SkyPulseApp(
             onScanShortcutLaunched = {
                 searchSheetInitialModeName = AddFlightInitialMode.IMPORT_SYNC.name
             },
-            onOpenFractionChanged = { searchSheetFraction = it },
+            onOpenFractionChanged = { sheetDepth.update(0, it) },
             onDismiss = { showSearchSheet = false },
             onAddManualFlight = { num, orig, dest, date, dep, arr, term, gate, seat, pnr, pax, src, pin, boarding ->
                 vm.addFlight(
@@ -631,7 +635,7 @@ fun SkyPulseApp(
         AppleSheetOverlay(
             visible = showSettingsSheet,
             onDismiss = { showSettingsSheet = false },
-            onOpenFractionChanged = { settingsSheetFraction = it }
+            onOpenFractionChanged = { sheetDepth.update(1, it) }
         ) { requestClose ->
             SettingsScreen(
                 settings = settings,
@@ -686,7 +690,7 @@ fun SkyPulseApp(
                 onSimulateLive = { flight -> triggerLiveNotification(flight, simulate = true) },
                 onStopLive = vm::stopLiveNowBar,
                 onResetDemo = vm::resetDemoFlights,
-                demoFlightCount = flights.count { it.isDemo || it.id.startsWith("demo-") },
+                demoFlightCount = demoFlightCount,
                 onDeleteDemo = vm::deleteDemoFlights,
                 onSaveSecondaryAirLabsKey = vm::saveSecondaryAirLabsKey,
                 onClearSecondaryAirLabsKey = vm::clearSecondaryAirLabsKey,
@@ -718,14 +722,14 @@ fun SkyPulseApp(
         AttributionsSheet(
             visible = showAttributionsSheet,
             onDismiss = { showAttributionsSheet = false },
-            onOpenFractionChanged = { attributionsSheetFraction = it }
+            onOpenFractionChanged = { sheetDepth.update(2, it) }
         )
 
         // Help & FAQ Sheet (opened from the bottom of Settings -> About)
         FaqSheet(
             visible = showFaqSheet,
             onDismiss = { showFaqSheet = false },
-            onOpenFractionChanged = { faqSheetFraction = it }
+            onOpenFractionChanged = { sheetDepth.update(3, it) }
         )
 
         // Custom In-App AirLabs Onboarding / Registration & Login Sheet
@@ -740,7 +744,7 @@ fun SkyPulseApp(
                     showSettingsSheet = true
                 }
             },
-            onOpenFractionChanged = { onboardingSheetFraction = it }
+            onOpenFractionChanged = { sheetDepth.update(4, it) }
         )
 
         // Trip Actions Sheet (opened exclusively by long-pressing any flight in Passport)
@@ -787,7 +791,7 @@ fun SkyPulseApp(
                 vm.deleteFlight(id)
                 shareTargetFlight = null
             },
-            onOpenFractionChanged = { shareSheetFraction = it },
+            onOpenFractionChanged = { sheetDepth.update(5, it) },
             onDismiss = { shareTargetFlight = null }
         )
 
@@ -800,7 +804,7 @@ fun SkyPulseApp(
                 vm.confirmImportSharedFlight(payload)
                 currentTabName = SkyPulseTab.FLIGHTS.name
             },
-            onOpenFractionChanged = { importSheetFraction = it },
+            onOpenFractionChanged = { sheetDepth.update(6, it) },
             onDismiss = vm::dismissPendingSharedFlight
         )
 
@@ -808,7 +812,7 @@ fun SkyPulseApp(
         AppleSheetOverlay(
             visible = yourPlaneTargetFlight != null,
             onDismiss = { yourPlaneTargetFlight = null },
-            onOpenFractionChanged = { yourPlaneSheetFraction = it }
+            onOpenFractionChanged = { sheetDepth.update(7, it) }
         ) { requestClose ->
             yourPlaneTargetFlight?.let { target ->
                 YourPlaneSheet(
@@ -823,7 +827,7 @@ fun SkyPulseApp(
         AppleSheetOverlay(
             visible = gatePassTargetFlight != null,
             onDismiss = { gatePassTargetFlight = null },
-            onOpenFractionChanged = { gatePassSheetFraction = it }
+            onOpenFractionChanged = { sheetDepth.update(8, it) }
         ) { requestClose ->
             gatePassTargetFlight?.let { target ->
                 GatePassBarcodeSheet(
@@ -838,7 +842,7 @@ fun SkyPulseApp(
         AppleSheetOverlay(
             visible = weatherDetailTarget != null,
             onDismiss = { weatherDetailTarget = null },
-            onOpenFractionChanged = { weatherDetailSheetFraction = it }
+            onOpenFractionChanged = { sheetDepth.update(9, it) }
         ) { requestClose ->
             weatherDetailTarget?.let { (airport, weather) ->
                 WeatherDetailSheet(
@@ -856,7 +860,7 @@ fun SkyPulseApp(
         AppleSheetOverlay(
             visible = passportStatsSheetTarget != null,
             onDismiss = { passportStatsSheetTarget = null },
-            onOpenFractionChanged = { passportStatsSheetFraction = it },
+            onOpenFractionChanged = { sheetDepth.update(10, it) },
             heightFraction = 0.88f
         ) { requestClose ->
             passportStatsSheetTarget?.let { (st, bd, isFilt) ->

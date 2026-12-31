@@ -28,11 +28,13 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -159,12 +161,18 @@ fun AppleSheetOverlay(
         }
     }
 
-    val openFraction = if (sheetHeightPx > 0f) {
-        (1f - (offsetY.value / sheetHeightPx)).coerceIn(0f, 1f)
-    } else 0f
+    val latestOnOpenFractionChanged by rememberUpdatedState(onOpenFractionChanged)
 
-    LaunchedEffect(openFraction, mounted) {
-        onOpenFractionChanged(if (mounted) openFraction else 0f)
+    LaunchedEffect(mounted) {
+        if (!mounted) {
+            latestOnOpenFractionChanged(0f)
+            return@LaunchedEffect
+        }
+        snapshotFlow {
+            if (sheetHeightPx > 0f) (1f - (offsetY.value / sheetHeightPx)).coerceIn(0f, 1f) else 0f
+        }.collect { fraction ->
+            latestOnOpenFractionChanged(fraction)
+        }
     }
 
     if (!mounted) return
@@ -241,11 +249,18 @@ fun AppleSheetOverlay(
     val fallbackFill = rememberAdaptiveGlassFill(reducedBlur = reducedBlur)
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Dimmed backdrop scrim (tap anywhere above sheet to close immediately)
+        // Dimmed backdrop scrim (tap anywhere above sheet to close immediately; draw-phase alpha read)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(palette.scrim.copy(alpha = palette.scrim.alpha * openFraction))
+                .drawBehind {
+                    val f = if (sheetHeightPx > 0f) {
+                        (1f - (offsetY.value / sheetHeightPx)).coerceIn(0f, 1f)
+                    } else 0f
+                    if (f > 0.001f) {
+                        drawRect(color = palette.scrim, alpha = palette.scrim.alpha * f)
+                    }
+                }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -281,20 +296,10 @@ fun AppleSheetOverlay(
                     }
                 }
                 .offset { IntOffset(0, offsetY.value.roundToInt().coerceAtLeast(0)) }
-                .drawBehind {
-                    if (sheetBleedFill.alpha > 0f) {
-                        val bleedPx = 8.dp.toPx()
-                        drawRect(
-                            color = sheetBleedFill,
-                            topLeft = Offset(0f, size.height - 1f),
-                            size = Size(size.width, bleedPx)
-                        )
-                    }
-                }
-                .drawWithContent {
-                    drawContent()
+                .drawWithCache {
                     val strokePx = 1.dp.toPx()
                     val half = strokePx * 0.5f
+                    val bleedPx = 8.dp.toPx()
                     val r = cornerRadii.sheetTopCornerRadius.toPx()
                         .coerceIn(0f, minOf(size.width, size.height) * 0.5f)
                     val path = Path().apply {
@@ -319,11 +324,22 @@ fun AppleSheetOverlay(
                         }
                         lineTo(size.width - half, size.height + 6.dp.toPx())
                     }
-                    drawPath(
-                        path = path,
-                        color = sheetBorderColor,
-                        style = Stroke(width = strokePx)
-                    )
+                    val borderStroke = Stroke(width = strokePx)
+                    onDrawWithContent {
+                        if (sheetBleedFill.alpha > 0f) {
+                            drawRect(
+                                color = sheetBleedFill,
+                                topLeft = Offset(0f, size.height - 1f),
+                                size = Size(size.width, bleedPx)
+                            )
+                        }
+                        drawContent()
+                        drawPath(
+                            path = path,
+                            color = sheetBorderColor,
+                            style = borderStroke
+                        )
+                    }
                 }
                 .nestedScroll(nestedScroll)
                 .imePadding()

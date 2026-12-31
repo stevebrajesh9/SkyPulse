@@ -27,6 +27,12 @@ object AirportDirectory {
     @Volatile
     private var byIata: Map<String, Airport> = emptyMap()
 
+    @Volatile
+    private var byIcao: Map<String, Airport> = emptyMap()
+
+    private val NON_ALNUM_REGEX = Regex("[^A-Z0-9]")
+    private val FLIGHT_NUM_REGEX = Regex("^([A-Z0-9]{2})(\\d{1,4})[A-Z]?$")
+
     val isLoaded: Boolean get() = byIata.isNotEmpty()
     val size: Int get() = byIata.size
 
@@ -36,11 +42,13 @@ object AirportDirectory {
         context.assets.open("airports.json").use { load(it) }
     }
 
-    /** Parses the compact `[[iata,icao,name,city,countryIso,lat,lon,tz], ...]` list. */
+    /** Parses the compact `[[iata,icao,name,city,countryIso,lat,lon,tz], ...]` list in a single pass. */
     fun load(input: InputStream) {
         val text = input.bufferedReader(Charsets.UTF_8).readText()
         val rows: JsonArray = Json.parseToJsonElement(text).jsonArray
-        val map = HashMap<String, Airport>(rows.size * 2)
+        val iataMap = HashMap<String, Airport>(rows.size * 2)
+        val icaoMap = HashMap<String, Airport>(rows.size * 2)
+        val countryCache = HashMap<String, String>(256)
         for (row in rows) {
             val r = row.jsonArray
             if (r.size < 8) continue
@@ -48,18 +56,25 @@ object AirportDirectory {
             val lat = r[5].jsonPrimitive.doubleOrNull ?: continue
             val lon = r[6].jsonPrimitive.doubleOrNull ?: continue
             val iso = r[4].jsonPrimitive.content
-            map[iata] = Airport(
+            val icao = r[1].jsonPrimitive.content
+            val name = r[2].jsonPrimitive.content
+            val airport = Airport(
                 iata = iata,
-                icao = r[1].jsonPrimitive.content,
-                name = r[2].jsonPrimitive.content,
-                city = r[3].jsonPrimitive.content.ifBlank { r[2].jsonPrimitive.content },
-                country = countryName(iso),
+                icao = icao,
+                name = name,
+                city = r[3].jsonPrimitive.content.ifBlank { name },
+                country = countryCache.getOrPut(iso) { countryName(iso) },
                 lat = lat,
                 lon = lon,
                 zoneId = r[7].jsonPrimitive.content
             )
+            iataMap[iata] = airport
+            if (icao.length == 4) {
+                icaoMap.putIfAbsent(icao.uppercase(Locale.ROOT), airport)
+            }
         }
-        byIata = map
+        byIcao = icaoMap
+        byIata = iataMap
     }
 
     private fun countryName(iso: String): String {
@@ -69,6 +84,8 @@ object AirportDirectory {
     }
 
     fun findByIata(code: String?): Airport? = code?.trim()?.uppercase(Locale.ROOT)?.let { byIata[it] }
+
+    fun findByIcao(code: String?): Airport? = code?.trim()?.uppercase(Locale.ROOT)?.let { byIcao[it] }
 
     fun isKnownIata(code: String): Boolean = byIata.containsKey(code.trim().uppercase(Locale.ROOT))
 
@@ -169,8 +186,8 @@ object AirportDirectory {
 
     /** Converts an IATA flight number such as "BA 117" into the ICAO callsign "BAW117" used by ADS-B. */
     fun toIcaoCallsign(flightNumber: String): String {
-        val normalized = flightNumber.uppercase(Locale.ROOT).replace(Regex("[^A-Z0-9]"), "")
-        val match = Regex("^([A-Z0-9]{2})(\\d{1,4})[A-Z]?$").find(normalized) ?: return normalized
+        val normalized = flightNumber.uppercase(Locale.ROOT).replace(NON_ALNUM_REGEX, "")
+        val match = FLIGHT_NUM_REGEX.find(normalized) ?: return normalized
         val prefix = match.groupValues[1]
         val digits = match.groupValues[2]
         return "${iataToIcaoAirline[prefix] ?: prefix}$digits"

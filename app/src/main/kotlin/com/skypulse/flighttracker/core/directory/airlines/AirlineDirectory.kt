@@ -25,6 +25,7 @@ data class AirlineRecord(
 object AirlineDirectory {
 
     private val callsignRegex = Regex("^([A-Z0-9]{2})0*(\\d{1,4})[A-Z]?$")
+    private val nonAlnumRegex = Regex("[^A-Z0-9]")
 
     @Volatile
     private var byIata: Map<String, AirlineRecord> = emptyMap()
@@ -108,7 +109,9 @@ object AirlineDirectory {
     fun airportIataForIcao(icao: String?): String? {
         val code = icao?.trim()?.uppercase(Locale.ROOT) ?: return null
         if (code.length == 3 && AirportDirectory.findByIata(code) != null) return code
-        return airportIcaoToIata[code] ?: builtInAirportIcaoToIata[code]
+        return airportIcaoToIata[code]
+            ?: AirportDirectory.findByIcao(code)?.iata
+            ?: builtInAirportIcaoToIata[code]
     }
 
     fun findByIata(iata: String?): AirlineRecord? {
@@ -163,7 +166,7 @@ object AirlineDirectory {
      * Unknown prefixes and already-ICAO callsigns pass through unchanged (sanitized uppercase).
      */
     fun toIcaoCallsign(flightNumber: String): String {
-        val cleaned = flightNumber.uppercase(Locale.ROOT).replace(Regex("[^A-Z0-9]"), "")
+        val cleaned = flightNumber.uppercase(Locale.ROOT).replace(nonAlnumRegex, "")
         if (cleaned.isEmpty()) return ""
         val match = callsignRegex.find(cleaned) ?: return cleaned
         val prefix = match.groupValues[1]

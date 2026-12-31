@@ -80,6 +80,8 @@
     <string name="perm_oneui_sub">在 Samsung Now Bar 显示实时航班胶囊</string>
     <string name="perm_battery_title">电池无限制</string>
     <string name="perm_battery_sub">防止后台同步期间被 Doze 休眠暂停</string>
+    <string name="perm_oem_pill_title">动态胶囊提醒</string>
+    <string name="perm_oem_pill_sub">实时航班状态会显示在此 OEM 的通知胶囊或灵动岛中</string>
     <string name="perm_fallback_hint">若两者均未开启，SkyPulse 将改为发送一键启动提醒。</string>
     <string name="perm_oneui_tip">One UI 提示：请在开发者选项中开启“所有应用的实时通知”并保持电池无限制。</string>
     <string name="perm_oneui_settings_btn">One UI 实时设置</string>
@@ -226,6 +228,11 @@
     <string name="notif_chip_taxi">滑行</string>
     <string name="notif_chip_landed">已降落</string>
     <string name="notif_chip_cancel">已取消</string>
+    <string name="notif_label_gate">登机口</string>
+    <string name="notif_label_terminal">航站楼</string>
+    <string name="notif_label_seat">座位</string>
+    <string name="notif_label_belt">传送带</string>
+    <string name="notif_label_eta">到达</string>
     <string name="widget_empty_pill">暂无航班 · 点击添加</string>
     <string name="widget_empty_short">暂无航班</string>
     <string name="widget_empty_long">暂无即将起飞的航班</string>
@@ -236,6 +243,8 @@
     <string name="widget_meta_gate">登机口</string>
     <string name="widget_meta_belt">转盘</string>
     <string name="widget_meta_seat">座位</string>
+    <string name="widget_meta_eta">到达</string>
+    <string name="widget_meta_aircraft">机型</string>
     <string name="widget_badge_cancelled">已取消</string>
     <string name="widget_badge_delay">延误+%1$d分</string>
     <string name="widget_badge_boarding">登机中</string>
@@ -245,6 +254,17 @@
     <string name="widget_config_title">小组件外观</string>
     <string name="widget_config_subtitle">%1$s · 自定义主屏幕外观</string>
     <string name="widget_config_style">样式</string>
+    <string name="widget_config_save">保存</string>
+    <string name="widget_config_saving">保存中…</string>
+    <string name="widget_config_preview_sample">示例航班预览</string>
+    <string name="widget_config_preview_live">实时航班预览</string>
+    <string name="widget_theme_glass">玻璃</string>
+    <string name="widget_theme_black">黑色</string>
+    <string name="widget_theme_white">白色</string>
+    <string name="widget_theme_reddot">REDdOt</string>
+    <string name="widget_theme_system">系统</string>
+    <string name="widget_theme_sub_glass">磨砂</string>
+    <string name="widget_theme_sub_auto">自动</string>
     <string name="passport_action_edit">编辑航班</string>
     <string name="passport_action_edit_sub">更新时刻、航站楼、登机口、转盘、座位或预订号</string>
     <string name="passport_action_share">分享航班</string>

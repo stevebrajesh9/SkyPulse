@@ -12,7 +12,6 @@ import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
-import androidx.glance.color.ColorProvider as DayNightColorProvider
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -28,13 +27,14 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import androidx.glance.unit.ColorProvider as FixedColorProvider
 import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.config.AppLanguageManager
 import com.skypulse.flighttracker.core.model.flight.Flight
 import com.skypulse.flighttracker.core.model.clock.FlightClock
 import com.skypulse.flighttracker.core.model.flight.FlightStatus
 import com.skypulse.flighttracker.feature.widget.theme.GlanceWidgetColors
+import com.skypulse.flighttracker.feature.widget.theme.WidgetMiniCardData
+import com.skypulse.flighttracker.feature.widget.theme.WidgetMiniCardSpec
 import com.skypulse.flighttracker.feature.widget.theme.WidgetPalette
 import com.skypulse.flighttracker.feature.widget.theme.WidgetThemeResolver
 
@@ -66,7 +66,25 @@ internal fun Medium4x2FlightBody(
         Spacer(GlanceModifier.height(8.dp))
         WidgetRouteRow(flight = flight, widgetColors = widgetColors, trackBmp = trackBmp, iataSizeSp = 22, use24HourClock = use24HourClock)
         Spacer(GlanceModifier.height(8.dp))
-        WidgetBottomStrip(flight = flight, widgetColors = widgetColors)
+        val miniCards = WidgetThemeResolver.resolveWidgetMiniCards(flight, use24HourClock).toMutableList()
+        if (miniCards.isNotEmpty() && miniCards.size < 3) {
+            miniCards.add(
+                WidgetMiniCardData(
+                    WidgetMiniCardSpec.AIRCRAFT,
+                    flight.displayAircraftLabel.ifBlank { flight.flightDate }
+                )
+            )
+        }
+        if (miniCards.isNotEmpty()) {
+            val locCtx = AppLanguageManager.localizedContext(LocalContext.current)
+            WidgetMiniCardRow(
+                cards = miniCards,
+                widgetColors = widgetColors,
+                labelFor = { spec -> widgetMiniCardLabel(locCtx, spec) }
+            )
+        } else {
+            WidgetBottomStrip(flight = flight, widgetColors = widgetColors)
+        }
     }
 }
 
@@ -126,32 +144,41 @@ internal fun Expanded4x3FlightBody(
         ) {}
         Spacer(GlanceModifier.height(8.dp))
         val locCtx = AppLanguageManager.localizedContext(LocalContext.current)
-        Row(
-            modifier = GlanceModifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ExpandedMetaCell(
-                label = locCtx.getString(R.string.widget_meta_terminal),
-                value = flight.shortTerminal,
+        val miniCards = WidgetThemeResolver.resolveWidgetMiniCards(flight, use24HourClock)
+        if (miniCards.isNotEmpty()) {
+            WidgetMiniCardRow(
+                cards = miniCards,
                 widgetColors = widgetColors,
-                modifier = GlanceModifier.defaultWeight()
+                labelFor = { spec -> widgetMiniCardLabel(locCtx, spec) }
             )
-            ExpandedMetaCell(
-                label = locCtx.getString(R.string.widget_meta_gate),
-                value = flight.gate.ifBlank { "—" },
-                widgetColors = widgetColors,
-                modifier = GlanceModifier.defaultWeight()
-            )
-            ExpandedMetaCell(
-                label = if (flight.baggageBelt.isNotBlank()) {
-                    locCtx.getString(R.string.widget_meta_belt)
-                } else {
-                    locCtx.getString(R.string.widget_meta_seat)
-                },
-                value = flight.baggageBelt.ifBlank { flight.seat.ifBlank { "—" } },
-                widgetColors = widgetColors,
-                modifier = GlanceModifier.defaultWeight()
-            )
+        } else {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ExpandedMetaCell(
+                    label = locCtx.getString(R.string.widget_meta_terminal),
+                    value = flight.shortTerminal,
+                    widgetColors = widgetColors,
+                    modifier = GlanceModifier.defaultWeight()
+                )
+                ExpandedMetaCell(
+                    label = locCtx.getString(R.string.widget_meta_gate),
+                    value = flight.gate.ifBlank { "—" },
+                    widgetColors = widgetColors,
+                    modifier = GlanceModifier.defaultWeight()
+                )
+                ExpandedMetaCell(
+                    label = if (flight.baggageBelt.isNotBlank()) {
+                        locCtx.getString(R.string.widget_meta_belt)
+                    } else {
+                        locCtx.getString(R.string.widget_meta_seat)
+                    },
+                    value = flight.baggageBelt.ifBlank { flight.seat.ifBlank { "—" } },
+                    widgetColors = widgetColors,
+                    modifier = GlanceModifier.defaultWeight()
+                )
+            }
         }
         Spacer(GlanceModifier.height(8.dp))
         WidgetBottomStrip(flight = flight, widgetColors = widgetColors)

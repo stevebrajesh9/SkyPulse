@@ -27,6 +27,7 @@ import com.skypulse.flighttracker.ui.design.theme.SkyPulseTheme
 internal fun LiveTrackingSettingsSection(
     settings: AppSettings,
     isSamsung: Boolean,
+    isDynamicPillOem: Boolean = false,
     supportsPromoted: Boolean,
     notificationsAllowed: Boolean,
     promotedAllowed: Boolean,
@@ -221,6 +222,15 @@ internal fun LiveTrackingSettingsSection(
                         ok = batteryUnrestricted
                     ) {
                         LiveFlightNotificationManager.openBatterySettings(context)
+                    }
+                    if (isDynamicPillOem && !isSamsung) {
+                        DiagnosticLine(
+                            label = stringResource(R.string.perm_oem_pill_title),
+                            subtitle = stringResource(R.string.perm_oem_pill_sub),
+                            ok = notificationsAllowed
+                        ) {
+                            LiveFlightNotificationManager.openAppNotificationSettings(context)
+                        }
                     }
                     if (isSamsung && supportsPromoted) {
                         DiagnosticLine(

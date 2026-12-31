@@ -173,9 +173,12 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
+    private val powerManager: PowerManager? by lazy {
+        app.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    }
+
     /** User Battery Saver toggle OR Android's own power-save mode, re-read on every tick. */
     private fun isBatterySaverActive(): Boolean {
-        val powerManager = app.getSystemService(Context.POWER_SERVICE) as? PowerManager
         return PerformancePolicy.isBatterySaverActive(
             userSetting = settings.value.batterySaver,
             systemPowerSave = powerManager?.isPowerSaveMode == true
@@ -185,6 +188,16 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
     /** Shared live clock (15s, or 60s under Battery Saver) driving airport local times without extra timers. */
     val clockNowMs: StateFlow<Long> = clockTicker
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), System.currentTimeMillis())
+
+    /** Minute-quantised clock (emits at most once per minute) for HH:mm UI labels and relative times. */
+    val clockMinuteMs: StateFlow<Long> = clockTicker
+        .map { (it / 60_000L) * 60_000L }
+        .distinctUntilChanged()
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            (System.currentTimeMillis() / 60_000L) * 60_000L
+        )
 
     /**
      * Single source of truth: repository flights resolved against the current clock and any active
@@ -229,7 +242,7 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
             it.isPast || FlightClock.isLandedBeforeNow(it, nowMs)
         }
         FlightRepository.computePassportStats(completed, upcomingCount = upcoming.size)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PassportStats.EMPTY)
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PassportStats.EMPTY)
 
     init {
         viewModelScope.launch {
@@ -386,7 +399,6 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
             viewModelScope.launch {
                 val updated = settings.value.copy(selectedFlightId = flightId)
                 repository.updateSettings(updated)
-                runCatching { SkyPulseFlightWidget.updateAllWidgets(app) }
             }
         }
     }
@@ -727,14 +739,6 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
                 aircraftType = aircraftType
             )
             repository.updateFlight(updated)
-            val curSettings = repository.settings.value
-            FlightLiveScheduler.syncSchedule(
-                context = app,
-                flights = repository.flights.value,
-                enabled = curSettings.autoSyncLiveNotification,
-                leadHours = curSettings.effectiveAutoLiveLeadHours
-            )
-            runCatching { SkyPulseFlightWidget.updateAllWidgets(app) }
             postBanner("Saved changes to ${updated.flightNumber}")
         }
     }
@@ -765,18 +769,19 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
     fun syncSelectedFlightRadar() {
         val current = selectedFlight.value ?: return
         val raw = repository.flights.value.firstOrNull { it.id == current.id } ?: current
+        refreshSelectedFlightWeather()
         viewModelScope.launch {
             _isSyncingRadar.value = true
-            val hasKey = settings.value.apiKey.isNotBlank()
+            val hasKey = settings.value.apiKey.isNotBlank() ||
+                settings.value.secondaryAirLabsApiKey.isNotBlank()
             val result = if (hasKey) {
-                telemetryService.syncFlight(raw, settings.value)
+                telemetryService.syncFlight(raw, settings.value, manualRefresh = true)
             } else {
                 telemetryService.syncAirbornePositionFree(raw, leadHours = settings.value.effectiveAutoLiveLeadHours)
             }
             if (result.liveMatchFound) {
                 repository.updateFlight(result.updatedFlight)
                 enrichAircraftMetadataIfNeeded(result.updatedFlight)
-                runCatching { SkyPulseFlightWidget.updateAllWidgets(app) }
             }
             postBanner(result.message)
             _isSyncingRadar.value = false
@@ -910,16 +915,11 @@ class SkyPulseViewModel(application: Application) : AndroidViewModel(application
                     f.dataSource == com.skypulse.flighttracker.core.telemetry.FlightTelemetryMerger.SOURCE_KEYLESS_ROUTE ||
                     (!f.cancelled && f.departureEpochMs in nowMs..(nowMs + 48L * 3_600_000L))
             }
-            var updatedAny = false
             for (flight in targets) {
-                val res = telemetryService.syncFlight(flight, settings.value)
+                val res = telemetryService.syncFlight(flight, settings.value, manualRefresh = true)
                 if (res.liveMatchFound) {
                     repository.updateFlight(res.updatedFlight)
-                    updatedAny = true
                 }
-            }
-            if (updatedAny) {
-                runCatching { SkyPulseFlightWidget.updateAllWidgets(app) }
             }
         }
     }

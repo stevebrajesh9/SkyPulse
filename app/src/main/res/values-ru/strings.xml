@@ -80,6 +80,8 @@
     <string name="perm_oneui_sub">Показывает живую капсулу рейса в Samsung Now Bar</string>
     <string name="perm_battery_title">Без ограничений батареи</string>
     <string name="perm_battery_sub">Предотвращает паузы Doze при фоновой синхронизации</string>
+    <string name="perm_oem_pill_title">Динамические pill-уведомления</string>
+    <string name="perm_oem_pill_sub">Статус полёта в реальном времени отображается в pill-уведомлении или «острове» этого OEM</string>
     <string name="perm_fallback_hint">Без обоих SkyPulse отправит оповещение «Начать отслеживание» в одно касание.</string>
     <string name="perm_oneui_tip">Совет One UI: включите «Живые уведомления для всех приложений» в параметрах разработчика и снимите ограничения батареи.</string>
     <string name="perm_oneui_settings_btn">Настройки One UI Live</string>
@@ -226,6 +228,11 @@
     <string name="notif_chip_taxi">РУЛЁЖ</string>
     <string name="notif_chip_landed">СЕЛ</string>
     <string name="notif_chip_cancel">ОТМЕН</string>
+    <string name="notif_label_gate">Выход</string>
+    <string name="notif_label_terminal">Терминал</string>
+    <string name="notif_label_seat">Место</string>
+    <string name="notif_label_belt">Лента</string>
+    <string name="notif_label_eta">Прибытие</string>
     <string name="widget_empty_pill">Нет рейсов · Добавить</string>
     <string name="widget_empty_short">Нет рейсов</string>
     <string name="widget_empty_long">Нет предстоящих рейсов</string>
@@ -236,6 +243,8 @@
     <string name="widget_meta_gate">ВЫХОД</string>
     <string name="widget_meta_belt">ЛЕНТА</string>
     <string name="widget_meta_seat">МЕСТО</string>
+    <string name="widget_meta_eta">ПРИБЫТИЕ</string>
+    <string name="widget_meta_aircraft">САМОЛЁТ</string>
     <string name="widget_badge_cancelled">ОТМЕНЁН</string>
     <string name="widget_badge_delay">+%1$dМ ЗАДЕРЖ</string>
     <string name="widget_badge_boarding">ПОСАДКА</string>
@@ -245,6 +254,17 @@
     <string name="widget_config_title">Вид виджета</string>
     <string name="widget_config_subtitle">%1$s · Настройте стиль на главном экране</string>
     <string name="widget_config_style">СТИЛЬ</string>
+    <string name="widget_config_save">Сохранить</string>
+    <string name="widget_config_saving">Сохранение…</string>
+    <string name="widget_config_preview_sample">Предпросмотр примера полёта</string>
+    <string name="widget_config_preview_live">Предпросмотр вашего полёта</string>
+    <string name="widget_theme_glass">Стекло</string>
+    <string name="widget_theme_black">Чёрный</string>
+    <string name="widget_theme_white">Белый</string>
+    <string name="widget_theme_reddot">REDdOt</string>
+    <string name="widget_theme_system">Система</string>
+    <string name="widget_theme_sub_glass">Матовое</string>
+    <string name="widget_theme_sub_auto">Авто</string>
     <string name="passport_action_edit">Редактировать рейс</string>
     <string name="passport_action_edit_sub">Обновить время, терминал, выход, ленту, место, PNR или борт</string>
     <string name="passport_action_share">Поделиться рейсом</string>

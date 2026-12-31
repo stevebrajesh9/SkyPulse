@@ -55,6 +55,7 @@ import com.skypulse.flighttracker.feature.passport.stats.PassportHeroCard
 import com.skypulse.flighttracker.feature.passport.stats.PassportSideSummaryCard
 import com.skypulse.flighttracker.ui.design.sheets.AppleSheetOverlay
 import com.skypulse.flighttracker.ui.design.controls.SheetHeader
+import com.skypulse.flighttracker.ui.design.surface.ScrollTopFade
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -153,7 +154,7 @@ fun PassportScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
+            item(contentType = "header") {
                 Text(
                     text = stringResource(R.string.passport_title),
                     fontSize = 26.sp,
@@ -172,7 +173,7 @@ fun PassportScreen(
             }
 
             if (allCompletedFlights.isNotEmpty()) {
-                item {
+                item(contentType = "filter") {
                     PassportFilterStrip(
                         years = availableYears,
                         airlines = availableAirlines,
@@ -186,7 +187,7 @@ fun PassportScreen(
 
             if (layout.isTabletLandscape) {
                 // Tablet Landscape: Hero Passport card + Stamps / Next Upcoming card side by side
-                item {
+                item(contentType = "hero") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -218,7 +219,7 @@ fun PassportScreen(
                 }
             } else {
                 // Portrait (Phone & Tablet Portrait): unchanged stacked Android look
-                item {
+                item(contentType = "hero") {
                     PassportHeroCard(
                         stats = effectiveStats,
                         animatedDistanceKm = animatedDistanceKm,
@@ -237,7 +238,7 @@ fun PassportScreen(
                 }
 
                 if (visitedAirports.isNotEmpty()) {
-                    item {
+                    item(contentType = "stamps") {
                         Text(
                             text = stringResource(R.string.passport_stamps_header),
                             fontSize = 11.sp,
@@ -258,7 +259,7 @@ fun PassportScreen(
                 }
             }
 
-            item {
+            item(contentType = "section_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -288,7 +289,8 @@ fun PassportScreen(
                 val rows = orderedFlights.chunked(columns)
                 itemsIndexed(
                     items = rows,
-                    key = { _, row -> row.joinToString("|") { it.id } }
+                    key = { _, row -> row.joinToString("|") { it.id } },
+                    contentType = { _, _ -> "flight_row" }
                 ) { rowIdx, rowFlights ->
                     val rowConnections = rowFlights.mapIndexedNotNull { colIdx, flight ->
                         val globalIdx = rowIdx * columns + colIdx
@@ -340,7 +342,11 @@ fun PassportScreen(
                     }
                 }
             } else {
-                itemsIndexed(orderedFlights, key = { _, f -> f.id }) { index, flight ->
+                itemsIndexed(
+                    items = orderedFlights,
+                    key = { _, f -> f.id },
+                    contentType = { _, _ -> "flight_row" }
+                ) { index, flight ->
                     val layover = if (index > 0) {
                         FlightClock.layoverBetweenAdjacent(orderedFlights[index - 1], flight)
                     } else null
@@ -378,29 +384,15 @@ fun PassportScreen(
             }
         }
 
-        // Smooth top fade gradient under status bar so scrolled content dissolves softly
-        val topFadeAlpha by animateFloatAsState(
-            targetValue = if (listState.firstVisibleItemIndex > 0) 1f else (listState.firstVisibleItemScrollOffset / 90f).coerceIn(0f, 1f),
-            animationSpec = SkyPulseMotion.effectSpring(),
-            label = "passport_top_fade"
+        // Smooth top fade gradient under status bar so scrolled content dissolves softly (draw-phase alpha read)
+        ScrollTopFade(
+            alphaProvider = {
+                if (listState.firstVisibleItemIndex > 0) 1f
+                else (listState.firstVisibleItemScrollOffset / 90f).coerceIn(0f, 1f)
+            },
+            height = 84.dp,
+            modifier = Modifier.align(Alignment.TopCenter)
         )
-        if (topFadeAlpha > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(84.dp)
-                    .align(Alignment.TopCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                colors.canvas.copy(alpha = 0.96f * topFadeAlpha),
-                                colors.canvas.copy(alpha = 0.60f * topFadeAlpha),
-                                Color.Transparent
-                            )
-                        )
-                    )
-            )
-        }
     }
 
     if (onOpenStatsSheet == null) {

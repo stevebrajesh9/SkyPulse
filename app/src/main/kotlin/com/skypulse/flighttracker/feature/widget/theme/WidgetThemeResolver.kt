@@ -4,12 +4,8 @@ import com.skypulse.flighttracker.core.model.format.FlightFormatters
 
 import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.glance.background
 import androidx.glance.color.ColorProvider as DayNightColorProvider
-import androidx.glance.layout.Row
 import androidx.glance.unit.ColorProvider
 import androidx.glance.unit.ColorProvider as FixedColorProvider
 import com.skypulse.flighttracker.R
@@ -40,6 +36,19 @@ enum class WidgetFormFactor(
     SIZE_4X2("4x2", "4×2 Medium", 28),
     SIZE_4X3("4x3", "4×3 Banner", 28)
 }
+
+/** Pure-Kotlin mini-card content spec for the compact Glance widget layouts. */
+enum class WidgetMiniCardSpec {
+    TERMINAL,
+    GATE,
+    BELT,
+    SEAT,
+    ETA,
+    AIRCRAFT
+}
+
+/** One resolved mini-card (label spec + value) rendered by `WidgetMiniCards.kt`. */
+data class WidgetMiniCardData(val spec: WidgetMiniCardSpec, val value: String)
 
 /** Pure-Kotlin ARGB color palette for widget rendering & JVM unit tests. */
 data class WidgetPalette(
@@ -328,6 +337,64 @@ object WidgetThemeResolver {
         }
         FlightStatus.CANCELLED -> "Cancelled · Rebook"
     }
+
+    /**
+     * Exact One UI 2×1 pill aspect ratio (`76.85714 / 168.0 ≈ 0.457483`, i.e. 269 px / 588 px at
+     * 3.5x density) matching Samsung's native Battery 2×1 pill widget. Because One UI hands
+     * third-party 2×1 widgets a taller container (~201.6×103.9 dp scaled by 0.8333x) than native
+     * pills (~168×76.86 dp at 1.0x), sizing the pill height proportionally to container width and
+     * centering it vertically inside the host cell matches One UI's Battery pill 1:1 in pixels
+     * across grid densities and scale factors.
+     */
+    const val ONE_UI_2X1_PILL_HEIGHT_RATIO: Float = 76.85714f / 168.0f
+
+    fun resolve2x1PillHeightDp(containerWidthDp: Float, containerHeightDp: Float): Float {
+        if (containerHeightDp <= 0f) return 62f
+        if (containerWidthDp <= 0f) return containerHeightDp
+        val target = containerWidthDp * ONE_UI_2X1_PILL_HEIGHT_RATIO
+        return target.coerceIn(minOf(56f, containerHeightDp), containerHeightDp)
+    }
+
+    /**
+     * Pure-Kotlin phase-aware mini-card selection for the 2×2 / 4×2 / 4×3 Glance widgets:
+     * pre-departure surfaces Gate/Terminal (Seat fallback); airborne surfaces ETA + arrival
+     * terminal/gate; landed surfaces belt + arrival gate/terminal; cancelled stays empty so
+     * layouts fall back to their existing strips. Max 3 cards, zero placeholder tokens.
+     */
+    fun resolveWidgetMiniCards(flight: Flight, use24HourClock: Boolean = true): List<WidgetMiniCardData> =
+        when (flight.status) {
+            FlightStatus.SCHEDULED, FlightStatus.DELAYED, FlightStatus.BOARDING -> buildList {
+                flight.shortTerminal.takeIf { it.isNotBlank() && it != "—" }
+                    ?.let { add(WidgetMiniCardData(WidgetMiniCardSpec.TERMINAL, it)) }
+                flight.gate.trim().takeIf { it.isNotBlank() }
+                    ?.let { add(WidgetMiniCardData(WidgetMiniCardSpec.GATE, it)) }
+                if (isEmpty()) {
+                    flight.seat.trim().takeIf { it.isNotBlank() }
+                        ?.let { add(WidgetMiniCardData(WidgetMiniCardSpec.SEAT, it)) }
+                }
+            }
+            FlightStatus.DEPARTED, FlightStatus.IN_FLIGHT, FlightStatus.APPROACH -> buildList {
+                add(
+                    WidgetMiniCardData(
+                        WidgetMiniCardSpec.ETA,
+                        FlightClock.formatArrivalTimeWithDayOffset(flight, use24HourClock)
+                    )
+                )
+                flight.shortArrivalTerminal.takeIf { it.isNotBlank() && it != "—" }
+                    ?.let { add(WidgetMiniCardData(WidgetMiniCardSpec.TERMINAL, it)) }
+                flight.arrivalGate.trim().takeIf { it.isNotBlank() }
+                    ?.let { add(WidgetMiniCardData(WidgetMiniCardSpec.GATE, it)) }
+            }.take(3)
+            FlightStatus.LANDED -> buildList {
+                flight.baggageBelt.trim().takeIf { it.isNotBlank() }
+                    ?.let { add(WidgetMiniCardData(WidgetMiniCardSpec.BELT, it)) }
+                flight.arrivalGate.trim().takeIf { it.isNotBlank() }
+                    ?.let { add(WidgetMiniCardData(WidgetMiniCardSpec.GATE, it)) }
+                flight.shortArrivalTerminal.takeIf { it.isNotBlank() && it != "—" }
+                    ?.let { add(WidgetMiniCardData(WidgetMiniCardSpec.TERMINAL, it)) }
+            }.take(3)
+            FlightStatus.CANCELLED -> emptyList()
+        }
 }
 
 object SkyPulseWidgetPreferences {

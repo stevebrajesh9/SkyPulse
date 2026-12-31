@@ -2,10 +2,12 @@ package com.skypulse.flighttracker.feature.map.geometry
 
 import com.skypulse.flighttracker.core.model.flight.Flight
 import kotlin.math.PI
+import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
+import kotlin.math.sqrt
 import com.skypulse.flighttracker.core.directory.airports.AirportDirectory
 
 data class CurvedRouteArc(
@@ -245,16 +247,43 @@ object FlightArcGeometry {
         private val dLat: Double,
         private val dLonU: Double
     ) {
+        private val x1: Double
+        private val y1: Double
+        private val z1: Double
+        private val x2: Double
+        private val y2: Double
+        private val z2: Double
+        private val omega: Double
+        private val invSinOmega: Double
         private val nLat: Double
         private val nLon: Double
         private val extraBow: Double
 
         init {
+            val lat1 = Math.toRadians(oLat)
+            val lon1 = Math.toRadians(oLon)
+            val lat2 = Math.toRadians(dLat)
+            val lon2 = Math.toRadians(dLonU)
+
+            val cLat1 = cos(lat1)
+            x1 = cLat1 * cos(lon1)
+            y1 = cLat1 * sin(lon1)
+            z1 = sin(lat1)
+
+            val cLat2 = cos(lat2)
+            x2 = cLat2 * cos(lon2)
+            y2 = cLat2 * sin(lon2)
+            z2 = sin(lat2)
+
+            val dot = (x1 * x2 + y1 * y2 + z1 * z2).coerceIn(-1.0, 1.0)
+            omega = acos(dot)
+            invSinOmega = if (omega < 1e-6) 0.0 else 1.0 / sin(omega)
+
             val chordLat = dLat - oLat
             val chordLon = dLonU - oLon
             val chordLen = hypot(chordLat, chordLon).coerceAtLeast(1e-4)
 
-            val gcMid = AirportDirectory.interpolateGreatCircle(oLat, oLon, dLat, dLonU, 0.5)
+            val gcMid = interpolateSlerp(0.5)
             val gcMidLonU = unwrapLon(gcMid.second, oLon)
             val chordMidLat = (oLat + dLat) * 0.5
             val chordMidLon = (oLon + dLonU) * 0.5
@@ -272,9 +301,19 @@ object FlightArcGeometry {
             extraBow = (0.075 * chordLen - gcDev).coerceAtLeast(0.0)
         }
 
+        private fun interpolateSlerp(t: Double): Pair<Double, Double> {
+            if (omega < 1e-6) return oLat to oLon
+            val k1 = sin((1.0 - t) * omega) * invSinOmega
+            val k2 = sin(t * omega) * invSinOmega
+            val x = k1 * x1 + k2 * x2
+            val y = k1 * y1 + k2 * y2
+            val z = k1 * z1 + k2 * z2
+            return Math.toDegrees(atan2(z, sqrt(x * x + y * y))) to Math.toDegrees(atan2(y, x))
+        }
+
         fun sampleUnwrapped(t: Double): Pair<Double, Double> {
             val clamped = t.coerceIn(0.0, 1.0)
-            val (gcLat, gcLonRaw) = AirportDirectory.interpolateGreatCircle(oLat, oLon, dLat, dLonU, clamped)
+            val (gcLat, gcLonRaw) = interpolateSlerp(clamped)
             val gcLonU = unwrapLon(gcLonRaw, oLon)
             val offset = extraBow * sin(PI * clamped)
             return (gcLat + nLat * offset).coerceIn(-85.0, 85.0) to (gcLonU + nLon * offset)

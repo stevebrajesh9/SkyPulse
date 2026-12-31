@@ -11,12 +11,13 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
+import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
-import androidx.glance.color.ColorProvider as DayNightColorProvider
 import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
@@ -29,13 +30,10 @@ import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider as FixedColorProvider
 import com.skypulse.flighttracker.app.MainActivity
-import com.skypulse.flighttracker.R
 import com.skypulse.flighttracker.core.config.AppLanguageManager
 import com.skypulse.flighttracker.core.model.flight.Flight
 import com.skypulse.flighttracker.core.model.clock.FlightClock
-import com.skypulse.flighttracker.core.model.flight.FlightStatus
 import com.skypulse.flighttracker.feature.widget.theme.GlanceWidgetColors
 import com.skypulse.flighttracker.feature.widget.theme.widgetBackgroundRes
 import com.skypulse.flighttracker.feature.widget.theme.WidgetFormFactor
@@ -69,30 +67,41 @@ internal fun WidgetContent(
     }
 
     if (formFactor == WidgetFormFactor.SIZE_2X1) {
-        // Full-height 2×1 stadium pill matching One UI native 2×1 pill widgets
-        Column(
-            modifier = GlanceModifier
-                .fillMaxSize()
-                .cornerRadius(999.dp)
-                .background(ImageProvider(bgRes))
-                .padding(horizontal = 20.dp, vertical = 10.dp)
-                .clickable(actionStartActivity(openIntent)),
-            verticalAlignment = Alignment.CenterVertically
+        // Centered 2×1 stadium pill sized to One UI's exact native Battery 2×1 height/width ratio
+        val hostSize = LocalSize.current
+        val pillHeight = WidgetThemeResolver.resolve2x1PillHeightDp(
+            containerWidthDp = hostSize.width.value,
+            containerHeightDp = hostSize.height.value
+        ).dp
+        Box(
+            modifier = GlanceModifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
         ) {
-            if (flight == null) {
-                EmptyWidgetBody(
-                    widgetColors = widgetColors,
-                    formFactor = formFactor,
-                    innerRadius = innerRadius
-                )
-            } else {
-                Pill2x1FlightBody(
-                    context = context,
-                    flight = flight,
-                    widgetColors = widgetColors,
-                    palette = resolvedPalette,
-                    use24HourClock = use24HourClock
-                )
+            Column(
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .height(pillHeight)
+                    .cornerRadius(999.dp)
+                    .background(ImageProvider(bgRes))
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                    .clickable(actionStartActivity(openIntent)),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (flight == null) {
+                    EmptyWidgetBody(
+                        widgetColors = widgetColors,
+                        formFactor = formFactor,
+                        innerRadius = innerRadius
+                    )
+                } else {
+                    Pill2x1FlightBody(
+                        context = context,
+                        flight = flight,
+                        widgetColors = widgetColors,
+                        palette = resolvedPalette,
+                        use24HourClock = use24HourClock
+                    )
+                }
             }
         }
         return
@@ -147,84 +156,6 @@ internal fun WidgetContent(
                     innerRadius = innerRadius,
                     use24HourClock = use24HourClock
                 )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun EmptyWidgetBody(
-    widgetColors: GlanceWidgetColors,
-    formFactor: WidgetFormFactor,
-    innerRadius: Dp
-) {
-    val locCtx = AppLanguageManager.localizedContext(LocalContext.current)
-    when (formFactor) {
-        WidgetFormFactor.SIZE_2X1 -> {
-            Row(
-                modifier = GlanceModifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = GlanceModifier.defaultWeight()) {
-                    Text(
-                        text = locCtx.getString(R.string.brand_skypulse_upper),
-                        style = TextStyle(color = widgetColors.emerald, fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                        maxLines = 1
-                    )
-                    Text(
-                        text = locCtx.getString(R.string.widget_empty_pill),
-                        style = TextStyle(color = widgetColors.primaryText, fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-        else -> {
-            Column(
-                modifier = GlanceModifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = locCtx.getString(R.string.brand_skypulse_upper),
-                    style = TextStyle(color = widgetColors.emerald, fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                    maxLines = 1
-                )
-                Spacer(GlanceModifier.height(4.dp))
-                Text(
-                    text = if (formFactor == WidgetFormFactor.SIZE_2X2) {
-                        locCtx.getString(R.string.widget_empty_short)
-                    } else {
-                        locCtx.getString(R.string.widget_empty_long)
-                    },
-                    style = TextStyle(
-                        color = widgetColors.primaryText,
-                        fontSize = if (formFactor == WidgetFormFactor.SIZE_2X2) 14.sp else 16.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    maxLines = 1
-                )
-                Spacer(GlanceModifier.height(3.dp))
-                Text(
-                    text = if (formFactor == WidgetFormFactor.SIZE_2X2) {
-                        locCtx.getString(R.string.widget_tap_add)
-                    } else {
-                        locCtx.getString(R.string.widget_tap_scan)
-                    },
-                    style = TextStyle(color = widgetColors.secondaryText, fontSize = 11.sp),
-                    maxLines = 2
-                )
-                if (formFactor == WidgetFormFactor.SIZE_4X2 || formFactor == WidgetFormFactor.SIZE_4X3) {
-                    Spacer(GlanceModifier.height(10.dp))
-                    Text(
-                        text = locCtx.getString(R.string.widget_add_flight_cta),
-                        style = TextStyle(color = widgetColors.pillText, fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                        modifier = GlanceModifier
-                            .background(widgetColors.pillBg)
-                            .cornerRadius(innerRadius)
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        maxLines = 1
-                    )
-                }
             }
         }
     }
@@ -385,42 +316,14 @@ internal fun Compact2x2FlightBody(
             maxLines = 1
         )
         Spacer(GlanceModifier.height(6.dp))
-        val termBadge = flight.shortTerminal.takeIf { it != "—" && it.isNotBlank() }
-        val gateOrBelt = when {
-            flight.status == FlightStatus.LANDED && flight.baggageBelt.isNotBlank() -> "Belt ${flight.baggageBelt}"
-            flight.gate.isNotBlank() -> "Gate ${flight.gate}"
-            else -> null
-        }
-        if (termBadge != null || gateOrBelt != null) {
-            Row(
-                modifier = GlanceModifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (termBadge != null) {
-                    Text(
-                        text = termBadge,
-                        style = TextStyle(color = widgetColors.onAmber, fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
-                        modifier = GlanceModifier
-                            .background(widgetColors.amber)
-                            .cornerRadius(6.dp)
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                        maxLines = 1
-                    )
-                    Spacer(GlanceModifier.width(5.dp))
-                }
-                if (gateOrBelt != null) {
-                    Text(
-                        text = gateOrBelt,
-                        style = TextStyle(color = widgetColors.onAmber, fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
-                        modifier = GlanceModifier
-                            .background(widgetColors.amber)
-                            .cornerRadius(6.dp)
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                        maxLines = 1
-                    )
-                }
-                Spacer(GlanceModifier.defaultWeight())
-            }
+        val miniCards = WidgetThemeResolver.resolveWidgetMiniCards(flight, use24HourClock)
+        if (miniCards.isNotEmpty()) {
+            val locCtx = AppLanguageManager.localizedContext(LocalContext.current)
+            WidgetMiniCardRow(
+                cards = miniCards,
+                widgetColors = widgetColors,
+                labelFor = { spec -> widgetMiniCardLabel(locCtx, spec) }
+            )
         } else {
             Row(
                 modifier = GlanceModifier.fillMaxWidth(),

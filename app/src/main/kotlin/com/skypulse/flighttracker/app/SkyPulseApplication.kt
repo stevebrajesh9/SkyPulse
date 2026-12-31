@@ -18,18 +18,21 @@ import com.skypulse.flighttracker.core.telemetry.providers.HexDbMetadataProvider
 import com.skypulse.flighttracker.core.storage.secrets.KeystoreSecretStore
 import com.skypulse.flighttracker.core.telemetry.providers.OkHttpFetcher
 import com.skypulse.flighttracker.core.telemetry.providers.OpenSkyAdsBProvider
-import com.skypulse.flighttracker.core.directory.world.WorldLandDirectory
 import com.skypulse.flighttracker.feature.live.scheduler.FlightLiveScheduler
 import com.skypulse.flighttracker.feature.live.notification.LiveFlightNotificationManager
 import com.skypulse.flighttracker.feature.widget.receivers.SkyPulseFlightWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.io.File
@@ -94,28 +97,54 @@ class SkyPulseApplication : Application() {
         LauncherShortcuts.register(this)
         appScope.launch {
             try {
-                AirportDirectory.loadFromAssets(this@SkyPulseApplication)
-                AirlineDirectory.loadFromAssets(this@SkyPulseApplication)
-                AirlineDirectory.loadAirportIcaoFromAssets(this@SkyPulseApplication)
-                WorldLandDirectory.loadFromAssets(this@SkyPulseApplication)
-                AircraftSpecsDirectory.loadFromAssets(this@SkyPulseApplication)
+                // Parse airports.json (single pass for both IATA & ICAO indexes) and airlines.json concurrently.
+                coroutineScope {
+                    val airportsJob = async { AirportDirectory.loadFromAssets(this@SkyPulseApplication) }
+                    val airlinesJob = async { AirlineDirectory.loadFromAssets(this@SkyPulseApplication) }
+                    airportsJob.await()
+                    airlinesJob.await()
+                }
                 repository.initialize()
                 LauncherIconSwitcher.apply(this@SkyPulseApplication, repository.settings.value.appIconStyle)
             } finally {
                 _ready.value = true
             }
 
-            // Keep the T-3h automatic Live Notification alarm & Glance widget in sync with saved flights
-            combine(repository.flights, repository.settings) { flights, settings -> flights to settings }
-                .collect { (flights, settings) ->
-                    FlightLiveScheduler.syncSchedule(
-                        context = this@SkyPulseApplication,
-                        flights = flights,
-                        enabled = settings.autoSyncLiveNotification,
-                        leadHours = settings.effectiveAutoLiveLeadHours
-                    )
-                    runCatching { SkyPulseFlightWidget.updateAllWidgets(this@SkyPulseApplication) }
-                }
+            // Non-blocking post-ready preload for YourPlaneSheet specs.
+            appScope.launch {
+                AircraftSpecsDirectory.loadFromAssets(this@SkyPulseApplication)
+            }
+
+            // Keep the T-Xh automatic Live Notification alarm in sync only with relevant fields.
+            launch {
+                combine(
+                    repository.flights,
+                    repository.settings
+                        .map { it.autoSyncLiveNotification to it.effectiveAutoLiveLeadHours }
+                        .distinctUntilChanged()
+                ) { flights, (enabled, leadHours) -> Triple(flights, enabled, leadHours) }
+                    .collect { (flights, enabled, leadHours) ->
+                        FlightLiveScheduler.syncSchedule(
+                            context = this@SkyPulseApplication,
+                            flights = flights,
+                            enabled = enabled,
+                            leadHours = leadHours
+                        )
+                    }
+            }
+
+            // Diff-gated Glance widget updates triggered only by flight or display-preference changes.
+            launch {
+                combine(
+                    repository.flights,
+                    repository.settings
+                        .map { Triple(it.selectedFlightId, it.use24HourClock, it.themeMode) }
+                        .distinctUntilChanged()
+                ) { flights, prefs -> flights to prefs }
+                    .collect {
+                        runCatching { SkyPulseFlightWidget.updateAllIfChanged(this@SkyPulseApplication) }
+                    }
+            }
         }
     }
 

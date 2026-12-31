@@ -80,6 +80,8 @@
     <string name="perm_oneui_sub">Samsung Now Bar में लाइव फ़्लाइट पिल दिखाता है</string>
     <string name="perm_battery_title">बैटरी बिना रोक</string>
     <string name="perm_battery_sub">बैकग्राउंड सिंक के दौरान Doze रुकावट रोकता है</string>
+    <string name="perm_oem_pill_title">डायनामिक पिल अलर्ट</string>
+    <string name="perm_oem_pill_sub">इस OEM की सूचना पिल या द्वीप में लाइव उड़ान स्थिति दिखती है</string>
     <string name="perm_fallback_hint">इनके बिना, SkyPulse 1-टैप \"लाइव ट्रैकिंग शुरू करें\" अलर्ट भेजता है।</string>
     <string name="perm_oneui_tip">One UI टिप: डेवलपर विकल्पों में \"सभी ऐप्स के लिए लाइव सूचनाएँ\" चालू करें।</string>
     <string name="perm_oneui_settings_btn">One UI लाइव सेटिंग्स</string>
@@ -226,6 +228,11 @@
     <string name="notif_chip_taxi">TAXI</string>
     <string name="notif_chip_landed">LANDED</string>
     <string name="notif_chip_cancel">CNCL</string>
+    <string name="notif_label_gate">गेट</string>
+    <string name="notif_label_terminal">टर्मिनल</string>
+    <string name="notif_label_seat">सीट</string>
+    <string name="notif_label_belt">बेल्ट</string>
+    <string name="notif_label_eta">आगमन</string>
     <string name="widget_empty_pill">कोई उड़ान नहीं · जोड़ें</string>
     <string name="widget_empty_short">कोई उड़ान नहीं</string>
     <string name="widget_empty_long">कोई आगामी उड़ान नहीं</string>
@@ -236,6 +243,8 @@
     <string name="widget_meta_gate">गेट</string>
     <string name="widget_meta_belt">बेल्ट</string>
     <string name="widget_meta_seat">सीट</string>
+    <string name="widget_meta_eta">आगमन</string>
+    <string name="widget_meta_aircraft">विमान</string>
     <string name="widget_badge_cancelled">रद्द</string>
     <string name="widget_badge_delay">+%1$dM देरी</string>
     <string name="widget_badge_boarding">बोर्डिंग</string>
@@ -245,6 +254,17 @@
     <string name="widget_config_title">विजेट दिखावट</string>
     <string name="widget_config_subtitle">%1$s · होम स्क्रीन पर इसका रूप बदलें</string>
     <string name="widget_config_style">स्टाइल</string>
+    <string name="widget_config_save">सेव करें</string>
+    <string name="widget_config_saving">सेव हो रहा है…</string>
+    <string name="widget_config_preview_sample">नमूना उड़ान पूर्वावलोकन</string>
+    <string name="widget_config_preview_live">लाइव उड़ान पूर्वावलोकन</string>
+    <string name="widget_theme_glass">काच</string>
+    <string name="widget_theme_black">काला</string>
+    <string name="widget_theme_white">सफेद</string>
+    <string name="widget_theme_reddot">REDdOt</string>
+    <string name="widget_theme_system">सिस्टम</string>
+    <string name="widget_theme_sub_glass">फ्रॉस्टेड</string>
+    <string name="widget_theme_sub_auto">ऑटो</string>
     <string name="passport_action_edit">उड़ान संपादित करें</string>
     <string name="passport_action_edit_sub">समय, टर्मिनल, गेट, बेल्ट, सीट या PNR बदलें</string>
     <string name="passport_action_share">उड़ान साझा करें</string>

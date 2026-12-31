@@ -84,6 +84,8 @@
     <string name="perm_oneui_sub">Shows the live flight pill in Samsung Now Bar</string>
     <string name="perm_battery_title">Battery Unrestricted</string>
     <string name="perm_battery_sub">Prevents Doze pauses during background flight sync</string>
+    <string name="perm_oem_pill_title">Dynamic pill alerts</string>
+    <string name="perm_oem_pill_sub">Live flight status appears in the notification pill or island of this OEM</string>
     <string name="perm_fallback_hint">Without either, SkyPulse sends a 1-tap \"Start Live Tracking\" alert instead.</string>
     <string name="perm_oneui_tip">One UI tip: enable \"Live notifications for all apps\" in Developer Options and keep Battery Unrestricted.</string>
     <string name="perm_oneui_settings_btn">One UI Live Settings</string>
@@ -230,6 +232,11 @@
     <string name="notif_chip_taxi">TAXI</string>
     <string name="notif_chip_landed">LANDED</string>
     <string name="notif_chip_cancel">CANCEL</string>
+    <string name="notif_label_gate">Gate</string>
+    <string name="notif_label_terminal">Terminal</string>
+    <string name="notif_label_seat">Seat</string>
+    <string name="notif_label_belt">Belt</string>
+    <string name="notif_label_eta">ETA</string>
     <string name="widget_empty_pill">No flights · Tap to add</string>
     <string name="widget_empty_short">No flights</string>
     <string name="widget_empty_long">No upcoming flights</string>
@@ -240,6 +247,8 @@
     <string name="widget_meta_gate">GATE</string>
     <string name="widget_meta_belt">BELT</string>
     <string name="widget_meta_seat">SEAT</string>
+    <string name="widget_meta_eta">ETA</string>
+    <string name="widget_meta_aircraft">AIRCRAFT</string>
     <string name="widget_badge_cancelled">CANCELLED</string>
     <string name="widget_badge_delay">+%1$dM DELAY</string>
     <string name="widget_badge_boarding">BOARDING</string>
@@ -249,6 +258,17 @@
     <string name="widget_config_title">Widget Appearance</string>
     <string name="widget_config_subtitle">%1$s · Customize how it looks on your home screen</string>
     <string name="widget_config_style">STYLE</string>
+    <string name="widget_config_save">Save</string>
+    <string name="widget_config_saving">Saving…</string>
+    <string name="widget_config_preview_sample">Sample flight preview</string>
+    <string name="widget_config_preview_live">Live flight preview</string>
+    <string name="widget_theme_glass">Glass</string>
+    <string name="widget_theme_black">Black</string>
+    <string name="widget_theme_white">White</string>
+    <string name="widget_theme_reddot">REDdOt</string>
+    <string name="widget_theme_system">System</string>
+    <string name="widget_theme_sub_glass">Frosted</string>
+    <string name="widget_theme_sub_auto">Auto</string>
     <string name="passport_action_edit">Edit Flight</string>
     <string name="passport_action_edit_sub">Update times, terminal, gate, belt, seat, PNR or aircraft</string>
     <string name="passport_action_share">Share Flight</string>

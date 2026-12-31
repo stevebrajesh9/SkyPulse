@@ -10,8 +10,8 @@
         android:background="@drawable/widget_bg_pill_transparent"
         android:gravity="center_vertical"
         android:orientation="vertical"
-        android:paddingHorizontal="18dp"
-        android:paddingVertical="6dp">
+        android:paddingHorizontal="20dp"
+        android:paddingVertical="10dp">
 
         <LinearLayout
             android:layout_width="match_parent"

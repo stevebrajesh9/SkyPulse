@@ -251,11 +251,16 @@ class FlightRepository(
 
     suspend fun updateSettings(newSettings: AppSettings) {
         mutex.withLock {
+            val prev = _settings.value
+            if (prev == newSettings) return
             _settings.value = newSettings
+            val apiKeyChanged = newSettings.apiKey != prev.apiKey
+            val secondaryChanged = newSettings.secondaryAirLabsApiKey != prev.secondaryAirLabsApiKey
+            val oagChanged = newSettings.oagApiKey != prev.oagApiKey
             withContext(Dispatchers.IO) {
-                secrets.write(newSettings.apiKey)
-                secondaryAirLabsSecrets.write(newSettings.secondaryAirLabsApiKey)
-                oagSecrets.write(newSettings.oagApiKey)
+                if (apiKeyChanged) secrets.write(newSettings.apiKey)
+                if (secondaryChanged) secondaryAirLabsSecrets.write(newSettings.secondaryAirLabsApiKey)
+                if (oagChanged) oagSecrets.write(newSettings.oagApiKey)
                 writeAtomically(settingsFile, json.encodeToString(newSettings))
             }
         }

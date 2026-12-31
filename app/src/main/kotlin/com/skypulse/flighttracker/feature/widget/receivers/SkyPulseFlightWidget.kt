@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.Log
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.LocalSize
 import androidx.glance.appwidget.GlanceAppWidget
@@ -14,12 +13,8 @@ import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
-import androidx.glance.color.ColorProvider as DayNightColorProvider
-import androidx.glance.layout.height
-import androidx.glance.layout.width
 import androidx.glance.state.GlanceStateDefinition
 import androidx.glance.state.PreferencesGlanceStateDefinition
-import androidx.glance.unit.ColorProvider as FixedColorProvider
 import com.skypulse.flighttracker.core.model.flight.AppSettings
 import com.skypulse.flighttracker.core.model.flight.Flight
 import com.skypulse.flighttracker.core.model.clock.FlightClock
@@ -42,8 +37,9 @@ abstract class BaseSkyPulseFlightWidget(
     )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val nextFlight = runCatching { SkyPulseFlightWidget.loadNextFlight(context) }.getOrNull()
-        val use24HourClock = runCatching { SkyPulseFlightWidget.loadUse24HourClock(context) }.getOrDefault(true)
+        val (nextFlight, use24HourClock) = runCatching {
+            SkyPulseFlightWidget.loadWidgetSnapshot(context)
+        }.getOrDefault(null to true)
         val savedThemeKey = runCatching {
             getAppWidgetState(context, PreferencesGlanceStateDefinition, id)[SkyPulseWidgetPreferences.THEME_KEY]
         }.getOrNull()
@@ -136,22 +132,27 @@ class SkyPulseFlightWidget : BaseSkyPulseFlightWidget(WidgetFormFactor.SIZE_4X3)
         fun loadUse24HourClock(context: Context): Boolean =
             loadSettingsSnapshot(context).use24HourClock
 
-        fun loadNextFlight(context: Context): Flight? = runCatching {
-            val file = File(context.filesDir, "skypulse_flights_v2.json")
-            if (!file.exists()) return@runCatching null
-            val saved = runCatching { json.decodeFromString<List<Flight>>(file.readText()) }.getOrNull()
-                ?: return@runCatching null
-            val now = System.currentTimeMillis()
-            val resolved = saved.map { FlightClock.resolve(it, now) }
-            val selectedId = loadSettingsSnapshot(context).selectedFlightId
-            WidgetThemeResolver.resolveWidgetFlight(resolved, selectedId, now)
-        }.getOrNull()
+        /** Single-pass settings + flights loader shared by Glance and diff-gated updates. */
+        fun loadWidgetSnapshot(context: Context): Pair<Flight?, Boolean> {
+            val settings = loadSettingsSnapshot(context)
+            val flight = runCatching {
+                val file = File(context.filesDir, "skypulse_flights_v2.json")
+                if (!file.exists()) return@runCatching null
+                val saved = runCatching { json.decodeFromString<List<Flight>>(file.readText()) }.getOrNull()
+                    ?: return@runCatching null
+                val now = System.currentTimeMillis()
+                val resolved = saved.map { FlightClock.resolve(it, now) }
+                WidgetThemeResolver.resolveWidgetFlight(resolved, settings.selectedFlightId, now)
+            }.getOrNull()
+            return flight to settings.use24HourClock
+        }
+
+        fun loadNextFlight(context: Context): Flight? = loadWidgetSnapshot(context).first
 
         /** Updates every placed SkyPulse widget across all 4 receivers (`2x1`, `2x2`, `4x2`, `4x3`). */
         suspend fun updateAllWidgets(context: Context) {
             val manager = GlanceAppWidgetManager(context)
-            val flight = loadNextFlight(context)
-            val use24h = loadUse24HourClock(context)
+            val (flight, use24h) = loadWidgetSnapshot(context)
             for (widget in allWidgets()) {
                 val ids = runCatching { manager.getGlanceIds(widget.javaClass) }.getOrDefault(emptyList())
                 for (glanceId in ids) {
@@ -173,8 +174,7 @@ class SkyPulseFlightWidget : BaseSkyPulseFlightWidget(WidgetFormFactor.SIZE_4X3)
         /** Diff-gated update across all 4 receivers: redraws only instances whose signature changed. */
         suspend fun updateAllIfChanged(context: Context) {
             val manager = GlanceAppWidgetManager(context)
-            val flight = loadNextFlight(context)
-            val use24h = loadUse24HourClock(context)
+            val (flight, use24h) = loadWidgetSnapshot(context)
             for (widget in allWidgets()) {
                 val ids = runCatching { manager.getGlanceIds(widget.javaClass) }.getOrDefault(emptyList())
                 for (glanceId in ids) {
@@ -202,8 +202,7 @@ class SkyPulseFlightWidget : BaseSkyPulseFlightWidget(WidgetFormFactor.SIZE_4X3)
             glanceId: GlanceId,
             formFactor: WidgetFormFactor = WidgetFormFactor.SIZE_4X3
         ) {
-            val flight = loadNextFlight(context)
-            val use24h = loadUse24HourClock(context)
+            val (flight, use24h) = loadWidgetSnapshot(context)
             val prefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)
             val theme = WidgetThemeResolver.fromStorageKey(prefs[SkyPulseWidgetPreferences.THEME_KEY])
             val nextSig = WidgetThemeResolver.computeSignature(flight, theme, use24HourClock = use24h)

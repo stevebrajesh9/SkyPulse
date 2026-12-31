@@ -14,6 +14,7 @@ import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -22,6 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.CompositionLocalProvider
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -58,6 +61,16 @@ enum class SkyPulseTab(val label: String, val icon: ImageVector) {
     }
 }
 
+@Immutable
+private data class RootChromeSettings(
+    val themeMode: com.skypulse.flighttracker.core.model.flight.ThemeMode = com.skypulse.flighttracker.core.model.flight.ThemeMode.SYSTEM,
+    val extraContrast: Boolean = false,
+    val hapticFeedback: Boolean = true,
+    val simplerAnimations: Boolean = false,
+    val batterySaver: Boolean = false,
+    val reducedBlur: Boolean = false
+)
+
 class MainActivity : ComponentActivity() {
 
     private val vm: SkyPulseViewModel by viewModels()
@@ -78,24 +91,46 @@ class MainActivity : ComponentActivity() {
         splashScreen.setKeepOnScreenCondition { !app.ready.value }
         enableSkyPulseEdgeToEdge(this)
         handleIncomingIntent(intent)
+        val initialChrome = vm.settings.value.let {
+            RootChromeSettings(
+                themeMode = it.themeMode,
+                extraContrast = it.extraContrast,
+                hapticFeedback = it.hapticFeedback,
+                simplerAnimations = it.simplerAnimations,
+                batterySaver = it.batterySaver,
+                reducedBlur = it.reducedBlur
+            )
+        }
         setContent {
-            val settings by vm.settings.collectAsStateWithLifecycle()
-            SkyPulseTheme(themeMode = settings.themeMode, extraContrast = settings.extraContrast) {
+            val chromeFlow = remember(vm) {
+                vm.settings.map {
+                    RootChromeSettings(
+                        themeMode = it.themeMode,
+                        extraContrast = it.extraContrast,
+                        hapticFeedback = it.hapticFeedback,
+                        simplerAnimations = it.simplerAnimations,
+                        batterySaver = it.batterySaver,
+                        reducedBlur = it.reducedBlur
+                    )
+                }.distinctUntilChanged()
+            }
+            val chrome by chromeFlow.collectAsStateWithLifecycle(initialValue = initialChrome)
+            SkyPulseTheme(themeMode = chrome.themeMode, extraContrast = chrome.extraContrast) {
                 val isDark = SkyPulseTheme.colors.isDark
                 SideEffect {
                     applySkyPulseSystemBarAppearance(this@MainActivity, isDark)
                 }
                 val systemHaptic = LocalHapticFeedback.current
-                val effectiveHaptic = remember(settings.hapticFeedback, systemHaptic) {
-                    if (settings.hapticFeedback) systemHaptic else object : HapticFeedback {
+                val effectiveHaptic = remember(chrome.hapticFeedback, systemHaptic) {
+                    if (chrome.hapticFeedback) systemHaptic else object : HapticFeedback {
                         override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
                     }
                 }
                 CompositionLocalProvider(LocalHapticFeedback provides effectiveHaptic) {
                 ProvideDisplayCornerRadii {
-                    ProvideReducedMotion(simplerAnimations = settings.simplerAnimations) {
-                        ProvideBatterySaver(batterySaver = settings.batterySaver) {
-                        ProvideReducedBlur(reducedBlur = settings.reducedBlur) {
+                    ProvideReducedMotion(simplerAnimations = chrome.simplerAnimations) {
+                        ProvideBatterySaver(batterySaver = chrome.batterySaver) {
+                        ProvideReducedBlur(reducedBlur = chrome.reducedBlur) {
                             SkyPulseApp(
                                 vm = vm,
                                 playUpdateController = playUpdateController,

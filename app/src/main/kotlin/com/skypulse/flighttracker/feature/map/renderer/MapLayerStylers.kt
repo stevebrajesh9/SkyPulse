@@ -186,13 +186,14 @@ internal fun updateFlightLayers(
     focusedFlight: Flight?,
     arcsByFlightId: Map<String, CurvedRouteArc>,
     isDarkTheme: Boolean,
-    isRedDot: Boolean = false
+    isRedDot: Boolean = false,
+    includeAirports: Boolean = true
 ) {
-    val remainingFeatures = mutableListOf<Feature>()
-    val flownFeatures = mutableListOf<Feature>()
-    val airportFeatures = mutableListOf<Feature>()
-    val planeFeatures = mutableListOf<Feature>()
-    val seenAirports = HashSet<String>()
+    val remainingFeatures = ArrayList<Feature>(flights.size)
+    val flownFeatures = ArrayList<Feature>(flights.size)
+    val airportFeatures = if (includeAirports) ArrayList<Feature>(flights.size * 2) else null
+    val planeFeatures = ArrayList<Feature>(flights.size)
+    val seenAirports = if (includeAirports) HashSet<String>(flights.size * 2) else null
     val themeTag = when {
         isRedDot -> "reddot"
         isDarkTheme -> "dark"
@@ -215,22 +216,26 @@ internal fun updateFlightLayers(
             planeFeatures.add(pf)
         }
 
-        for (ap in listOf(flight.origin, flight.destination)) {
-            if (seenAirports.add(ap.iata)) {
-                val pillId = "skypulse-pill-$themeTag-${ap.iata}"
-                if (style.getImage(pillId) == null) {
-                    style.addImage(pillId, createAirportPillBitmap(context, ap.iata, isDarkTheme, isRedDot))
+        if (airportFeatures != null && seenAirports != null) {
+            for (ap in listOf(flight.origin, flight.destination)) {
+                if (seenAirports.add(ap.iata)) {
+                    val pillId = "skypulse-pill-$themeTag-${ap.iata}"
+                    if (style.getImage(pillId) == null) {
+                        style.addImage(pillId, createAirportPillBitmap(context, ap.iata, isDarkTheme, isRedDot))
+                    }
+                    val f = Feature.fromGeometry(Point.fromLngLat(ap.lon, ap.lat))
+                    f.addStringProperty("pill_id", pillId)
+                    airportFeatures.add(f)
                 }
-                val f = Feature.fromGeometry(Point.fromLngLat(ap.lon, ap.lat))
-                f.addStringProperty("pill_id", pillId)
-                airportFeatures.add(f)
             }
         }
     }
 
     style.getSourceAs<GeoJsonSource>(SRC_REMAINING)?.setGeoJson(FeatureCollection.fromFeatures(remainingFeatures))
     style.getSourceAs<GeoJsonSource>(SRC_FLOWN)?.setGeoJson(FeatureCollection.fromFeatures(flownFeatures))
-    style.getSourceAs<GeoJsonSource>(SRC_AIRPORTS)?.setGeoJson(FeatureCollection.fromFeatures(airportFeatures))
+    if (airportFeatures != null) {
+        style.getSourceAs<GeoJsonSource>(SRC_AIRPORTS)?.setGeoJson(FeatureCollection.fromFeatures(airportFeatures))
+    }
     style.getSourceAs<GeoJsonSource>(SRC_PLANES)?.setGeoJson(FeatureCollection.fromFeatures(planeFeatures))
 }
 

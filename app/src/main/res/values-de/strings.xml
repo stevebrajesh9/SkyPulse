@@ -80,6 +80,8 @@
     <string name="perm_oneui_sub">Zeigt die Live-Flugpille in der Samsung Now Bar</string>
     <string name="perm_battery_title">Akku uneingeschränkt</string>
     <string name="perm_battery_sub">Verhindert Doze-Pausen beim Hintergrund-Sync</string>
+    <string name="perm_oem_pill_title">Dynamische Pillen-Benachrichtigungen</string>
+    <string name="perm_oem_pill_sub">Live-Flugstatus erscheint in der Benachrichtigungs-Pille oder Island dieses Anbieters</string>
     <string name="perm_fallback_hint">Ohne beides sendet SkyPulse eine 1-Tipp-Startbenachrichtigung.</string>
     <string name="perm_oneui_tip">One UI-Tipp: \"Live-Benachrichtigungen für alle Apps\" in Entwickleroptionen aktivieren.</string>
     <string name="perm_oneui_settings_btn">One UI Live-Einst.</string>
@@ -226,6 +228,11 @@
     <string name="notif_chip_taxi">TAXI</string>
     <string name="notif_chip_landed">LANDED</string>
     <string name="notif_chip_cancel">CANCEL</string>
+    <string name="notif_label_gate">Gate</string>
+    <string name="notif_label_terminal">Terminal</string>
+    <string name="notif_label_seat">Sitz</string>
+    <string name="notif_label_belt">Gepäckband</string>
+    <string name="notif_label_eta">Ankunft</string>
     <string name="widget_empty_pill">Keine Flüge · Tippen</string>
     <string name="widget_empty_short">Keine Flüge</string>
     <string name="widget_empty_long">Keine anstehenden Flüge</string>
@@ -236,6 +243,8 @@
     <string name="widget_meta_gate">GATE</string>
     <string name="widget_meta_belt">BAND</string>
     <string name="widget_meta_seat">SITZ</string>
+    <string name="widget_meta_eta">ANKUNFT</string>
+    <string name="widget_meta_aircraft">FLUGZEUG</string>
     <string name="widget_badge_cancelled">STORNIERT</string>
     <string name="widget_badge_delay">+%1$dM VERSP.</string>
     <string name="widget_badge_boarding">BOARDING</string>
@@ -245,6 +254,17 @@
     <string name="widget_config_title">Widget-Design</string>
     <string name="widget_config_subtitle">%1$s · Aussehen auf dem Startbildschirm anpassen</string>
     <string name="widget_config_style">STIL</string>
+    <string name="widget_config_save">Speichern</string>
+    <string name="widget_config_saving">Wird gespeichert…</string>
+    <string name="widget_config_preview_sample">Beispielflug-Vorschau</string>
+    <string name="widget_config_preview_live">Live-Flug-Vorschau</string>
+    <string name="widget_theme_glass">Glas</string>
+    <string name="widget_theme_black">Schwarz</string>
+    <string name="widget_theme_white">Weiß</string>
+    <string name="widget_theme_reddot">REDdOt</string>
+    <string name="widget_theme_system">System</string>
+    <string name="widget_theme_sub_glass">Mattiert</string>
+    <string name="widget_theme_sub_auto">Auto</string>
     <string name="passport_action_edit">Flug bearbeiten</string>
     <string name="passport_action_edit_sub">Zeiten, Terminal, Gate, Band, Sitz oder PNR ändern</string>
     <string name="passport_action_share">Flug teilen</string>

@@ -8,7 +8,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -44,9 +46,9 @@ fun WeatherAnimationCanvas(
     val batterySaver = LocalBatterySaver.current
     val animate = WeatherPhenomenonClassifier.shouldAnimate(reducedMotion, batterySaver)
 
-    val phase = if (animate) {
+    val phaseState: State<Float> = if (animate) {
         val transition = rememberInfiniteTransition(label = "weather_canvas_loop")
-        val p by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -67,12 +69,13 @@ fun WeatherAnimationCanvas(
             ),
             label = "weather_phase"
         )
-        p
     } else {
-        0.35f
+        remember { mutableFloatStateOf(0.35f) }
     }
+    val windPath = remember { Path() }
 
     Canvas(modifier = modifier) {
+        val phase = phaseState.value
         when (phenomenon) {
             WeatherPhenomenon.CLEAR_DAY -> drawClearDay(phase, isDark)
             WeatherPhenomenon.CLEAR_NIGHT -> drawClearNight(phase, isDark)
@@ -81,10 +84,23 @@ fun WeatherAnimationCanvas(
             WeatherPhenomenon.THUNDERSTORM -> drawThunderstorm(phase, isDark)
             WeatherPhenomenon.SNOW -> drawSnow(phase, isDark)
             WeatherPhenomenon.FOG_HAZE -> drawFogHaze(phase, isDark)
-            WeatherPhenomenon.HIGH_WIND -> drawHighWind(phase, isDark, windSpeedKnots)
+            WeatherPhenomenon.HIGH_WIND -> drawHighWind(phase, isDark, windSpeedKnots, windPath)
         }
     }
 }
+
+private val NIGHT_STARS: List<Triple<Float, Float, Float>> = listOf(
+    Triple(0.14f, 0.22f, 0.0f),
+    Triple(0.32f, 0.16f, 0.3f),
+    Triple(0.48f, 0.34f, 0.6f),
+    Triple(0.62f, 0.20f, 0.15f),
+    Triple(0.74f, 0.46f, 0.48f),
+    Triple(0.24f, 0.62f, 0.72f),
+    Triple(0.56f, 0.68f, 0.25f),
+    Triple(0.88f, 0.58f, 0.85f),
+    Triple(0.40f, 0.78f, 0.40f),
+    Triple(0.70f, 0.14f, 0.55f)
+)
 
 private fun DrawScope.drawClearDay(phase: Float, isDark: Boolean) {
     val sunCenter = Offset(size.width * 0.84f, size.height * 0.24f)
@@ -140,19 +156,7 @@ private fun DrawScope.drawClearNight(phase: Float, isDark: Boolean) {
         radius = size.minDimension * 0.65f,
         center = moonCenter
     )
-    val stars = listOf(
-        Triple(0.14f, 0.22f, 0.0f),
-        Triple(0.32f, 0.16f, 0.3f),
-        Triple(0.48f, 0.34f, 0.6f),
-        Triple(0.62f, 0.20f, 0.15f),
-        Triple(0.74f, 0.46f, 0.48f),
-        Triple(0.24f, 0.62f, 0.72f),
-        Triple(0.56f, 0.68f, 0.25f),
-        Triple(0.88f, 0.58f, 0.85f),
-        Triple(0.40f, 0.78f, 0.40f),
-        Triple(0.70f, 0.14f, 0.55f)
-    )
-    stars.forEachIndexed { idx, (fx, fy, offset) ->
+    NIGHT_STARS.forEachIndexed { idx, (fx, fy, offset) ->
         val twinkle = 0.25f + 0.75f * (0.5f + 0.5f * sin((phase + offset) * 2f * PI.toFloat()))
         val r = (1.3f + (idx % 3) * 0.55f).dp.toPx()
         drawCircle(
@@ -274,7 +278,7 @@ private fun DrawScope.drawFogHaze(phase: Float, isDark: Boolean) {
     }
 }
 
-private fun DrawScope.drawHighWind(phase: Float, isDark: Boolean, windSpeedKnots: Int) {
+private fun DrawScope.drawHighWind(phase: Float, isDark: Boolean, windSpeedKnots: Int, path: Path) {
     val ribbonColor = if (isDark) Color(0xFF66B2FF) else Color(0xFF0070E0)
     val intensity = (windSpeedKnots / 35f).coerceIn(0.6f, 1.3f)
     val strokeW = (1.6f * intensity).dp.toPx()
@@ -282,15 +286,14 @@ private fun DrawScope.drawHighWind(phase: Float, isDark: Boolean, windSpeedKnots
         val y = size.height * (0.22f + i * 0.18f)
         val startX = (((phase + i * 0.27f) % 1.3f) - 0.3f) * size.width
         val len = (72.dp.toPx() + (i % 2) * 28.dp.toPx()) * intensity
-        val path = Path().apply {
-            moveTo(startX, y)
-            quadraticTo(
-                startX + len * 0.45f,
-                y - 7.dp.toPx(),
-                startX + len,
-                y + 2.dp.toPx()
-            )
-        }
+        path.reset()
+        path.moveTo(startX, y)
+        path.quadraticTo(
+            startX + len * 0.45f,
+            y - 7.dp.toPx(),
+            startX + len,
+            y + 2.dp.toPx()
+        )
         drawPath(
             path = path,
             color = ribbonColor.copy(alpha = if (isDark) 0.28f else 0.22f),

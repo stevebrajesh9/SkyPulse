@@ -29,6 +29,17 @@ class V440PowerUserAndSheetsTests {
     private val lhrAirport = Airport("LHR", "EGLL", "London Heathrow", "London", "GB", 51.4700, -0.4543, "Europe/London")
     private val jfkAirport = Airport("JFK", "KJFK", "John F Kennedy Intl", "New York", "US", 40.6413, -73.7781, "America/New_York")
 
+    @Before
+    fun ensureAirportsLoaded() {
+        if (!AirportDirectory.isLoaded) {
+            val file = listOf(
+                File("src/main/assets/airports.json"),
+                File("app/src/main/assets/airports.json")
+            ).first { it.isFile }
+            file.inputStream().use { AirportDirectory.load(it) }
+        }
+    }
+
     @Test
     fun originAndDestinationWeatherTimePills_onlineAndOffline_24hAnd12h() {
         // 2026-12-24T12:00:00Z -> SIN is 20:00, BLR is 17:30, LHR is 12:00, JFK is 07:00

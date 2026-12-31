@@ -80,6 +80,8 @@
     <string name="perm_oneui_sub">Muestra la cápsula de vuelo en Now Bar de Samsung</string>
     <string name="perm_battery_title">Batería sin restricciones</string>
     <string name="perm_battery_sub">Evita pausas de Doze durante la sincronización</string>
+    <string name="perm_oem_pill_title">Alertas de píldora dinámica</string>
+    <string name="perm_oem_pill_sub">El estado del vuelo en vivo aparece en la píldora o isla de notificaciones de este OEM</string>
     <string name="perm_fallback_hint">Sin ninguna, SkyPulse envía una alerta de 1 toque para iniciar.</string>
     <string name="perm_oneui_tip">Consejo One UI: activa \"Notificaciones en vivo para todas las apps\" en Opciones de desarrollador.</string>
     <string name="perm_oneui_settings_btn">Ajustes Live One UI</string>
@@ -226,6 +228,11 @@
     <string name="notif_chip_taxi">TAXI</string>
     <string name="notif_chip_landed">ATERR.</string>
     <string name="notif_chip_cancel">CANCEL</string>
+    <string name="notif_label_gate">Puerta</string>
+    <string name="notif_label_terminal">Terminal</string>
+    <string name="notif_label_seat">Asiento</string>
+    <string name="notif_label_belt">Cinta</string>
+    <string name="notif_label_eta">Llegada</string>
     <string name="widget_empty_pill">Sin vuelos · Añadir</string>
     <string name="widget_empty_short">Sin vuelos</string>
     <string name="widget_empty_long">Sin próximos vuelos</string>
@@ -236,6 +243,8 @@
     <string name="widget_meta_gate">PUERTA</string>
     <string name="widget_meta_belt">CINTA</string>
     <string name="widget_meta_seat">ASIENTO</string>
+    <string name="widget_meta_eta">LLEGADA</string>
+    <string name="widget_meta_aircraft">AERONAVE</string>
     <string name="widget_badge_cancelled">CANCELADO</string>
     <string name="widget_badge_delay">+%1$dM RETR.</string>
     <string name="widget_badge_boarding">EMBARQUE</string>
@@ -245,6 +254,17 @@
     <string name="widget_config_title">Apariencia del widget</string>
     <string name="widget_config_subtitle">%1$s · Personaliza el aspecto en tu pantalla</string>
     <string name="widget_config_style">ESTILO</string>
+    <string name="widget_config_save">Guardar</string>
+    <string name="widget_config_saving">Guardando…</string>
+    <string name="widget_config_preview_sample">Vista previa de vuelo de ejemplo</string>
+    <string name="widget_config_preview_live">Vista previa del vuelo en vivo</string>
+    <string name="widget_theme_glass">Cristal</string>
+    <string name="widget_theme_black">Negro</string>
+    <string name="widget_theme_white">Blanco</string>
+    <string name="widget_theme_reddot">REDdOt</string>
+    <string name="widget_theme_system">Sistema</string>
+    <string name="widget_theme_sub_glass">Mateado</string>
+    <string name="widget_theme_sub_auto">Auto</string>
     <string name="passport_action_edit">Editar vuelo</string>
     <string name="passport_action_edit_sub">Actualiza horarios, terminal, puerta, cinta, asiento o PNR</string>
     <string name="passport_action_share">Compartir vuelo</string>

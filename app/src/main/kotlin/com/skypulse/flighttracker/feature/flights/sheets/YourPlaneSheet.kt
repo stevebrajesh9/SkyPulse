@@ -37,8 +37,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,7 +83,14 @@ fun YourPlaneSheet(
 ) {
     val colors = SkyPulseTheme.colors
     val context = LocalContext.current
-    val spec = remember(flight.aircraftType) { AircraftSpecsDirectory.find(flight.aircraftType) }
+    var specsLoaded by remember { mutableStateOf(AircraftSpecsDirectory.isLoaded) }
+    LaunchedEffect(Unit) {
+        if (!specsLoaded) {
+            withContext(Dispatchers.IO) { AircraftSpecsDirectory.loadFromAssets(context) }
+            specsLoaded = AircraftSpecsDirectory.isLoaded
+        }
+    }
+    val spec = remember(flight.aircraftType, specsLoaded) { AircraftSpecsDirectory.find(flight.aircraftType) }
     val scrollState = rememberScrollState()
     val modelHeadline = remember(spec, flight.displayAircraftLabel, flight.aircraftType) {
         spec?.let { "${it.manufacturer} ${it.modelName}" }

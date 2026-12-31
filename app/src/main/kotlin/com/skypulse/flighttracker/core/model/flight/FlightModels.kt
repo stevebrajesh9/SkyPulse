@@ -7,10 +7,17 @@ import kotlinx.serialization.Transient
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 import com.skypulse.flighttracker.core.model.clock.FlightClock
+
+private val ZONE_ID_CACHE = ConcurrentHashMap<String, ZoneId>()
+private val TERMINAL_PREFIX_REGEX = Regex("""^(?:terminal|term\.?)\s*[-:]?\s*""", RegexOption.IGNORE_CASE)
+private val TERMINAL_T_NUM_REGEX = Regex("""^[tT]\d+[a-zA-Z]?$""")
+private val TERMINAL_NUM_REGEX = Regex("""^\d+[a-zA-Z]?$""")
 
 @Immutable
 @Serializable
@@ -26,7 +33,9 @@ data class Airport(
     val zoneId: String = "UTC"
 ) {
     val zone: ZoneId
-        get() = runCatching { ZoneId.of(zoneId) }.getOrDefault(ZoneId.of("UTC"))
+        get() = ZONE_ID_CACHE.getOrPut(zoneId) {
+            runCatching { ZoneId.of(zoneId) }.getOrDefault(ZoneOffset.UTC)
+        }
 }
 
 @Serializable
@@ -422,12 +431,12 @@ fun formatTerminalShort(raw: String): String {
     val cleaned = raw.trim()
     if (cleaned.isEmpty()) return "—"
     val stripped = cleaned
-        .replace(Regex("""^(?:terminal|term\.?)\s*[-:]?\s*""", RegexOption.IGNORE_CASE), "")
+        .replace(TERMINAL_PREFIX_REGEX, "")
         .trim()
     if (stripped.isEmpty()) return cleaned
     return when {
-        Regex("""^[tT]\d+[a-zA-Z]?$""").matches(stripped) -> stripped.uppercase(Locale.ROOT)
-        Regex("""^\d+[a-zA-Z]?$""").matches(stripped) -> "T${stripped.uppercase(Locale.ROOT)}"
+        TERMINAL_T_NUM_REGEX.matches(stripped) -> stripped.uppercase(Locale.ROOT)
+        TERMINAL_NUM_REGEX.matches(stripped) -> "T${stripped.uppercase(Locale.ROOT)}"
         else -> stripped
     }
 }

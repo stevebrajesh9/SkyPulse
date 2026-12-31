@@ -80,6 +80,8 @@
     <string name="perm_oneui_sub">Mostra la pillola volo live nella Samsung Now Bar</string>
     <string name="perm_battery_title">Batteria senza restrizioni</string>
     <string name="perm_battery_sub">Evita pause Doze durante la sincronizzazione in background</string>
+    <string name="perm_oem_pill_title">Avvisi pillola dinamica</string>
+    <string name="perm_oem_pill_sub">Lo stato del volo dal vivo appare nella pillola o nell\'isola di notifiche di questo OEM</string>
     <string name="perm_fallback_hint">Senza entrambi, SkyPulse invia un avviso \"Avvia tracciamento\" a un tocco.</string>
     <string name="perm_oneui_tip">Consiglio One UI: attiva \"Notifiche live per tutte le app\" in Opzioni sviluppatore e imposta Batteria senza restrizioni.</string>
     <string name="perm_oneui_settings_btn">Impostazioni live One UI</string>
@@ -226,6 +228,11 @@
     <string name="notif_chip_taxi">TAXI</string>
     <string name="notif_chip_landed">ATTER</string>
     <string name="notif_chip_cancel">CANC</string>
+    <string name="notif_label_gate">Gate</string>
+    <string name="notif_label_terminal">Terminal</string>
+    <string name="notif_label_seat">Posto</string>
+    <string name="notif_label_belt">Nastro</string>
+    <string name="notif_label_eta">Arrivo</string>
     <string name="widget_empty_pill">Nessun volo · Aggiungi</string>
     <string name="widget_empty_short">Nessun volo</string>
     <string name="widget_empty_long">Nessun volo in programma</string>
@@ -236,6 +243,8 @@
     <string name="widget_meta_gate">GATE</string>
     <string name="widget_meta_belt">NASTRO</string>
     <string name="widget_meta_seat">POSTO</string>
+    <string name="widget_meta_eta">ARRIVO</string>
+    <string name="widget_meta_aircraft">AEREO</string>
     <string name="widget_badge_cancelled">CANCELLATO</string>
     <string name="widget_badge_delay">+%1$dM RITARDO</string>
     <string name="widget_badge_boarding">IMBARCO</string>
@@ -245,6 +254,17 @@
     <string name="widget_config_title">Aspetto widget</string>
     <string name="widget_config_subtitle">%1$s · Personalizza sulla schermata Home</string>
     <string name="widget_config_style">STILE</string>
+    <string name="widget_config_save">Salva</string>
+    <string name="widget_config_saving">Salvataggio…</string>
+    <string name="widget_config_preview_sample">Anteprima volo di esempio</string>
+    <string name="widget_config_preview_live">Anteprima volo dal vivo</string>
+    <string name="widget_theme_glass">Vetro</string>
+    <string name="widget_theme_black">Nero</string>
+    <string name="widget_theme_white">Bianco</string>
+    <string name="widget_theme_reddot">REDdOt</string>
+    <string name="widget_theme_system">Sistema</string>
+    <string name="widget_theme_sub_glass">Satinato</string>
+    <string name="widget_theme_sub_auto">Auto</string>
     <string name="passport_action_edit">Modifica volo</string>
     <string name="passport_action_edit_sub">Aggiorna orari, terminal, gate, nastro, posto, PNR o aereo</string>
     <string name="passport_action_share">Condividi volo</string>

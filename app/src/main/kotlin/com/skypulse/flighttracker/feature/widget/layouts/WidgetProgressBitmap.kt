@@ -5,13 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.DrawableCompat
-import androidx.glance.background
-import androidx.glance.color.ColorProvider as DayNightColorProvider
-import androidx.glance.unit.ColorProvider as FixedColorProvider
 import com.skypulse.flighttracker.R
 
 /** Renders a crisp proportional progress track bitmap with rounded caps, endpoint dots, and plane icon. */

@@ -316,16 +316,26 @@ fun SkyPulseMapView(
                     flight.id to frameArc
                 }
             }
-            updateFlightLayers(style, context, visibleFlights, focusedArg, frameArcs, isDarkTheme, isRedDot)
+            // Airports are static during glide frames — skip SRC_AIRPORTS JNI rebuild until final frame.
+            updateFlightLayers(
+                style,
+                context,
+                visibleFlights,
+                focusedArg,
+                frameArcs,
+                isDarkTheme,
+                isRedDot,
+                includeAirports = false
+            )
         }
 
-        updateFlightLayers(style, context, visibleFlights, focusedArg, targetArcs, isDarkTheme, isRedDot)
+        updateFlightLayers(style, context, visibleFlights, focusedArg, targetArcs, isDarkTheme, isRedDot, includeAirports = true)
         syncRenderedAircraft(renderedAircraft, visibleFlights, targetArcs)
         updateGate.record(structure, position)
     }
 
     // Smooth camera fly-to whenever focused flight, tab mode (padding), or Recenter changes
-    LaunchedEffect(mapRef, styleReady, focusedFlight?.id, showAllRoutes, visibleFlights.size, bottomPadPx, endPadPx, cameraResetKey, reducedMotion) {
+    LaunchedEffect(mapRef, styleReady, focusedFlight?.id, showAllRoutes, visibleFlights.size, topPadPx, bottomPadPx, endPadPx, cameraResetKey, reducedMotion) {
         val map = mapRef ?: return@LaunchedEffect
         if (!styleReady) return@LaunchedEffect
         val targetFlights = if (!showAllRoutes && focusedFlight != null) listOf(focusedFlight) else visibleFlights

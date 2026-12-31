@@ -38,7 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -215,7 +215,8 @@ fun MapScreen(
             FlightClock.sortCanonical(flights, clockNowMs)
         }
         val stripListState = rememberLazyListState()
-        LaunchedEffect(showAllRoutes, selectedFlight?.id, orderedFlights) {
+        val tnumStyle = remember { TextStyle(fontFeatureSettings = "tnum") }
+        LaunchedEffect(showAllRoutes, selectedFlight?.id) {
             if (orderedFlights.isEmpty()) return@LaunchedEffect
             val targetIdx = if (showAllRoutes) {
                 0
@@ -243,20 +244,22 @@ fun MapScreen(
                         bottom = if (isTabLand) 20.dp + bottomControlsExtraB else 96.dp + bottomControlsExtraB
                     )
                     .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                    .drawWithContent {
-                        drawContent()
-                        if (showLeftFade || showRightFade) {
+                    .drawWithCache {
+                        val maskBrush = if (showLeftFade || showRightFade) {
                             val leftStop = if (showLeftFade) 0.08f else 0.0f
                             val rightStop = if (showRightFade) 0.92f else 1.0f
-                            drawRect(
-                                brush = Brush.horizontalGradient(
-                                    0.0f to if (showLeftFade) Color.Transparent else Color.Black,
-                                    leftStop to Color.Black,
-                                    rightStop to Color.Black,
-                                    1.0f to if (showRightFade) Color.Transparent else Color.Black
-                                ),
-                                blendMode = BlendMode.DstIn
+                            Brush.horizontalGradient(
+                                0.0f to if (showLeftFade) Color.Transparent else Color.Black,
+                                leftStop to Color.Black,
+                                rightStop to Color.Black,
+                                1.0f to if (showRightFade) Color.Transparent else Color.Black
                             )
+                        } else null
+                        onDrawWithContent {
+                            drawContent()
+                            if (maskBrush != null) {
+                                drawRect(brush = maskBrush, blendMode = BlendMode.DstIn)
+                            }
                         }
                     },
                 contentPadding = PaddingValues(
@@ -304,7 +307,7 @@ fun MapScreen(
                             )
                             Text(
                                 text = "${item.flightNumber} • ${item.progressPercent}%",
-                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                style = tnumStyle,
                                 fontSize = 11.sp,
                                 color = if (item.isPast) colors.textSecondary else colors.emerald,
                                 maxLines = 1,

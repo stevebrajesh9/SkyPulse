@@ -110,9 +110,18 @@ fun mergeScannedFlightIntoExisting(existing: Flight, incoming: Flight): Flight {
     )
 }
 
-/** Summarizes the fields newly added/updated by [mergeScannedFlightIntoExisting] for status toasts. */
+/** Summarizes the fields newly added/updated by [mergeScannedFlightIntoExisting] or telemetry refresh for status toasts. */
 fun describeMergedFlightChanges(before: Flight, after: Flight): String {
     val changes = buildList {
+        if (kotlin.math.abs(after.departureEpochMs - before.departureEpochMs) >= 60_000L) {
+            add("Dep ${after.formatDepartureTime(use24HourClock = true)}")
+        }
+        if (kotlin.math.abs(after.arrivalEpochMs - before.arrivalEpochMs) >= 60_000L) {
+            add("Arr ${after.formatArrivalTime(use24HourClock = true)}")
+        }
+        if (after.delayMinutes != before.delayMinutes && after.delayMinutes > 0) {
+            add("+${after.delayMinutes}m")
+        }
         if (after.seat != before.seat && after.seat.isNotBlank()) add("Seat ${after.seat}")
         if (after.gate != before.gate && after.gate.isNotBlank()) add("Gate ${after.gate}")
         if (after.terminal != before.terminal && after.terminal.isNotBlank()) add(after.shortTerminal)

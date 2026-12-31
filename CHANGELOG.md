@@ -12,6 +12,25 @@ Newest entries are at the top. Format: **what changed** — *why*.
 
 ---
 
+## [4.4.4] – 2026-12-31
+
+> **Google Play Closed Testing (Join First for Play Store Updates)**
+> - **Google Group (Join Tester Group):** https://groups.google.com/g/skypulse-closed-test
+> - **Opt In (Web):** https://play.google.com/apps/testing/com.skypulse.flighttracker
+> - **Google Play Store Listing:** https://play.google.com/store/apps/details?id=com.skypulse.flighttracker
+
+### AirLabs `/routes` Array Terminals, Schedule Time-Change Sync & Static Terminal Backfill
+- **Parse plural `dep_terminals` & `arr_terminals` arrays from AirLabs `/api/v9/routes`** (`core/telemetry/FlightTelemetryService.kt`):
+  - *Fixes blank terminals on Refresh & Search >10h before departure:* AirLabs `/api/v9/routes` returns `dep_terminals` / `arr_terminals` as JSON arrays (e.g. `["2"]`, `["3"]`) rather than singular strings. Added `parseTerminal()` supporting both singular and plural array formats across `syncWithAirLabs()` and `parseCandidate()`, plus `aircraft_iata` fallback alongside `aircraft_icao`.
+- **Automatic schedule time-change detection & delay derivation on Refresh** (`core/telemetry/FlightTelemetryService.kt`, `core/storage/flights/FlightMergeHelpers.kt`):
+  - *Keeps early-added flights up to date:* `applyAirLabsPayload()` now updates `departureEpochMs` and `arrivalEpochMs` whenever AirLabs reports an updated scheduled departure/arrival time (not only when `hasEstimatedTimes == true`), derives delay from `dep_estimated_ts - dep_time_ts` when explicit delay fields are absent, and reports changed times (`Dep HH:mm`, `Arr HH:mm`) and delays (`+Xm`) in `describeMergedFlightChanges()`.
+- **Zero-extra-call static terminal/aircraft backfill & honest Refresh feedback** (`core/telemetry/FlightTelemetryService.kt`, `ManualRefreshAirLabsTests.kt`):
+  - *Fills static route details safely before the ~10h live gate window:* when a future leg is beyond AirLabs' ~10h `/schedules` horizon and `/routes` omits terminals or aircraft, backfills **only** blank static `terminal`, `arrivalTerminal`, and `aircraftType` from same-route `/schedules` without ever copying another day's live gate, baggage belt, delay, or status.
+  - *Clear status banners:* distinguishes exact-date live syncs from schedule-only updates (`Updated EK569 (Dep 04:30, Arr 07:10, T2, Arr T3) · Live gate opens ~10h before dep`).
+- **Verification & Release Artifacts (`versionCode = 31`):** Verified live on Galaxy S26 Ultra (`SM-S948B`) with a blank manually-added `EK 569` (`01 Jan 2027`, placeholder `09:00`) updating in one tap to `04:30 → 07:10`, `T2`, and `Arr T3`; **190/190** JVM unit tests passing across `github`, `play`, and `beta`, `0` lint errors, and signed `arm64-v8a` / `.aab` release artifacts.
+
+---
+
 ## [4.4.3] – 2026-12-31
 
 > **Google Play Closed Testing (Join First for Play Store Updates)**

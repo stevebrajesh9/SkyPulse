@@ -215,7 +215,7 @@ class ManualRefreshAirLabsTests {
     }
 
     @Test
-    fun manualRefresh_doesNotPolluteTomorrowFlightWithTodaysSchedule() = runTest {
+    fun manualRefresh_doesNotPolluteTomorrowFlightWithTodaysLiveGateOrBaggage_butBackfillsStaticTerminals() = runTest {
         val blr = AirportDirectory.findByIata("BLR")!!
         val dxb = AirportDirectory.findByIata("DXB")!!
         val tomorrowFlight = FlightFactory.create(
@@ -223,23 +223,30 @@ class ManualRefreshAirLabsTests {
             origin = blr,
             destination = dxb,
             date = LocalDate.of(2027, 1, 1),
-            departureLocal = LocalTime.of(4, 30),
-            arrivalLocal = LocalTime.of(7, 10)
+            departureLocal = LocalTime.of(4, 0), // stale time before schedule change to 04:30
+            arrivalLocal = LocalTime.of(6, 40)
         )
         val nowMs = tomorrowFlight.departureEpochMs - 12 * 3_600_000L
 
         val client = OkHttpClient.Builder()
             .addInterceptor { chain ->
                 val url = chain.request().url
-                val body = if (url.encodedPath.contains("schedules")) {
-                    // Only returns Dec 31 (yesterday/today), NOT Jan 1!
-                    """
-                    {"response":[
-                      {"flight_iata":"EK569","dep_iata":"BLR","arr_iata":"DXB","dep_time":"2026-12-31 04:30","arr_time":"2026-12-31 07:10","dep_terminal":"2","dep_gate":"WRONG_DAY","arr_baggage":"99","status":"landed"}
-                    ]}
-                    """.trimIndent()
-                } else {
-                    """{"response":[]}"""
+                val body = when {
+                    url.encodedPath.contains("schedules") ->
+                        // Only returns Dec 31 (today), NOT Jan 1 yet (>10h away)
+                        """
+                        {"response":[
+                          {"flight_iata":"EK569","dep_iata":"BLR","arr_iata":"DXB","dep_time":"2026-12-31 04:30","arr_time":"2026-12-31 07:10","dep_terminal":"2","dep_gate":"WRONG_DAY","arr_terminal":"3","arr_baggage":"99","dep_delayed":45,"status":"landed"}
+                        ]}
+                        """.trimIndent()
+                    url.encodedPath.contains("routes") ->
+                        // Real AirLabs /routes format uses plural dep_terminals & arr_terminals arrays!
+                        """
+                        {"response":[
+                          {"flight_iata":"EK569","dep_iata":"BLR","arr_iata":"DXB","dep_time":"04:30","arr_time":"07:10","dep_terminals":["2"],"arr_terminals":["3"],"aircraft_icao":"B77W","days":["mon","tue","wed","thu","fri","sat","sun"]}
+                        ]}
+                        """.trimIndent()
+                    else -> """{"response":[]}"""
                 }
                 Response.Builder()
                     .request(chain.request())
@@ -257,7 +264,73 @@ class ManualRefreshAirLabsTests {
             AppSettings(providerMode = DataProviderMode.AIRLABS, apiKey = "primary-key"),
             manualRefresh = true
         )
-        assertFalse(res.liveMatchFound)
+        assertTrue(res.liveMatchFound)
+        // Populates static terminals, aircraft, and updated schedule times from /routes
+        assertEquals("2", res.updatedFlight.terminal)
+        assertEquals("3", res.updatedFlight.arrivalTerminal)
+        assertEquals("B77W", res.updatedFlight.aircraftType)
+        assertEquals("04:30", res.updatedFlight.formatDepartureTime(use24HourClock = true))
+        assertEquals("07:10", res.updatedFlight.formatArrivalTime(use24HourClock = true))
+        // NEVER copies yesterday's live gate, baggage belt, or delay onto tomorrow's flight
+        assertEquals("", res.updatedFlight.gate)
+        assertEquals("", res.updatedFlight.baggageBelt)
+        assertEquals(0, res.updatedFlight.delayMinutes)
+        assertTrue(res.message.contains("T2"))
+        assertTrue(res.message.contains("Dep 04:30"))
+    }
+
+    @Test
+    fun manualRefresh_backfillsStaticTerminalsFromSameRouteScheduleWhenRoutesOmitsThem() = runTest {
+        val blr = AirportDirectory.findByIata("BLR")!!
+        val dxb = AirportDirectory.findByIata("DXB")!!
+        val tomorrowFlight = FlightFactory.create(
+            flightNumber = "EK 569",
+            origin = blr,
+            destination = dxb,
+            date = LocalDate.of(2027, 1, 1),
+            departureLocal = LocalTime.of(4, 30),
+            arrivalLocal = LocalTime.of(7, 10)
+        )
+        val nowMs = tomorrowFlight.departureEpochMs - 11 * 3_600_000L
+
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val url = chain.request().url
+                val body = when {
+                    url.encodedPath.contains("schedules") ->
+                        """
+                        {"response":[
+                          {"flight_iata":"EK569","dep_iata":"BLR","arr_iata":"DXB","dep_time":"2026-12-31 04:30","arr_time":"2026-12-31 07:10","dep_terminal":"2","dep_gate":"C5 C6","arr_terminal":"3","arr_baggage":"5","status":"landed"}
+                        ]}
+                        """.trimIndent()
+                    url.encodedPath.contains("routes") ->
+                        // /routes omits terminals & aircraft completely
+                        """
+                        {"response":[
+                          {"flight_iata":"EK569","dep_iata":"BLR","arr_iata":"DXB","dep_time":"04:30","arr_time":"07:10","days":["fri"]}
+                        ]}
+                        """.trimIndent()
+                    else -> """{"response":[]}"""
+                }
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val svc = FlightTelemetryService(client, nowMs = { nowMs })
+        val res = svc.syncFlight(
+            tomorrowFlight,
+            AppSettings(providerMode = DataProviderMode.AIRLABS, apiKey = "primary-key"),
+            manualRefresh = true
+        )
+        assertTrue(res.liveMatchFound)
+        assertEquals("2", res.updatedFlight.terminal)
+        assertEquals("3", res.updatedFlight.arrivalTerminal)
         assertEquals("", res.updatedFlight.gate)
         assertEquals("", res.updatedFlight.baggageBelt)
     }

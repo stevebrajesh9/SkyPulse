@@ -853,12 +853,12 @@ class FlightTelemetryService(
             date = date,
             departureLocal = depLocal,
             arrivalLocal = arrLocal,
-            terminal = obj.strOrNull("dep_terminal").orEmpty(),
+            terminal = parseTerminal(obj, "dep_terminal", "dep_terminals"),
             gate = obj.strOrNull("dep_gate").orEmpty(),
-            arrivalTerminal = obj.strOrNull("arr_terminal").orEmpty(),
+            arrivalTerminal = parseTerminal(obj, "arr_terminal", "arr_terminals"),
             arrivalGate = obj.strOrNull("arr_gate").orEmpty(),
             baggageBelt = obj.strOrNull("arr_baggage").orEmpty(),
-            aircraftType = obj.strOrNull("aircraft_icao").orEmpty(),
+            aircraftType = obj.strOrNull("aircraft_icao") ?: obj.strOrNull("aircraft_iata").orEmpty(),
             durationMinutes = duration,
             delayMinutes = delay.coerceAtLeast(0),
             statusLabel = statusLabel,
@@ -1033,7 +1033,10 @@ class FlightTelemetryService(
         val withinScheduleHorizon = now >= dep - 36 * HOUR && now <= arr + 24 * HOUR
 
         var merged = flight
-        var matched = false
+        var liveMatched = false
+        var routeMatched = false
+        var staticBackfilled = false
+        var sameRouteScheduleSample: JsonObject? = null
         var rateLimitedMessage: String? = null
 
         fun markCooldown(durationMs: Long) {
@@ -1079,8 +1082,8 @@ class FlightTelemetryService(
                     } else {
                         val data = root["response"] as? JsonObject
                         if (data != null && matchesFlightLeg(data, flight, flightDate)) {
-                            merged = applyAirLabsPayload(merged, data, now, flightDate)
-                            matched = true
+                            merged = applyAirLabsPayload(merged, data, now, flightDate, allowLiveFields = true)
+                            liveMatched = true
                         }
                     }
                 }
@@ -1094,8 +1097,8 @@ class FlightTelemetryService(
             merged.arrivalTerminal.isBlank() ||
             merged.baggageBelt.isBlank() ||
             merged.aircraftType.isBlank()
-        val shouldCheckSchedules = withinScheduleHorizon &&
-            ((allowScheduleLookup && (!matched || needsOperationalFill)) || (!allowScheduleLookup && !matched))
+        val shouldCheckSchedules = (withinScheduleHorizon || (allowScheduleLookup && needsOperationalFill)) &&
+            ((allowScheduleLookup && (!liveMatched || needsOperationalFill)) || (!allowScheduleLookup && !liveMatched))
 
         if (shouldCheckSchedules) {
             val schedList = runCatching {
@@ -1112,26 +1115,34 @@ class FlightTelemetryService(
                 }
             }.getOrDefault(JsonArray(emptyList()))
 
-            val schedMatch = schedList.firstNotNullOfOrNull { el ->
-                val obj = el as? JsonObject ?: return@firstNotNullOfOrNull null
-                if (!matchesFlightNumber(obj, flight.flightNumber, icaoCallsign)) return@firstNotNullOfOrNull null
-                if (!matchesFlightLeg(obj, flight, flightDate)) return@firstNotNullOfOrNull null
-                obj
+            var exactMatch: JsonObject? = null
+            for (el in schedList) {
+                val obj = el as? JsonObject ?: continue
+                if (!matchesFlightNumber(obj, flight.flightNumber, icaoCallsign)) continue
+                if (!matchesRouteAirports(obj, flight)) continue
+                if (sameRouteScheduleSample == null) sameRouteScheduleSample = obj
+                if (matchesAirportLocalDate(obj, flightDate, flight.origin)) {
+                    exactMatch = obj
+                    break
+                }
             }
-            if (schedMatch != null) {
-                merged = applyAirLabsPayload(merged, schedMatch, now, flightDate)
-                matched = true
+            if (exactMatch != null) {
+                merged = applyAirLabsPayload(merged, exactMatch, now, flightDate, allowLiveFields = true)
+                liveMatched = true
             }
         }
 
         val limitMsg = rateLimitedMessage
-        if (limitMsg != null && !matched) {
+        if (limitMsg != null && !liveMatched) {
             return LiveTelemetrySyncResult(flight, limitMsg, false)
         }
 
-        // 3) On manual refresh, fall back to 7-day-cached /api/v9/routes for future flights beyond
-        //    AirLabs' ~10h schedules horizon (populates terminal, arrival terminal, aircraft & times)
-        if (allowScheduleLookup && !matched) {
+        // 3) On manual refresh, also consult 7-day-cached /api/v9/routes whenever no live leg matched
+        //    OR static route fields (terminal, arrival terminal, aircraft) are still blank.
+        val needsStaticRouteFill = merged.terminal.isBlank() ||
+            merged.arrivalTerminal.isBlank() ||
+            merged.aircraftType.isBlank()
+        if (allowScheduleLookup && (!liveMatched || needsStaticRouteFill)) {
             var routeObjs = runCatching {
                 fetchAirLabsRoutesPaginated(
                     cacheKey = "ROUTES_FLIGHT_$iataNum",
@@ -1154,12 +1165,30 @@ class FlightTelemetryService(
                     matchesRouteAirports(obj, flight)
             }
             if (routeMatch != null) {
-                merged = applyAirLabsPayload(merged, routeMatch, now, flightDate)
-                matched = true
+                merged = if (!liveMatched) {
+                    applyAirLabsPayload(merged, routeMatch, now, flightDate, allowLiveFields = false)
+                } else {
+                    applyStaticRouteBackfill(merged, routeMatch, now)
+                }
+                routeMatched = true
             }
         }
 
-        if (!matched) {
+        // 4) Zero-extra-call static backfill: if tomorrow/future leg is beyond AirLabs' ~10h
+        //    /schedules horizon and /routes omitted dep_terminals/arr_terminals/aircraft_icao,
+        //    fill ONLY blank static terminal & aircraft fields from same-flight same-route /schedules
+        //    (NEVER copying another day's gate, baggage belt, delay, status, or times).
+        val staticSample = sameRouteScheduleSample
+        if (allowScheduleLookup && !liveMatched && staticSample != null &&
+            (merged.terminal.isBlank() || merged.arrivalTerminal.isBlank() || merged.aircraftType.isBlank())
+        ) {
+            val beforeStatic = merged
+            merged = applyStaticRouteBackfill(merged, staticSample, now)
+            if (merged != beforeStatic) staticBackfilled = true
+        }
+
+        val anyMatch = liveMatched || routeMatched || staticBackfilled
+        if (!anyMatch) {
             return LiveTelemetrySyncResult(
                 flight,
                 if (allowScheduleLookup) "No AirLabs update for $iataNum on ${flight.flightDate} yet."
@@ -1169,12 +1198,49 @@ class FlightTelemetryService(
         }
 
         val diff = com.skypulse.flighttracker.core.storage.flights.describeMergedFlightChanges(flight, merged)
-        val summary = if (diff.isNotBlank()) {
-            "Synced $iataNum via AirLabs ($diff)"
-        } else {
-            "Synced $iataNum live status."
+        val isBeforeLiveWindow = now < dep - 10 * HOUR
+        val summary = when {
+            liveMatched && diff.isNotBlank() -> "Updated $iataNum via AirLabs ($diff)"
+            liveMatched -> "Synced $iataNum live status."
+            diff.isNotBlank() && isBeforeLiveWindow -> "Updated $iataNum ($diff) · Live gate opens ~10h before dep"
+            diff.isNotBlank() -> "Updated $iataNum schedule ($diff)"
+            isBeforeLiveWindow -> "$iataNum schedule up to date · Live gate opens ~10h before dep"
+            else -> "$iataNum schedule up to date."
         }
         return LiveTelemetrySyncResult(merged, summary, true)
+    }
+
+    internal fun parseTerminal(obj: JsonObject, singularKey: String, pluralKey: String): String {
+        obj.strOrNull(singularKey)?.let { return it }
+        val pluralEl = obj[pluralKey] ?: return ""
+        if (pluralEl is JsonPrimitive) {
+            return pluralEl.contentOrNull?.trim()?.takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+        }
+        val arr = pluralEl as? JsonArray ?: return ""
+        return arr.firstNotNullOfOrNull { el ->
+            (el as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() && it != "null" }
+        }.orEmpty()
+    }
+
+    private fun applyStaticRouteBackfill(base: Flight, data: JsonObject, now: Long): Flight {
+        val depTerm = parseTerminal(data, "dep_terminal", "dep_terminals")
+        val arrTerm = parseTerminal(data, "arr_terminal", "arr_terminals")
+        val aircraft = data.strOrNull("aircraft_icao") ?: data.strOrNull("aircraft_iata").orEmpty()
+        val nextTerminal = base.terminal.ifBlank { depTerm }
+        val nextArrTerminal = base.arrivalTerminal.ifBlank { arrTerm }
+        val nextAircraft = base.aircraftType.ifBlank { aircraft }
+        if (nextTerminal == base.terminal &&
+            nextArrTerminal == base.arrivalTerminal &&
+            nextAircraft == base.aircraftType
+        ) {
+            return base
+        }
+        return base.copy(
+            terminal = nextTerminal,
+            arrivalTerminal = nextArrTerminal,
+            aircraftType = nextAircraft,
+            lastUpdatedEpochMs = now
+        )
     }
 
     private fun matchesRouteAirports(obj: JsonObject, flight: Flight): Boolean {
@@ -1194,18 +1260,29 @@ class FlightTelemetryService(
         base: Flight,
         data: JsonObject,
         now: Long,
-        flightDate: LocalDate
+        flightDate: LocalDate,
+        allowLiveFields: Boolean = true
     ): Flight {
-        val lat = data.dblOrNull("lat")
-        val lon = data.dblOrNull("lng")
-        val status = data.strOrNull("status")?.lowercase(Locale.ROOT).orEmpty()
+        val lat = if (allowLiveFields) data.dblOrNull("lat") else null
+        val lon = if (allowLiveFields) data.dblOrNull("lng") else null
+        val status = if (allowLiveFields) data.strOrNull("status")?.lowercase(Locale.ROOT).orEmpty() else ""
         val altFeet = ((data.dblOrNull("alt") ?: 0.0) * 3.28084).roundToInt().coerceAtLeast(0)
         val knots = ((data.dblOrNull("speed") ?: 0.0) * 0.539957).roundToInt().coerceAtLeast(0)
-        val airborne = status == "en-route" || status == "active"
-        val delay = data.intOrNull("arr_delayed")
-            ?: data.intOrNull("dep_delayed")
-            ?: data.intOrNull("delayed")
-            ?: base.delayMinutes
+        val airborne = allowLiveFields && (status == "en-route" || status == "active")
+
+        val explicitDelay = if (allowLiveFields) {
+            data.intOrNull("arr_delayed")
+                ?: data.intOrNull("dep_delayed")
+                ?: data.intOrNull("delayed")
+        } else null
+        val estimatedDelay = if (allowLiveFields && explicitDelay == null) {
+            val schedTs = data.longOrNull("dep_time_ts")
+            val estTs = data.longOrNull("dep_estimated_ts")
+            if (schedTs != null && estTs != null && estTs > schedTs) {
+                ((estTs - schedTs) / 60L).toInt()
+            } else null
+        } else null
+        val delay = explicitDelay ?: estimatedDelay ?: base.delayMinutes
 
         val fix = if (lat != null && lon != null && airborne) {
             LiveFix(
@@ -1222,41 +1299,44 @@ class FlightTelemetryService(
 
         var updatedDepMs = base.departureEpochMs
         var updatedArrMs = base.arrivalEpochMs
-        if (base.hasEstimatedTimes) {
-            val depLocal = parseClockTime(data.strOrNull("dep_time"))
-            if (depLocal != null) {
-                val arrLocal = parseClockTime(data.strOrNull("arr_time"))
-                val rebuilt = FlightFactory.create(
-                    flightNumber = base.flightNumber,
-                    origin = base.origin,
-                    destination = base.destination,
-                    date = flightDate,
-                    departureLocal = depLocal,
-                    arrivalLocal = arrLocal
-                )
-                updatedDepMs = rebuilt.departureEpochMs
-                updatedArrMs = rebuilt.arrivalEpochMs
+        val depLocal = parseClockTime(data.strOrNull("dep_time"))
+        if (depLocal != null) {
+            val arrLocal = parseClockTime(data.strOrNull("arr_time"))
+            val rebuilt = FlightFactory.create(
+                flightNumber = base.flightNumber,
+                origin = base.origin,
+                destination = base.destination,
+                date = flightDate,
+                departureLocal = depLocal,
+                arrivalLocal = arrLocal
+            )
+            updatedDepMs = rebuilt.departureEpochMs
+            updatedArrMs = if (arrLocal != null) {
+                rebuilt.arrivalEpochMs
+            } else {
+                val durMin = data.intOrNull("duration")?.takeIf { it > 0 }
+                if (durMin != null) rebuilt.departureEpochMs + durMin * 60_000L else rebuilt.arrivalEpochMs
             }
         }
 
-        val reg = data.strOrNull("reg_number")
-        val hex = data.strOrNull("hex")?.lowercase(Locale.ROOT)
+        val reg = if (allowLiveFields) data.strOrNull("reg_number") else null
+        val hex = if (allowLiveFields) data.strOrNull("hex")?.lowercase(Locale.ROOT) else null
         val incoming = base.copy(
             departureEpochMs = updatedDepMs,
             arrivalEpochMs = updatedArrMs,
-            terminal = data.strOrNull("dep_terminal").orEmpty(),
-            gate = data.strOrNull("dep_gate").orEmpty(),
-            arrivalTerminal = data.strOrNull("arr_terminal").orEmpty(),
-            arrivalGate = data.strOrNull("arr_gate").orEmpty(),
-            baggageBelt = data.strOrNull("arr_baggage").orEmpty(),
+            terminal = parseTerminal(data, "dep_terminal", "dep_terminals"),
+            gate = if (allowLiveFields) data.strOrNull("dep_gate").orEmpty() else "",
+            arrivalTerminal = parseTerminal(data, "arr_terminal", "arr_terminals"),
+            arrivalGate = if (allowLiveFields) data.strOrNull("arr_gate").orEmpty() else "",
+            baggageBelt = if (allowLiveFields) data.strOrNull("arr_baggage").orEmpty() else "",
             tailNumber = reg.orEmpty(),
             aircraftRegistration = reg,
             icao24Hex = hex,
-            aircraftType = data.strOrNull("aircraft_icao").orEmpty(),
+            aircraftType = data.strOrNull("aircraft_icao") ?: data.strOrNull("aircraft_iata").orEmpty(),
             delayMinutes = delay.coerceAtLeast(0),
-            cancelled = status == "cancelled",
+            cancelled = allowLiveFields && status == "cancelled",
             live = fix,
-            sourceNote = "Live Flight Feed"
+            sourceNote = if (allowLiveFields) "Live Flight Feed" else "AirLabs Schedule"
         )
         val merged = FlightTelemetryMerger.merge(
             existing = base,

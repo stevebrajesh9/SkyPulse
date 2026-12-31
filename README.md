@@ -14,7 +14,7 @@ Live keyless ADS-B tracking · On-demand AirLabs schedules & gates · Animated N
 
 <p>
   <a href="https://github.com/stevebrajesh9/SkyPulse/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v4.4.3-0A84FF?style=for-the-badge&logo=github" alt="Release v4.4.3" />
+    <img src="https://img.shields.io/badge/Release-v4.4.4-0A84FF?style=for-the-badge&logo=github" alt="Release v4.4.4" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-64748B?style=for-the-badge" alt="PolyForm Noncommercial 1.0.0 License" />
@@ -56,7 +56,7 @@ Live keyless ADS-B tracking · On-demand AirLabs schedules & gates · Animated N
 <br />
 
 <div align="center">
-  <img src="docs/screenshots/hero-showcase.png" alt="SkyPulse v4.4.3 Dark and Light Mode Showcase" width="100%" />
+  <img src="docs/screenshots/hero-showcase.png" alt="SkyPulse v4.4.4 Dark and Light Mode Showcase" width="100%" />
 </div>
 
 <br />
@@ -102,10 +102,10 @@ Install directly and track every GitHub release automatically with **Obtainium**
 
 ### 2. Direct APK *(GitHub Releases)*
 
-Download **`SkyPulse-v4.4.3-arm64-v8a.apk`** from [**GitHub Releases**](https://github.com/stevebrajesh9/SkyPulse/releases/latest) — includes a built-in **SHA-256 & signing-certificate verified OTA updater** inside Settings with seamless **Android v3 signing-key rotation** (`minSdk = 31`, preserving data when upgrading from older debug-signed GitHub builds).
+Download **`SkyPulse-v4.4.4-arm64-v8a.apk`** from [**GitHub Releases**](https://github.com/stevebrajesh9/SkyPulse/releases/latest) — includes a built-in **SHA-256 & signing-certificate verified OTA updater** inside Settings with seamless **Android v3 signing-key rotation** (`minSdk = 31`, preserving data when upgrading from older debug-signed GitHub builds).
 
 ```powershell
-adb install -r SkyPulse-v4.4.3-arm64-v8a.apk
+adb install -r SkyPulse-v4.4.4-arm64-v8a.apk
 ```
 
 ### 3. Google Play Store *(Closed Testing Open)*
@@ -126,9 +126,9 @@ SkyPulse ships a dedicated `play` distribution flavor (`.aab` bundle) with `REQU
   - **Layer 1 — Live Airborne ADS-B:** Multi-provider failover across [`adsb.lol`](https://www.adsb.lol/), [`adsb.fi`](https://adsb.fi/), and [`OpenSky Network`](https://opensky-network.org/) using a bundled 778-carrier offline IATA→ICAO directory (`assets/airlines.json`), per-provider HTTP 429 cooldowns, and autonomous `IN_FLIGHT`, live ground-speed ETA, and `LANDED` detection.
   - **Layer 2 — Route Auto-Fill & Aircraft Metadata:** Keyless failover across [`ADSBdb`](https://www.adsbdb.com/), `adsb.lol` Routeset, and [`HexDB.io`](https://hexdb.io/) for route lookup without an API key, plus aircraft type, registration, manufacturer, operator, and photo enrichment.
   - **Layer 3 — Worldwide Airport Weather:** Keyless live METAR observations from **NOAA / FAA [AviationWeather.gov](https://aviationweather.gov/)** (25-minute in-memory cache) paired with offline IANA airport local clocks on both origin & destination pills.
-- **Optional AirLabs Free Tier + AirLabs-First On-Demand Refresh *(v4.4.3)***
+- **Optional AirLabs Free Tier + AirLabs-First On-Demand Refresh *(v4.4.3–v4.4.4)***
   - Optionally connect a free [AirLabs](https://airlabs.co) account (1,000 req/month, $0, no credit card) via guided in-app onboarding with focus-guarded clipboard UUID detection, waitlist notice, or manual key entry — plus an optional **secondary backup AirLabs key** (and optional Power-User OAG key) for automatic quota/429 failover.
-  - **AirLabs-First Manual Refresh:** Tapping **Refresh** on any flight card prioritizes AirLabs (`/flight` → `/schedules` → 7-day-cached `/routes`, strictly matched by airport-local date & route) even before the T−3h live tracking window or after landing, cleanly populating terminal, gate, arrival terminal/gate, baggage belt, aircraft, and delays via `FlightTelemetryMerger` while preserving your saved seat & PNR. Background polling stays strictly window-gated to conserve quota (~3–4 AirLabs calls/flight).
+  - **AirLabs-First Manual Refresh & Schedule Time-Change Sync:** Tapping **Refresh** on any flight card prioritizes AirLabs (`/flight` → `/schedules` → 7-day-cached `/routes` including plural `dep_terminals`/`arr_terminals` arrays, strictly matched by airport-local date & route) even before the T−3h live tracking window or after landing — populating terminals, gates, baggage belts, aircraft, delays, and updated airline schedule times via `FlightTelemetryMerger` while preserving your saved seat & PNR. Background polling stays strictly window-gated to conserve quota (~3–4 AirLabs calls/flight).
 - **Flagship Boarding Card & Interactive Detail Sheets *(v4.4.0–v4.4.2)***
   - **Your Plane Dossier:** Tap `AIRCRAFT ›` on the boarding card to inspect a framed 16:10 aircraft photo hero (zero-wait Coil 3 preloading with immediate RAM eviction on switch), 2×2 spec meter cards, and inbound aircraft radar status.
   - **Animated Weather Detail Sheet:** Tap either the origin or destination weather/time pill to open a pure-Compose animated METAR atmospheric view (8 phenomena — clear day/night, cloudy, rain, thunderstorm, snow, fog/haze, high wind; auto-frozen under Battery Saver / Simpler Animations) with a live wind compass dial and visibility/ceiling tiles.
@@ -200,7 +200,7 @@ SkyPulse is built for **all Android 12+ (`arm64-v8a`) phones and tablets** and r
 
 ### Run Unit Tests, Lint & Build All 3 Distribution Flavors
 ```powershell
-# Unit tests across all 3 flavors (189 JVM unit tests, 0 failures)
+# Unit tests across all 3 flavors (190 JVM unit tests, 0 failures)
 .\gradlew.bat testGithubDebugUnitTest testPlayDebugUnitTest testBetaDebugUnitTest --console=plain
 
 # Lint checks
@@ -215,9 +215,9 @@ SkyPulse is built for **all Android 12+ (`arm64-v8a`) phones and tablets** and r
 # Side-by-Side Beta Release APK (com.skypulse.flighttracker.beta, installs alongside Play Store SkyPulse)
 .\gradlew.bat assembleBetaRelease --console=plain
 ```
-- **GitHub Release APK:** `app\build\outputs\apk\github\release\SkyPulse-v4.4.3-arm64-v8a.apk` (`arm64-v8a`, 16 KB aligned, `DEFAULT_AIRLABS_API_KEY = ""`)
+- **GitHub Release APK:** `app\build\outputs\apk\github\release\SkyPulse-v4.4.4-arm64-v8a.apk` (`arm64-v8a`, 16 KB aligned, `DEFAULT_AIRLABS_API_KEY = ""`)
 - **Google Play AAB:** `app\build\outputs\bundle\playRelease\app-play-release.aab`
-- **Side-by-Side Beta APK:** `app\build\outputs\apk\beta\release\SkyPulse-v4.4.3-beta-arm64-v8a.apk`
+- **Side-by-Side Beta APK:** `app\build\outputs\apk\beta\release\SkyPulse-v4.4.4-beta-arm64-v8a.apk`
 - **Optional Release Signing Keystore:** Add a gitignored `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) in the project root (and optional gitignored `skypulse.lineage` for GitHub v3 proof-of-rotation signing).
 
 ---
